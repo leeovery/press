@@ -31,6 +31,9 @@ type Repo struct {
 	Dirty bool
 	// Ignored are the paths git ignores, each a file or a folder.
 	Ignored []string
+	// Worktrees are each worktree's commit, by its folder, as go reads the
+	// commit it builds from.
+	Worktrees map[string]string
 }
 
 // commitRule is a commit's name.
@@ -43,9 +46,10 @@ func newRepo(tb testing.TB, root string) *Repo {
 	}
 	return &Repo{
 		t: tb, Root: root, Head: Commit,
-		Commits: map[string]map[string]string{Commit: {}},
-		Parents: map[string][]string{},
-		Tags:    map[string]string{},
+		Commits:   map[string]map[string]string{Commit: {}},
+		Parents:   map[string][]string{},
+		Tags:      map[string]string{},
+		Worktrees: map[string]string{},
 	}
 }
 
@@ -337,6 +341,7 @@ func (r *Repo) worktreeAdd(dir, commit string) runner.Result {
 			return failed(128, "fatal: "+err.Error())
 		}
 	}
+	r.Worktrees[dir] = commit
 	return ok("")
 }
 
@@ -347,6 +352,7 @@ func (r *Repo) worktreeRemove(dir string) runner.Result {
 	if err := os.RemoveAll(dir); err != nil {
 		return failed(128, "fatal: "+err.Error())
 	}
+	delete(r.Worktrees, dir)
 	return ok("")
 }
 
