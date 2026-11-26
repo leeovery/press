@@ -15,9 +15,9 @@ import (
 )
 
 // Sign signs each shipped app inside out, then each Mac binary, as built,
-// skipping what's signed as .press.toml says, and forgets any notarisation:
-// Apple has seen none of it as it's signed now. --dev signs with no
-// timestamp.
+// skipping what's signed as .press.toml says. Where anything is to be
+// signed, it forgets any notarisation first: Apple has seen none of it as
+// it's signed then. --dev signs with no timestamp.
 func Sign(ctx context.Context, j *job.Job) error {
 	parts, err := builtParts(j, j.Project.DarwinTargets())
 	if err != nil {
@@ -26,10 +26,43 @@ func Sign(ctx context.Context, j *job.Job) error {
 	if parts.empty() {
 		return failure.Fail("nothing .press.toml signs is in "+j.Work.Out, "")
 	}
-	if err := forgetNotarisation(j); err != nil {
+	t := signingTimestamp(j)
+	s, err := signer(ctx, j)
+	if err != nil {
 		return err
 	}
-	return signParts(ctx, j, parts, signingTimestamp(j))
+	asked, err := signedAsAsked(ctx, j, s, parts, t)
+	if err != nil {
+		return err
+	}
+	if !asked {
+		if err := forgetNotarisation(j); err != nil {
+			return err
+		}
+	}
+	return signParts(ctx, j, s, parts, t)
+}
+
+// signedAsAsked reports whether every part of l is signed with t as
+// .press.toml says already, so signing changes nothing Apple notarised.
+func signedAsAsked(ctx context.Context, j *job.Job, s codesign.Signer, l located, t codesign.Timestamp) (bool, error) {
+	var codes []codesign.Code
+	for _, a := range l.apps {
+		for _, part := range a.app.Inside {
+			codes = append(codes, codeOf(filepath.Join(a.at, part.Path), part, l.base))
+		}
+		codes = append(codes, codeOf(a.at, a.app.Part, l.base))
+	}
+	for _, b := range l.binaries {
+		codes = append(codes, binaryCode(j, b.at))
+	}
+	for _, c := range codes {
+		problems, err := s.Problems(ctx, c, t)
+		if err != nil || len(problems) > 0 {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
 // located are the apps and Mac binaries a step signs or checks, where each
@@ -103,13 +136,9 @@ func forgetNotarisation(j *job.Job) error {
 	return j.Work.Save(state)
 }
 
-// signParts signs each part of l with the timestamp t, as signApp signs an
-// app, saying what it signed and what was signed already.
-func signParts(ctx context.Context, j *job.Job, l located, t codesign.Timestamp) error {
-	s, err := signer(ctx, j)
-	if err != nil {
-		return err
-	}
+// signParts signs each part of l with s and the timestamp t, as signApp
+// signs an app, saying what it signed and what was signed already.
+func signParts(ctx context.Context, j *job.Job, s codesign.Signer, l located, t codesign.Timestamp) error {
 	for _, a := range l.apps {
 		outcome, err := signApp(ctx, s, a, l.base, t)
 		if err != nil {

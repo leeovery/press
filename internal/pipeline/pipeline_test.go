@@ -228,6 +228,34 @@ func TestPrepare_AFailureBeforeBuildingLeavesAnEarlierBuild(t *testing.T) {
 	}
 }
 
+func TestPrepare_ABuildRefusedBeforeItSetsUpLeavesAnEarlierBuild(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
+	w := work.New(j.Machine.Cache, "kit")
+	earlier := filepath.Join(w.Apps, "kit.app", "Contents", "Info.plist")
+	write(t, earlier, "{}")
+	write(t, filepath.Join(w.Tree, "main.go"), "package main\n")
+	m.Repo.Dirty = true
+	r := &recorder{}
+	refuse := pipeline.InTree(func(context.Context, *job.Job) error {
+		t.Error("a refused checkout ran the build")
+		return nil
+	})
+
+	err := pipeline.WithTables(r.plan("", nil, refuse), r.checks(nil)).Prepare(t.Context(), j)
+
+	if e, ok := errors.AsType[*failure.Error](err); !ok || e.What != "the checkout has changes" {
+		t.Fatalf("Prepare() of a checkout with changes = %v, want the refusal", err)
+	}
+	if !exists(earlier) || !exists(w.Tree) {
+		t.Error("a build refused before it set the work folder up removed an earlier build")
+	}
+	if slices.ContainsFunc(said.lines(), func(line string) bool { return strings.HasPrefix(line, "Removed what this run built") }) {
+		t.Errorf("Prepare() said %q, want nothing removed", said.lines())
+	}
+}
+
 func TestPrepare_RefusesAVersionThatIsntOne(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
@@ -518,7 +546,7 @@ func TestCheck_SaysHowTheMacAndTheProjectStand(t *testing.T) {
 		"  codesign          signs with it, asking nothing",
 		"  notarytool        signs in with App Store Connect key KEY1234567",
 		"kit",
-		"  config            schema 2: kit for darwin/arm64, darwin/amd64; formula",
+		"  config            schema 2 from HEAD, aaaaaaa: kit for darwin/arm64, darwin/amd64; formula",
 		"  checkout          clean at aaaaaaa; v1.2.3 is free",
 		"  tap               example/homebrew-tools, packaging/homebrew/kit.rb fills",
 	}
@@ -607,11 +635,38 @@ func TestCheck_ChangesNothing(t *testing.T) {
 				t.Errorf("Check() left %q in the temporary folder", left)
 			}
 			for _, argv := range m.Argvs("git") {
-				if !slices.Contains([]string{"rev-parse", "status", "ls-files", "check-ignore"}, argv[1]) {
+				if !slices.Contains([]string{"rev-parse", "status", "ls-files", "check-ignore", "show"}, argv[1]) {
 					t.Errorf("Check() ran %q, which changes the repository", argv)
 				}
 			}
 		})
+	}
+}
+
+func TestCheck_ReadsTheProjectFromHEADAsAReleaseBuildsIt(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	signsATrialCopy(m)
+	j, said := newJob(t, m, kit, nil)
+	edited := strings.Replace(kit, `targets = ["darwin/arm64", "darwin/amd64"]`, `targets = ["darwin/arm64"]`, 1)
+	if edited == kit {
+		t.Fatal("the edit changed nothing")
+	}
+	if err := os.WriteFile(filepath.Join(m.Repo.Root, ".press.toml"), []byte(edited), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	m.Repo.Dirty = true
+
+	err := pipeline.WithTables(pipeline.Plan, replacing(fakes())).Check(t.Context(), j)
+
+	if want := "  config            schema 2 from HEAD, aaaaaaa: kit for darwin/arm64, darwin/amd64; formula"; !slices.Contains(said.lines(), want) {
+		t.Errorf("Check() with .press.toml changed said\n%s\nwant HEAD's config, %q", strings.Join(said.lines(), "\n"), want)
+	}
+	if j.Commit != m.Repo.Head {
+		t.Errorf("Check() checks commit %q, want HEAD's, %q, which the tap's template is read from too", j.Commit, m.Repo.Head)
+	}
+	if e, ok := errors.AsType[*failure.Error](err); !ok || !strings.HasPrefix(e.What, "the checkout has changes") {
+		t.Errorf("Check() with .press.toml changed = %v, want the checkout refused", err)
 	}
 }
 
@@ -653,7 +708,7 @@ func TestCheck_ASchema1ConfigSaysSchema2IsPlanned(t *testing.T) {
 	}
 
 	for _, want := range []string{
-		"  config            schema 1: stitch for darwin/arm64, darwin/amd64",
+		"  config            schema 1 from HEAD, aaaaaaa: stitch for darwin/arm64, darwin/amd64",
 		"  config            schema 1: press reads it as before; schema 2 is in docs/phase-2-plan.md §2.4",
 		"  checkout          clean at aaaaaaa",
 	} {

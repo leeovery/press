@@ -21,7 +21,7 @@ func TestExitCode_MapsEachKind(t *testing.T) {
 		{name: "a failure", err: failure.Fail("the signing keychain won't open", ""), want: 1},
 		{name: "a usage error", err: failure.Usagef("a ref comes after a version"), want: 2},
 		{name: "a config error", err: failure.Configf(".press.toml", "schema 3 is newer than this press reads (1 and 2)"), want: 3},
-		{name: "a wait run out", err: failure.Waitingf("Apple hasn't finished notarising"), want: 4},
+		{name: "a wait run out", err: failure.Waitingf("xcrun notarytool wait 1 picks it up", "Apple hasn't finished notarising"), want: 4},
 		{name: "an interrupt", err: failure.Interrupted(errors.New("signal: killed")), want: 130},
 		{name: "a wrapped cancel", err: fmt.Errorf("can't archive the app: %w", context.Canceled), want: 130},
 		{name: "a cancel wrapped in a failure", err: failure.Failf("can't sign kit: %w", context.Canceled), want: 130},
@@ -145,5 +145,15 @@ func TestJoinFixes_JoinsEachFixGivenAsSentences(t *testing.T) {
 				t.Errorf("JoinFixes(%q) = %q, want %q", tt.fixes, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestWaitingf_IsAWaitWithItsFix(t *testing.T) {
+	t.Parallel()
+	err := failure.Waitingf("xcrun notarytool wait 1 picks it up", "Apple hasn't answered submission %s in about an hour", "1")
+
+	e, ok := errors.AsType[*failure.Error](err)
+	if !ok || e.Kind != failure.KindWaiting || e.What != "Apple hasn't answered submission 1 in about an hour" || e.Fix != "xcrun notarytool wait 1 picks it up" {
+		t.Errorf("Waitingf() = %#v, want a wait, worded, with its fix", err)
 	}
 }

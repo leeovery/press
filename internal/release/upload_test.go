@@ -1,9 +1,11 @@
 package release_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"maps"
+	"os"
 	"path/filepath"
 	"slices"
 	"strings"
@@ -17,17 +19,19 @@ import (
 	"github.com/leeovery/press/internal/runner"
 )
 
-// teller is a TellFunc that notes each release it's handed, and what
-// GitHub's release held as it was.
+// teller is a TellFunc that notes the folder of each release it's handed,
+// the last release itself, and what GitHub's release held as it was.
 type teller struct {
 	m      *fakemac.Mac
 	kept   []string
+	told   release.Told
 	dryRun bool
 	listed map[string]int64
 }
 
-func (tl *teller) tell(_ context.Context, j *job.Job, kept string) error {
-	tl.kept = append(tl.kept, kept)
+func (tl *teller) tell(_ context.Context, j *job.Job, r release.Told) error {
+	tl.kept = append(tl.kept, r.Dir)
+	tl.told = r
 	tl.dryRun = j.DryRun
 	tl.listed = maps.Clone(tl.m.Releases.Made[j.Tag])
 	return nil
@@ -84,7 +88,6 @@ func TestUpload_UploadsTheKeptReleaseAndChecksEachIsListed(t *testing.T) {
 	for _, name := range names {
 		want = append(want, filepath.Join(kept, name))
 	}
-	want = append(want, "--clobber")
 	if got := uploaded(m); len(got) != 1 || !slices.Equal(got[0], want) {
 		t.Errorf("Upload() ran %q, want %q", got, want)
 	}
@@ -106,35 +109,55 @@ func TestUpload_UploadsTheKeptReleaseAndChecksEachIsListed(t *testing.T) {
 
 func TestUpload_ASizeGitHubListsOtherwiseFails(t *testing.T) {
 	t.Parallel()
+	finish := "press upload 1.2.3, run again, finishes the release"
+	deleteArm := "where it's to go, gh release delete-asset v1.2.3 kit_1.2.3_darwin_arm64.tar.gz, then press upload 1.2.3"
 	tests := []struct {
-		name   string
-		listed string
-		want   string
+		name    string
+		project string
+		listed  string
+		want    string
+		wantFix string
 	}{
 		{
-			name:   "another size",
-			listed: `{"assets":[{"name":"kit_1.2.3_checksums.txt","size":192},{"name":"kit_1.2.3_darwin_arm64.tar.gz","size":3},{"name":"kit_1.2.3_darwin_amd64.tar.gz","size":36}]}`,
-			want:   "GitHub lists kit_1.2.3_darwin_arm64.tar.gz on v1.2.3 as 3, not 36 bytes",
+			name:    "another size",
+			listed:  `{"assets":[{"name":"kit_1.2.3_checksums.txt","size":192,"state":"uploaded"},{"name":"kit_1.2.3_darwin_arm64.tar.gz","size":3,"state":"uploaded"},{"name":"kit_1.2.3_darwin_amd64.tar.gz","size":36,"state":"uploaded"}]}`,
+			want:    "GitHub lists kit_1.2.3_darwin_arm64.tar.gz on v1.2.3 as 3, not 36 bytes",
+			wantFix: deleteArm,
 		},
 		{
-			name:   "missing",
-			listed: `{"assets":[{"name":"kit_1.2.3_checksums.txt","size":192}]}`,
-			want:   "GitHub lists kit_1.2.3_darwin_arm64.tar.gz on v1.2.3 as missing, not 36 bytes",
+			name:    "another size, and no checksums",
+			project: noChecksums,
+			listed:  `{"assets":[{"name":"kit_1.2.3_darwin_arm64.tar.gz","size":3,"state":"uploaded"},{"name":"kit_1.2.3_darwin_amd64.tar.gz","size":36,"state":"uploaded"}]}`,
+			want:    "GitHub lists kit_1.2.3_darwin_arm64.tar.gz on v1.2.3 as 3, not 36 bytes",
+			wantFix: deleteArm,
+		},
+		{
+			name:    "missing",
+			listed:  `{"assets":[{"name":"kit_1.2.3_checksums.txt","size":192,"state":"uploaded"}]}`,
+			want:    "GitHub lists kit_1.2.3_darwin_arm64.tar.gz on v1.2.3 as missing, not 36 bytes",
+			wantFix: finish,
+		},
+		{
+			name:    "not finished",
+			listed:  `{"assets":[{"name":"kit_1.2.3_checksums.txt","size":192,"state":"uploaded"},{"name":"kit_1.2.3_darwin_arm64.tar.gz","size":36,"state":"open"},{"name":"kit_1.2.3_darwin_amd64.tar.gz","size":36,"state":"uploaded"}]}`,
+			want:    "GitHub lists kit_1.2.3_darwin_arm64.tar.gz on v1.2.3 as open, an upload not finished",
+			wantFix: finish,
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := fakemac.New(t, t.TempDir())
-			j, _ := uploadJob(t, m, releaseKit)
+			j, _ := uploadJob(t, m, cmp.Or(tt.project, releaseKit))
 			keepRelease(t, j, fakemac.Commit, "built")
 			m.Releases.Make("v1.2.3")
-			m.On(fakemac.Argv("gh", "api"), fakemac.Gives(runner.Result{Stdout: tt.listed}))
+			afterTheUpload := func(c runner.Command) bool { return fakemac.Argv("gh", "api")(c) && len(uploaded(m)) > 0 }
+			m.On(afterTheUpload, fakemac.Gives(runner.Result{Stdout: tt.listed}))
 			tl := &teller{m: m}
 
 			err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
 
-			refused(t, err, tt.want, "press upload 1.2.3, run again, finishes the release")
+			refused(t, err, tt.want, tt.wantFix)
 			if len(tl.kept) != 0 {
 				t.Errorf("Upload() told the tap of a release GitHub doesn't list whole")
 			}
@@ -180,8 +203,11 @@ func TestUpload_DryRunSendsAndUploadsNothing(t *testing.T) {
 	j.DryRun = true
 	keepRelease(t, j, fakemac.Commit, "built")
 	m.Releases.Make("v1.2.3")
-	m.Releases.Made["v1.2.3"]["kit_1.2.3_checksums.txt"] = 10
-	m.Releases.Made["v1.2.3"]["kit_1.2.3_darwin_arm64.tar.gz"] = 36
+	arm, err := os.ReadFile(filepath.Join(j.Work.Kept("1.2.3"), "kit_1.2.3_darwin_arm64.tar.gz"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	m.Releases.Put("v1.2.3", "kit_1.2.3_darwin_arm64.tar.gz", arm)
 	before := m.State()
 	tl := &teller{m: m}
 
@@ -195,10 +221,8 @@ func TestUpload_DryRunSendsAndUploadsNothing(t *testing.T) {
 	want := []string{
 		"Would upload to v1.2.3:",
 		"  kit_1.2.3_checksums.txt  192",
-		"  kit_1.2.3_darwin_arm64.tar.gz  36",
+		"  kit_1.2.3_darwin_arm64.tar.gz is on v1.2.3 already, as kept",
 		"  kit_1.2.3_darwin_amd64.tar.gz  36",
-		"  kit_1.2.3_checksums.txt is on v1.2.3 already, 10 bytes, not 192",
-		"  kit_1.2.3_darwin_arm64.tar.gz is on v1.2.3 already, the same size",
 	}
 	if got := lines(said); !slices.Equal(got, want) {
 		t.Errorf("Upload() under --dry-run said\n%q\nwant\n%q", got, want)
@@ -519,7 +543,7 @@ func TestUpload_PassesTellsErrorThroughUnwrapped(t *testing.T) {
 	keepRelease(t, j, fakemac.Commit, "built")
 	m.Releases.Make("v1.2.3")
 	still := &failure.Error{Kind: failure.KindWaiting, What: "the tap's run is still going; the release is uploaded", Fix: "gh run watch follows it"}
-	tell := func(context.Context, *job.Job, string) error { return still }
+	tell := func(context.Context, *job.Job, release.Told) error { return still }
 
 	err := release.Upload(t.Context(), j, tell, (&rebuilder{t: t}).rebuild)
 

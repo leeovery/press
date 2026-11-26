@@ -3,22 +3,22 @@ git rev-parse -q --verify 'HEAD^{commit}'
 git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
 git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
-security unlock-keychain -p signing-pw ~/Library/Keychains/signing.keychain-db
+security unlock-keychain ~/Library/Keychains/signing.keychain-db
 security list-keychains -d user
 security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
 security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (ABCDE12345)' ~/Library/Keychains/signing.keychain-db
 codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
 xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
 go env GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 GOFIPS140
-git status --porcelain --untracked-files=no
+git status --porcelain
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 gh api repos/example/homebrew-tools/contents/Formula/switchboard.rb --jq .content
-git status --porcelain --untracked-files=no
+git status --porcelain
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse HEAD
-git status --porcelain --untracked-files=no
+git status --porcelain
 git worktree remove -f -f ~/cache/switchboard/work/tree
 git rev-parse --path-format=absolute --git-common-dir
 git worktree add --quiet --detach ~/cache/switchboard/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -40,7 +40,8 @@ sh -c 'go build -trimpath -tags notifyapp -ldflags "-s -w -X main.version=1.2.3"
 go version -m ~/cache/switchboard/work/out/darwin_amd64/switchboard
 arch -x86_64 ~/cache/switchboard/work/out/darwin_amd64/switchboard --version
 git rev-parse HEAD
-git status --porcelain --untracked-files=no
+git status --porcelain
+codesign --verify --strict ~/cache/switchboard/work/out/darwin_arm64/switchboard
 codesign --verify --strict ~/cache/switchboard/work/out/darwin_arm64/switchboard
 codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.switchboard ~/cache/switchboard/work/out/darwin_arm64/switchboard
 codesign --verify --strict ~/cache/switchboard/work/out/darwin_arm64/switchboard
@@ -88,5 +89,5 @@ codesign -d --entitlements - --xml ~/cache/switchboard/work/unpacked/switchboard
 go version -m ~/cache/switchboard/work/unpacked/switchboard
 arch -x86_64 ~/cache/switchboard/work/unpacked/switchboard --version
 git rev-parse HEAD
-git status --porcelain --untracked-files=no
+git status --porcelain
 git worktree remove -f -f ~/cache/switchboard/work/tree

@@ -18,10 +18,10 @@ func TestGhRelease_AnUploadIsListedAtItsSize(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	up := run(t, m, "gh", "release", "upload", "v1.2.3", file, "--clobber")
+	up := run(t, m, "gh", "release", "upload", "v1.2.3", file)
 	listed := run(t, m, "gh", "api", "repos/{owner}/{repo}/releases/tags/v1.2.3")
 
-	want := `{"tag_name":"v1.2.3","assets":[{"name":"kit.tar.gz","size":12}]}` + "\n"
+	want := `{"tag_name":"v1.2.3","assets":[{"name":"kit.tar.gz","size":12,"state":"uploaded"}]}` + "\n"
 	if !up.OK() || listed.Stdout != want {
 		t.Errorf("an upload = %+v, then the release = %q, want %q", up, listed.Stdout, want)
 	}
@@ -104,6 +104,76 @@ func TestGhRelease_AnswersWhatsMade(t *testing.T) {
 
 			if res.Code != tt.wantCode || res.Stdout != tt.wantOut {
 				t.Errorf("%q = %+v, want exit %d, %q", tt.argv, res, tt.wantCode, tt.wantOut)
+			}
+		})
+	}
+}
+
+func TestGhRelease_ADownloadWritesWhatGitHubServes(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	m.Releases.Make("v1.2.3")
+	m.Releases.Put("v1.2.3", "kit_checksums.txt", []byte("sums\n"))
+	file := filepath.Join(t.TempDir(), "kit.tar.gz")
+	if err := os.WriteFile(file, []byte("uploaded"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	run(t, m, "gh", "release", "upload", "v1.2.3", file)
+	dir := t.TempDir()
+
+	for name, want := range map[string]string{"kit_checksums.txt": "sums\n", "kit.tar.gz": "uploaded"} {
+		out := filepath.Join(dir, name)
+		res := run(t, m, "gh", "release", "download", "v1.2.3", "--pattern", name, "--output", out)
+		if got, err := os.ReadFile(out); !res.OK() || err != nil || string(got) != want {
+			t.Errorf("gh release download of %s = %+v, writing %q, %v, want %q", name, res, got, err, want)
+		}
+	}
+	if res := run(t, m, "gh", "release", "download", "v1.2.3", "--pattern", "kit.zip", "--output", filepath.Join(dir, "kit.zip")); res.Code != 1 || res.Stderr != "no assets match the file pattern" {
+		t.Errorf("gh release download of an asset not there = %+v, want gh's refusal", res)
+	}
+}
+
+func TestGhRelease_AnUploadCutShortIsListedOpen(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	m.Releases.Make("v1.2.3")
+	m.Releases.PutUnfinished("v1.2.3", "kit.tar.gz", []byte("half"))
+
+	res := run(t, m, "gh", "api", "repos/{owner}/{repo}/releases/tags/v1.2.3")
+
+	if want := `{"tag_name":"v1.2.3","assets":[{"name":"kit.tar.gz","size":4,"state":"open"}]}` + "\n"; res.Stdout != want {
+		t.Errorf("gh api of a release with an upload cut short = %q, want %q", res.Stdout, want)
+	}
+}
+
+func TestGhRelease_ADownloadMatchesItsPatternAsGhDoes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, pattern string
+		wantCode      int
+		wantErr       string
+		want          string
+	}{
+		{name: "a name, taken as a glob", pattern: "kit[1].tar.gz", want: "the other"},
+		{name: "a name escaped", pattern: `kit\[1].tar.gz`, want: "one"},
+		{name: "a glob matching one", pattern: "kit1*", want: "the other"},
+		{name: "a glob matching both", pattern: "kit*", wantCode: 1, wantErr: "unable to write more than one asset with `--output`, got 2 assets"},
+		{name: "a malformed glob", pattern: "kit[", wantCode: 1, wantErr: "no assets match the file pattern"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			m.Releases.Make("v1.2.3")
+			m.Releases.Put("v1.2.3", "kit[1].tar.gz", []byte("one"))
+			m.Releases.Put("v1.2.3", "kit1.tar.gz", []byte("the other"))
+			out := filepath.Join(t.TempDir(), "got")
+
+			res := run(t, m, "gh", "release", "download", "v1.2.3", "--pattern", tt.pattern, "--output", out)
+
+			got, _ := os.ReadFile(out)
+			if res.Code != tt.wantCode || res.Stderr != tt.wantErr || string(got) != tt.want {
+				t.Errorf("gh release download --pattern %q = %+v, writing %q, want exit %d, %q, writing %q", tt.pattern, res, got, tt.wantCode, tt.wantErr, tt.want)
 			}
 		})
 	}

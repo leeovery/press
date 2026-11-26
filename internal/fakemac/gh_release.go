@@ -2,6 +2,7 @@ package fakemac
 
 import (
 	"encoding/json/v2"
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
@@ -15,11 +16,43 @@ import (
 type Releases struct {
 	// Made are the tags with a release, each with its assets' sizes by name.
 	Made map[string]map[string]int64
+	// Served are the bytes GitHub serves of each asset uploaded or put, by
+	// tag, then name: an asset Made lists alone has none fakemac knows.
+	Served map[string]map[string][]byte
+	// Unfinished are the assets of each tag GitHub lists in the state open,
+	// an upload not finished, by name: any other is uploaded.
+	Unfinished map[string]map[string]bool
 	// Latest is the tag of the release GitHub names the latest, "" for none.
 	Latest string
 }
 
-func newReleases() *Releases { return &Releases{Made: map[string]map[string]int64{}} }
+func newReleases() *Releases {
+	return &Releases{Made: map[string]map[string]int64{}, Served: map[string]map[string][]byte{}, Unfinished: map[string]map[string]bool{}}
+}
+
+// Put has tag's release, made already, serve data as the asset name, as an
+// upload from another Mac would leave it.
+func (r *Releases) Put(tag, name string, data []byte) {
+	r.Made[tag][name] = int64(len(data))
+	r.served(tag)[name] = data
+}
+
+// PutUnfinished has tag's release list data as the asset name in the state
+// open, as an upload cut short leaves it.
+func (r *Releases) PutUnfinished(tag, name string, data []byte) {
+	r.Put(tag, name, data)
+	if r.Unfinished[tag] == nil {
+		r.Unfinished[tag] = map[string]bool{}
+	}
+	r.Unfinished[tag][name] = true
+}
+
+func (r *Releases) served(tag string) map[string][]byte {
+	if r.Served[tag] == nil {
+		r.Served[tag] = map[string][]byte{}
+	}
+	return r.Served[tag]
+}
 
 // Make makes tag's release, with no assets, as mint's publish does, and so
 // the latest: gh names the newest release not flagged a pre-release, and
@@ -32,8 +65,8 @@ func (r *Releases) Make(tag string) {
 // releasesAPI is gh api's path to a release by its tag.
 const releasesAPI = "repos/{owner}/{repo}/releases/tags/"
 
-// ghRelease simulates gh release view and upload, and gh api's release by
-// its tag.
+// ghRelease simulates gh release view, upload and download, and gh api's
+// release by its tag.
 func (m *Mac) ghRelease(c runner.Command) runner.Result {
 	r, args := m.Releases, c.Args
 	switch {
@@ -43,6 +76,8 @@ func (m *Mac) ghRelease(c runner.Command) runner.Result {
 		return r.view(args[2])
 	case len(args) >= 4 && args[0] == "release" && args[1] == "upload":
 		return r.upload(args[2], args[3:])
+	case len(args) == 7 && slices.Equal(args[:2], []string{"release", "download"}) && args[3] == "--pattern" && args[5] == "--output":
+		return m.download(args[2], args[4], args[6])
 	case len(args) == 2 && args[0] == "api" && strings.HasPrefix(args[1], releasesAPI):
 		return r.api(strings.TrimPrefix(args[1], releasesAPI))
 	}
@@ -73,36 +108,82 @@ func (r *Releases) upload(tag string, args []string) runner.Result {
 	}
 	clobber := slices.Contains(args, "--clobber")
 	files := slices.DeleteFunc(slices.Clone(args), func(a string) bool { return a == "--clobber" })
-	sizes := map[string]int64{}
+	read := map[string][]byte{}
 	for _, f := range files {
-		info, err := os.Stat(f)
+		data, err := os.ReadFile(f)
 		if err != nil {
 			return failed(1, "open "+f+": no such file or directory")
 		}
-		sizes[filepath.Base(f)] = info.Size()
+		read[filepath.Base(f)] = data
 	}
 	for _, f := range files {
 		if _, held := assets[filepath.Base(f)]; held && !clobber {
 			return failed(1, "asset under the same name already exists: ["+filepath.Base(f)+"]")
 		}
 	}
-	maps.Copy(assets, sizes)
+	for name, data := range read {
+		assets[name] = int64(len(data))
+		r.served(tag)[name] = data
+	}
 	return ok("")
 }
 
-// api is the release of tag as gh api gives it, its assets by name.
+// download writes the asset of tag's release that pattern matches to the
+// file out, as gh does: it matches each name with filepath.Match, a
+// malformed pattern matching none, and writes one asset alone to a file.
+func (m *Mac) download(tag, pattern, out string) runner.Result {
+	r := m.Releases
+	assets, made := r.Made[tag]
+	if !made {
+		return failed(1, "release not found")
+	}
+	var matched []string
+	for _, name := range slices.Sorted(maps.Keys(assets)) {
+		if ok, err := filepath.Match(pattern, name); err == nil && ok {
+			matched = append(matched, name)
+		}
+	}
+	switch {
+	case len(matched) == 0:
+		return failed(1, "no assets match the file pattern")
+	case len(matched) > 1:
+		return failed(1, fmt.Sprintf("unable to write more than one asset with `--output`, got %d assets", len(matched)))
+	}
+	name := matched[0]
+	if r.Unfinished[tag][name] {
+		m.t.Errorf("fakemac doesn't model downloading %s on %s, an upload not finished", name, tag)
+		return failed(1, "fakemac doesn't model downloading an upload not finished")
+	}
+	data, known := r.Served[tag][name]
+	if !known {
+		m.t.Errorf("fakemac doesn't model the bytes of %s on %s, which Made lists alone: Put it", name, tag)
+		return failed(1, "fakemac doesn't model the bytes of "+name)
+	}
+	if err := os.WriteFile(out, data, 0o644); err != nil {
+		return failed(1, err.Error())
+	}
+	return ok("")
+}
+
+// api is the release of tag as gh api gives it, each asset's name, size
+// and state.
 func (r *Releases) api(tag string) runner.Result {
 	assets, made := r.Made[tag]
 	if !made {
 		return failed(1, "gh: Not Found (HTTP 404)")
 	}
 	type asset struct {
-		Name string `json:"name"`
-		Size int64  `json:"size"`
+		Name  string `json:"name"`
+		Size  int64  `json:"size"`
+		State string `json:"state"`
 	}
 	listed := []asset{}
 	for _, name := range slices.Sorted(maps.Keys(assets)) {
-		listed = append(listed, asset{Name: name, Size: assets[name]})
+		state := "uploaded"
+		if r.Unfinished[tag][name] {
+			state = "open"
+		}
+		listed = append(listed, asset{Name: name, Size: assets[name], State: state})
 	}
 	data, err := json.Marshal(struct {
 		TagName string  `json:"tag_name"`

@@ -24,6 +24,8 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
   else reads the process. A first SIGINT, SIGTERM or SIGHUP ends the run, which stops its
   commands and says so. A second Ctrl-C ends press at once; a further SIGHUP or SIGTERM, as a
   closing terminal sends SIGHUP twice, stays caught, so press finishes stopping its commands.
+  SIGPIPE is caught, not ignored, so a closed stderr fails a write rather than killing press, and
+  children still get the default; the log is written before stderr.
 - `internal/cli`: the cobra commands, their flags and arguments, each calling `cli.Verbs`; the
   one renderer of errors (`Show`); the help, written by hand to fit 80 columns.
 - `internal/failure`: typed errors (`failure.Error{Kind, What, Fix, Err}`) and `ExitCode`, the one
@@ -84,8 +86,8 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - **Only `internal/runner` starts a process.** It alone imports `os/exec`; `os.StartProcess` and
   `syscall.Exec` are its too. testguard's source guard pins it.
 - **Every command is logged through `runner.WithLog`:** `$ <argv>`, then its output, then
-  `(exit <code>)`. A secret command (`security unlock-keychain -p …`, and the `zsh -fc` that
-  reads the password file) is logged as `$ <name> … (secret)` and its code, nothing else, and
+  `(exit <code>)`. A secret command (`security unlock-keychain <keychain>`, given the password on
+  stdin, never `-p`, and the `zsh -fc` that reads the password file) is logged as `$ <name> … (secret)` and its code, nothing else, and
   fails `Must` with press's words alone. A command's `Input` is never logged. `Command` prints
   as the log writes it, under `%v`, `%#v`, slog and `encoding/json` alike, so a command logged,
   printed or marshalled whole can't leak a secret argument, its `Input` or its `Env`.

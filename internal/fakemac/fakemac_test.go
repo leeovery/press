@@ -25,10 +25,42 @@ func TestMac_AnOverrideAnswersAheadOfTheSimulation(t *testing.T) {
 	m.On(fakemac.Argv("git", "rev-parse", "HEAD"), fakemac.Gives(runner.Result{Stdout: "last\n"}))
 
 	head, top := run(t, m, "git", "rev-parse", "HEAD"), run(t, m, "git", "rev-parse", "--show-toplevel")
-	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=no")
+	status := run(t, m, "git", "status", "--porcelain")
 
 	if head.Stdout != "last\n" || top.Stdout != "first\n" || !status.OK() {
 		t.Errorf("rev-parse HEAD = %q, --show-toplevel = %q, status = %+v, want the last override to match first, and the simulation for the rest", head.Stdout, top.Stdout, status)
+	}
+}
+
+func TestGit_StatusListsWhatGitNeitherTracksNorIgnores(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	m.Repo.Track("cmd/kit/main.go", "package main\n")
+	m.Repo.Untracked("cmd/kit/notes.md", "x\n")
+	m.Repo.Untracked("scratch/a/b.txt", "x\n")
+	m.Repo.Untracked("Config/Local.xcconfig", "x\n")
+	m.Repo.Untracked("café.txt", "x\n")
+	m.Repo.Ignore("Config/Local.xcconfig")
+
+	status := run(t, m, "git", "status", "--porcelain")
+
+	if want := "?? \"caf\\303\\251.txt\"\n?? cmd/kit/notes.md\n?? scratch/\n"; status.Stdout != want {
+		t.Errorf("git status --porcelain = %q, want %q: each untracked file not ignored, a folder holding nothing tracked as itself", status.Stdout, want)
+	}
+}
+
+func TestGit_StatusLeavesOutThePathItsPathspecExcludes(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	m.Repo.Untracked("NEXT_RELEASE.md", "x\n")
+	m.Repo.Untracked("notes.md", "x\n")
+	m.Repo.Untracked("drafts/a.md", "x\n")
+
+	for leftOut, want := range map[string]string{"NEXT_RELEASE.md": "?? drafts/\n?? notes.md\n", "drafts": "?? NEXT_RELEASE.md\n?? notes.md\n"} {
+		status := run(t, m, "git", "status", "--porcelain", "--", ":(top,literal,exclude)"+leftOut)
+		if status.Stdout != want {
+			t.Errorf("git status --porcelain leaving out %s = %q, want %q: it and all it holds left out", leftOut, status.Stdout, want)
+		}
 	}
 }
 
@@ -38,9 +70,9 @@ func TestMac_RecordsEachCommand(t *testing.T) {
 
 	run(t, m, "git", "rev-parse", "HEAD")
 	run(t, m, "security", "list-keychains", "-d", "user")
-	run(t, m, "git", "status", "--porcelain", "--untracked-files=no")
+	run(t, m, "git", "status", "--porcelain")
 
-	want := [][]string{{"git", "rev-parse", "HEAD"}, {"git", "status", "--porcelain", "--untracked-files=no"}}
+	want := [][]string{{"git", "rev-parse", "HEAD"}, {"git", "status", "--porcelain"}}
 	if got := m.Argvs("git"); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("Argvs(git) = %q, want %q", got, want)
 	}
@@ -251,6 +283,32 @@ func TestSecurity_AWrongPasswordFailsOnlyWhileTheKeychainIsLocked(t *testing.T) 
 
 	if locked.Code != 51 || !opened.OK() || !again.OK() {
 		t.Errorf("security unlock-keychain with a wrong password = %+v, the right one = %+v, then a wrong one = %+v, want 51, then 0 twice: an unlocked keychain takes any", locked, opened, again)
+	}
+}
+
+func TestSecurity_UnlockReadsThePasswordFromStdinWithNoneGiven(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		input    string
+		wantCode int
+	}{
+		{name: "the right one, a line", input: fakemac.Password + "\n"},
+		{name: "the right one, no newline", input: fakemac.Password},
+		{name: "a wrong one", input: "nope\n", wantCode: 51},
+		{name: "none", wantCode: 51},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+
+			res := m.Run(t.Context(), runner.Command{Name: "security", Args: []string{"unlock-keychain", m.Keychain.Path}, Input: tt.input})
+
+			if res.Code != tt.wantCode {
+				t.Errorf("security unlock-keychain, %s on stdin = %+v, want %d, as security, with no terminal, reads it there", tt.name, res, tt.wantCode)
+			}
+		})
 	}
 }
 

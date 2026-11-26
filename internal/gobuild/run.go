@@ -78,14 +78,21 @@ func cantRun(ctx context.Context, r runner.Runner, v VersionRun) error {
 		}
 		return nil
 	}
-	appleSilicon := r.Run(ctx, runner.Command{Name: "sysctl", Args: []string{"-in", "hw.optional.arm64"}})
+	silicon, err := AppleSilicon(ctx, r)
+	if err != nil || silicon {
+		return err
+	}
+	return failure.Fail(v.Path+" doesn't run on this Intel Mac, so its version can't be checked", "a release needs an Apple-silicon Mac with Rosetta")
+}
+
+// AppleSilicon reports whether this Mac is Apple silicon, as sysctl says:
+// 1 on one, and nothing on an Intel Mac, which has no such key.
+func AppleSilicon(ctx context.Context, r runner.Runner) (bool, error) {
+	res := r.Run(ctx, runner.Command{Name: "sysctl", Args: []string{"-in", "hw.optional.arm64"}})
 	if err := ctx.Err(); err != nil {
-		return fmt.Errorf("ask whether this Mac is Apple silicon: %w", err)
+		return false, fmt.Errorf("ask whether this Mac is Apple silicon: %w", err)
 	}
-	if strings.TrimSpace(appleSilicon.Stdout) != "1" {
-		return failure.Fail(v.Path+" doesn't run on this Intel Mac, so its version can't be checked", "a release needs an Apple-silicon Mac with Rosetta")
-	}
-	return nil
+	return strings.TrimSpace(res.Stdout) == "1", nil
 }
 
 // noVersion refuses v's binary, run as c, where it came to res without

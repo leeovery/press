@@ -210,22 +210,6 @@ func TestNotarise_NoSubmissionID(t *testing.T) {
 	}
 }
 
-func TestNotarise_SigningAgainForgetsTheNotarisation(t *testing.T) {
-	t.Parallel()
-	m := fakemac.New(t, t.TempDir())
-	j, said := newSigningJob(t, m, kitProject)
-	signedBuild(t, j, said)
-	if err := devid.Notarise(t.Context(), j); err != nil {
-		t.Fatal(err)
-	}
-
-	err := devid.Sign(t.Context(), j)
-
-	if got := mustState(t, j).Notarised; err != nil || got != "" {
-		t.Errorf("Sign() after notarising = %v, leaving %q notarised, want it forgotten", err, got)
-	}
-}
-
 func TestNotarise_AnEmbeddedAppIsNotarisedUnstapled(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())

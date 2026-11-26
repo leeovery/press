@@ -96,9 +96,12 @@ func Configf(file, format string, args ...any) error {
 }
 
 // Waitingf is a wait that ran out before Apple, or the tap's run, finished,
-// worded as fmt.Errorf words it.
-func Waitingf(format string, args ...any) error {
-	return newf(KindWaiting, format, args...)
+// worded as fmt.Errorf words it, with fix, how to pick it up again: such a
+// wait counts its own time, as a context deadline reads as an interrupt.
+func Waitingf(fix, format string, args ...any) error {
+	e := newf(KindWaiting, format, args...)
+	e.Fix = fix
+	return e
 }
 
 // Interrupted is a run stopped by Ctrl-C or SIGTERM, said as the person did

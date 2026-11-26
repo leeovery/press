@@ -121,9 +121,12 @@ func (k *Keychain) open(ctx context.Context) error {
 	return failure.Fail("the signing keychain doesn't open with "+k.PasswordVariable+", the environment's or the file's", k.Fix)
 }
 
-// opens reports whether password unlocks the keychain.
+// opens reports whether password unlocks the keychain. The password goes
+// on stdin, never the command line, where any process could read it: with
+// no terminal, as Exec gives none, security reads it from there (measured
+// on macOS 26).
 func (k *Keychain) opens(ctx context.Context, password string) (bool, error) {
-	res := k.r.Run(ctx, runner.Command{Name: "security", Args: []string{"unlock-keychain", "-p", password, k.Path}, Secret: true})
+	res := k.r.Run(ctx, runner.Command{Name: "security", Args: []string{"unlock-keychain", k.Path}, Input: password + "\n", Secret: true})
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("unlock the signing keychain: %w", err)
 	}

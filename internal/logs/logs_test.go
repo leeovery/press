@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 	"time"
 
@@ -114,6 +115,35 @@ func TestLog_SaysToStderrAndTheFile(t *testing.T) {
 	}
 }
 
+func TestLog_WritesTheLogBeforeStderr(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "kit-1.2.3.log")
+	// A stderr whose reader has gone, noting what the log held as it was
+	// written to, which a press killed by the write would have left.
+	var heldFirst []string
+	stderr := writerFunc(func([]byte) (int, error) {
+		heldFirst = linesAfterHeader(t, path)
+		return 0, syscall.EPIPE
+	})
+	log := logs.New(stderr, time.UTC)
+	if err := log.Open(path, logs.AnnounceNothing, []string{"upload"}); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { _ = log.Close() })
+
+	log.Say("press: interrupted")
+	log.Say("fix: press upload 1.2.3, run again, finishes the release")
+
+	if want := []string{"press: interrupted", "fix: press upload 1.2.3, run again, finishes the release"}; !slices.Equal(heldFirst, want) || !slices.Equal(linesAfterHeader(t, path), want) {
+		t.Errorf("the log held %q as stderr was written to, and %q after, want %q both times", heldFirst, linesAfterHeader(t, path), want)
+	}
+}
+
+// writerFunc is a function as an io.Writer.
+type writerFunc func([]byte) (int, error)
+
+func (f writerFunc) Write(p []byte) (int, error) { return f(p) }
+
 func TestLog_SaysToStderrAloneUntilOpened(t *testing.T) {
 	t.Parallel()
 	var stderr bytes.Buffer
@@ -124,6 +154,30 @@ func TestLog_SaysToStderrAloneUntilOpened(t *testing.T) {
 
 	if want := "press: a ref comes after a version\n"; stderr.String() != want {
 		t.Errorf("stderr holds %q, want %q", stderr.String(), want)
+	}
+}
+
+func TestLog_WritesInWhatItWasToldBeforeItOpened(t *testing.T) {
+	t.Parallel()
+	var stderr bytes.Buffer
+	path := filepath.Join(t.TempDir(), "kit-1.2.3.log")
+	log := newLog(&stderr)
+	log.Command(runner.Command{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}})
+	log.Exit(runner.Command{}, runner.Result{})
+	log.Say("Building kit 1.2.3")
+
+	if err := log.Open(path, logs.AnnounceNothing, []string{"prepare"}); err != nil {
+		t.Fatal(err)
+	}
+	log.Write("after")
+	if err := log.Close(); err != nil {
+		t.Fatal(err)
+	}
+	log.Write("once closed")
+
+	want := []string{"$ git rev-parse --show-toplevel", "(exit 0)", "Building kit 1.2.3", "after"}
+	if got := linesAfterHeader(t, path); !slices.Equal(got, want) {
+		t.Errorf("the log holds %q after its header, want %q: what came before it opened, then what came after", got, want)
 	}
 }
 

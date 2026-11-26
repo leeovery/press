@@ -5,6 +5,8 @@ package version
 
 import (
 	"regexp"
+	"slices"
+	"strconv"
 	"strings"
 	"time"
 
@@ -59,6 +61,30 @@ func Plain(v string) string {
 
 // Prerelease reports whether v has a pre-release suffix, as 1.2.3-rc.1 has.
 func Prerelease(v string) bool { return strings.Contains(v, "-") }
+
+// Newer reports whether a is a later version than b, both shaped as Check
+// takes them, by their numbers, then a release over a pre-release of the
+// same numbers. Pre-releases of the same numbers are neither. Where either
+// isn't a version, it's false.
+func Newer(a, b string) bool {
+	if !release.MatchString(a) || !release.MatchString(b) {
+		return false
+	}
+	if c := slices.Compare(numbers(a), numbers(b)); c != 0 {
+		return c > 0
+	}
+	return !Prerelease(a) && Prerelease(b)
+}
+
+// numbers are the three numbers of v, shaped as Check takes it.
+func numbers(v string) []int {
+	var out []int
+	for part := range strings.SplitSeq(Plain(v), ".") {
+		n, _ := strconv.Atoi(part) // the shape is checked, so it reads: one too large reads as the largest int
+		out = append(out, n)
+	}
+	return out
+}
 
 // Resolve is the version and tag a run is of: given, tagged v<given>; else
 // mint's, MINT_NEW_VERSION, tagged MINT_VERSION_TAG or v<version>. With no

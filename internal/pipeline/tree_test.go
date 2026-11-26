@@ -447,7 +447,14 @@ func TestTree_RefusesACheckoutMintWouldntTagAsBuilt(t *testing.T) {
 			text:     kit,
 			arrange:  func(r *fakemac.Repo) { r.Dirty = true },
 			wantWhat: "the checkout has changes",
-			wantFix:  "press builds HEAD, so commit or remove them",
+			wantFix:  "press builds HEAD, so commit or remove them, or have git ignore them",
+		},
+		{
+			name:     "an untracked file git doesn't ignore",
+			text:     kit,
+			arrange:  func(r *fakemac.Repo) { r.Untracked("notes/today.md", "x\n") },
+			wantWhat: "the checkout has changes",
+			wantFix:  "press builds HEAD, so commit or remove them, or have git ignore them",
 		},
 		{
 			name:     "a tag made already",
@@ -566,16 +573,47 @@ func TestTree_HeadMovingDuringTheBuildFails(t *testing.T) {
 
 func TestTree_TheCheckoutChangingDuringTheBuildFails(t *testing.T) {
 	t.Parallel()
+	tests := []struct {
+		name   string
+		change func(r *fakemac.Repo)
+	}{
+		{name: "a tracked file", change: func(r *fakemac.Repo) { r.Dirty = true }},
+		{name: "an untracked file git doesn't ignore", change: func(r *fakemac.Repo) { r.Untracked("build.log", "x\n") }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, _ := newJob(t, m, kit, nil)
+			buildable(t, j, kit)
+
+			err := pipeline.InTree(func(context.Context, *job.Job) error {
+				tt.change(m.Repo)
+				return nil
+			})(t.Context(), j)
+
+			refusedWith(t, err, "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt", "undo, remove or commit them, or have git ignore them, then release again")
+		})
+	}
+}
+
+func TestTree_AFileGitIgnoresIsNoChange(t *testing.T) {
+	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, kit, nil)
+	m.Repo.Untracked("notes/today.md", "x\n")
+	m.Repo.Ignore("notes", "build.log")
 	buildable(t, j, kit)
+	b := &built{}
 
-	err := pipeline.InTree(func(context.Context, *job.Job) error {
-		m.Repo.Dirty = true
-		return nil
+	err := pipeline.InTree(func(ctx context.Context, j *job.Job) error {
+		m.Repo.Untracked("build.log", "x\n")
+		return b.build(ctx, j)
 	})(t.Context(), j)
 
-	refusedWith(t, err, "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt", "undo or commit them, then release again")
+	if err != nil || !b.ran {
+		t.Errorf("a build beside files git ignores, before it and made during it = %v, ran %v, want it built", err, b.ran)
+	}
 }
 
 func TestTree_AV1AppStoreProjectArchivesInTheCheckout(t *testing.T) {

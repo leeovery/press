@@ -82,25 +82,44 @@ func TestSignFolder_LogsEachRunApart(t *testing.T) {
 	}
 }
 
-func TestSignFolder_FindsEachMacBinaryInItsTargetsFolderElseAtTheTop(t *testing.T) {
+func TestSignFolder_FindsEachMacBinaryInItsTargetsFolderElseAtTheTopForThisMacsChip(t *testing.T) {
 	t.Parallel()
-	m := fakemac.New(t, t.TempDir())
-	j, _ := newSigningJob(t, m, kitProject)
-	targets := j.Project.Binary.Targets
-	folder := inFolder(t, j, func(t *testing.T, folder string) {
-		t.Helper()
-		layBinary(t, filepath.Join(folder, "darwin_arm64", "kit"), targets[0])
-		layBinary(t, filepath.Join(folder, "kit"), targets[1])
-	})
-
-	err := devid.SignFolder(t.Context(), j)
-
-	var signed []string
-	for _, argv := range signArgvs(m, 0) {
-		signed = append(signed, argv[len(argv)-1])
+	tests := []struct {
+		name  string
+		intel bool
+		// folder and top are the targets whose binaries are laid in their
+		// target's folder and at the top; want, where each is signed.
+		folder, top int
+		want        []string
+	}{
+		{name: "this Mac's chip at the top", folder: 1, top: 0, want: []string{"kit", "darwin_amd64/kit"}},
+		{name: "another chip at the top", folder: 0, top: 1, want: []string{"darwin_arm64/kit"}},
+		{name: "this Intel Mac's chip at the top", intel: true, folder: 0, top: 1, want: []string{"darwin_arm64/kit", "kit"}},
 	}
-	if want := []string{filepath.Join(folder, "darwin_arm64", "kit"), filepath.Join(folder, "kit")}; err != nil || !slices.Equal(signed, want) {
-		t.Errorf("SignFolder() = %v, signing %q, want %q", err, signed, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			m.Builds.Intel = tt.intel
+			j, _ := newSigningJob(t, m, kitProject)
+			targets := j.Project.Binary.Targets
+			folder := inFolder(t, j, func(t *testing.T, folder string) {
+				t.Helper()
+				layBinary(t, filepath.Join(folder, targets[tt.folder].Dir(), "kit"), targets[tt.folder])
+				layBinary(t, filepath.Join(folder, "kit"), targets[tt.top])
+			})
+
+			err := devid.SignFolder(t.Context(), j)
+
+			var signed []string
+			for _, argv := range signArgvs(m, 0) {
+				rel, _ := filepath.Rel(folder, argv[len(argv)-1])
+				signed = append(signed, filepath.ToSlash(rel))
+			}
+			if err != nil || !slices.Equal(signed, tt.want) {
+				t.Errorf("SignFolder() = %v, signing %q, want %q", err, signed, tt.want)
+			}
+		})
 	}
 }
 

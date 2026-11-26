@@ -48,16 +48,39 @@ func newMac(t *testing.T) mac {
 	return mac{machine: m, trial: trial}
 }
 
-// opens is password opening the keychain.
-func (m mac) opens(password string) runnertest.Answer {
-	return runnertest.Answer{Argv: []string{"security", "unlock-keychain", "-p", password, m.machine.Keychain}}
+// opens is a password opening the keychain: which, tried checks.
+func (m mac) opens() runnertest.Answer {
+	return runnertest.Answer{Argv: []string{"security", "unlock-keychain", m.machine.Keychain}}
 }
 
-// refuses is password not opening the keychain.
-func (m mac) refuses(password string) runnertest.Answer {
-	a := m.opens(password)
+// refuses is a password not opening the keychain.
+func (m mac) refuses() runnertest.Answer {
+	a := m.opens()
 	a.Result = runner.Result{Code: 51, Stderr: "security: SecKeychainUnlock: The user name or passphrase you entered is not correct."}
 	return a
+}
+
+// tried fails t unless the keychain was tried with each of passwords, in
+// order, each on stdin, a line, and never on the command line.
+func tried(t *testing.T, fake *runnertest.Fake, passwords ...string) {
+	t.Helper()
+	var got []string
+	for _, c := range fake.Ran() {
+		if c.Name != "security" || c.Args[0] != "unlock-keychain" {
+			continue
+		}
+		got = append(got, c.Input)
+		if slices.ContainsFunc(passwords, func(pw string) bool { return slices.Contains(c.Args, pw) }) || !c.Secret {
+			t.Errorf("ran %q, secret %v, want the password off the command line, and the command secret", c.Args, c.Secret)
+		}
+	}
+	want := make([]string, len(passwords))
+	for i, pw := range passwords {
+		want[i] = pw + "\n"
+	}
+	if !slices.Equal(got, want) {
+		t.Errorf("tried the keychain with %q on stdin, want %q", got, want)
+	}
 }
 
 func (m mac) readFile(password string) runnertest.Answer {
@@ -88,7 +111,7 @@ func getenv(password string) func(string) string {
 func TestUnlock_TheEnvironmentsPasswordFirst(t *testing.T) {
 	t.Parallel()
 	m := newMac(t)
-	fake := runnertest.New(t, m.opens("env-pw"), m.searchList(m.machine.Keychain))
+	fake := runnertest.New(t, m.opens(), m.searchList(m.machine.Keychain))
 	k := m.keychain(fake, "env-pw")
 
 	if err := k.Unlock(t.Context()); err != nil {
@@ -97,42 +120,46 @@ func TestUnlock_TheEnvironmentsPasswordFirst(t *testing.T) {
 	if err := k.Unlock(t.Context()); err != nil {
 		t.Errorf("Unlock() again error = %v, want nothing run, and nil", err)
 	}
+	tried(t, fake, "env-pw")
 }
 
 func TestUnlock_ThenTheFilesWhereItDiffers(t *testing.T) {
 	t.Parallel()
 	m := newMac(t)
-	fake := runnertest.New(t, m.refuses("stale-pw"), m.readFile("file-pw"), m.opens("file-pw"), m.searchList(m.machine.Keychain))
+	fake := runnertest.New(t, m.refuses(), m.readFile("file-pw"), m.opens(), m.searchList(m.machine.Keychain))
 
 	if err := m.keychain(fake, "stale-pw").Unlock(t.Context()); err != nil {
 		t.Errorf("Unlock() with a stale environment's password error = %v, want the file's to open it", err)
 	}
+	tried(t, fake, "stale-pw", "file-pw")
 }
 
 func TestUnlock_TheFileOnceWhereItIsTheSame(t *testing.T) {
 	t.Parallel()
 	m := newMac(t)
-	fake := runnertest.New(t, m.refuses("pw"), m.readFile("pw"))
+	fake := runnertest.New(t, m.refuses(), m.readFile("pw"))
 
 	err := m.keychain(fake, "pw").Unlock(t.Context())
 
 	refused(t, err, "the signing keychain doesn't open with APPLE_SIGNING_PASSWORD, the environment's or the file's", fix)
+	tried(t, fake, "pw")
 }
 
 func TestUnlock_TheFileIsReadOnlyWhereTheEnvironmentsPasswordFails(t *testing.T) {
 	t.Parallel()
 	m := newMac(t)
-	fake := runnertest.New(t, m.readFile("file-pw"), m.opens("file-pw"), m.searchList(m.machine.Keychain))
+	fake := runnertest.New(t, m.readFile("file-pw"), m.opens(), m.searchList(m.machine.Keychain))
 
 	if err := m.keychain(fake, "").Unlock(t.Context()); err != nil {
 		t.Errorf("Unlock() with no environment's password error = %v, want the file's to open it", err)
 	}
+	tried(t, fake, "file-pw")
 }
 
 func TestUnlock_ThePasswordNeverReachesTheLog(t *testing.T) {
 	t.Parallel()
 	m := newMac(t)
-	fake := runnertest.New(t, m.refuses("env-pw"), m.readFile("file-pw"), m.opens("file-pw"), m.searchList(m.machine.Keychain))
+	fake := runnertest.New(t, m.refuses(), m.readFile("file-pw"), m.opens(), m.searchList(m.machine.Keychain))
 	log := logs.New(io.Discard, nil)
 	path := filepath.Join(t.TempDir(), "press.log")
 	if err := log.Open(path, logs.AnnounceNothing, []string{"check"}); err != nil {
@@ -194,7 +221,7 @@ func TestUnlock_Refusals(t *testing.T) {
 			name: "the wrong password",
 			env:  "env-pw",
 			arrange: func(_ *testing.T, m *mac) []runnertest.Answer {
-				return []runnertest.Answer{m.refuses("env-pw"), m.readFile("file-pw"), m.refuses("file-pw")}
+				return []runnertest.Answer{m.refuses(), m.readFile("file-pw"), m.refuses()}
 			},
 			want: func(mac) string {
 				return "the signing keychain doesn't open with APPLE_SIGNING_PASSWORD, the environment's or the file's"
@@ -204,7 +231,7 @@ func TestUnlock_Refusals(t *testing.T) {
 			name: "not first on the search list",
 			env:  "env-pw",
 			arrange: func(_ *testing.T, m *mac) []runnertest.Answer {
-				return []runnertest.Answer{m.opens("env-pw"), m.searchList("/Users/someone/Library/Keychains/login.keychain-db")}
+				return []runnertest.Answer{m.opens(), m.searchList("/Users/someone/Library/Keychains/login.keychain-db")}
 			},
 			want: func(mac) string {
 				return "the signing keychain isn't first on the keychain search list, where codesign finds its key whatever --keychain names"
@@ -215,7 +242,7 @@ func TestUnlock_Refusals(t *testing.T) {
 			env:  "env-pw",
 			arrange: func(_ *testing.T, m *mac) []runnertest.Answer {
 				failed := runnertest.Answer{Argv: []string{"security", "list-keychains", "-d", "user"}, Result: runner.Result{Code: 1, Stderr: "security: SecKeychainCopySearchList: failed"}}
-				return []runnertest.Answer{m.opens("env-pw"), failed}
+				return []runnertest.Answer{m.opens(), failed}
 			},
 			want: func(mac) string {
 				return "security can't list the keychains: security: SecKeychainCopySearchList: failed"

@@ -145,6 +145,7 @@ func newRelease(t *testing.T, project string, files map[string]string) *keptRele
 		Log:     logs.New(said, time.UTC),
 		Getenv:  func(string) string { return "" },
 		Zone:    time.UTC,
+		Now:     time.Now,
 		Dir:     m.Repo.Root,
 		Version: "1.2.3",
 		Tag:     "v1.2.3",
@@ -227,7 +228,7 @@ func TestTell_SendsTheFormulaAndWatchesItsRun(t *testing.T) {
 		r.m.Tap.Takes = 3
 		start := time.Now()
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		if err != nil {
 			t.Fatalf("Tell() error = %v", err)
@@ -269,7 +270,7 @@ func TestTell_FindsItsRunByTitleAmongOthers(t *testing.T) {
 		})
 		start := time.Now()
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		if err != nil {
 			t.Fatalf("Tell() error = %v", err)
@@ -294,7 +295,7 @@ func TestTell_AFailedRunSaysHowToSendItAgain(t *testing.T) {
 		r := newRelease(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
 		r.m.Tap.Files["Casks/kit.rb"] = "cask \"kit\" do\nend\n"
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		checkFailure(t, err, failure.KindFailed,
 			"example/homebrew-tools's run failed (failure), at https://github.com/example/homebrew-tools/actions/runs/7001; the release is uploaded",
@@ -311,7 +312,7 @@ func TestTell_ASupersededReleaseSaysSoAndLeavesTheTap(t *testing.T) {
 		newer := strings.Replace(r.kitFormula(t, kitTemplate), `version "1.2.3"`, `version "1.3.0"`, 1)
 		r.m.Tap.Files["Formula/kit.rb"] = newer
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		if err != nil {
 			t.Fatalf("Tell() error = %v, want none: a later release moved the tap on", err)
@@ -339,7 +340,7 @@ func TestTell_ASupersededRunsLogIsAskedAgainUntilGitHubHasIt(t *testing.T) {
 		})
 		start := time.Now()
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		if err != nil || !strings.HasPrefix(r.saidLines()[1], "The tap's Formula/kit.rb holds 1.3.0, newer than 1.2.3") {
 			t.Errorf("Tell() error = %v, said %q; want the release superseded once the log comes", err, r.saidLines())
@@ -356,7 +357,7 @@ func TestTell_AFailedRunWhoseLogNeverComesFails(t *testing.T) {
 		r.m.Tap.Files["Formula/kit.rb"] = strings.Replace(r.kitFormula(t, kitTemplate), `version "1.2.3"`, `version "1.3.0"`, 1)
 		r.m.On(fakemac.Argv("gh", "run", "view", "7001", "-R", tapRepo, "--log-failed"), fakemac.Gives(runner.Result{Code: 1, Stderr: "HTTP 502\n"}))
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		checkFailure(t, err, failure.KindFailed,
 			"example/homebrew-tools's run failed (failure), at https://github.com/example/homebrew-tools/actions/runs/7001; the release is uploaded",
@@ -403,7 +404,7 @@ func TestTell_AnInterruptBeforeTheDispatchSaysTheTapWasntTold(t *testing.T) {
 			r.m.Tap.Files["Formula/kit.rb"] = v1Formula
 			ctx := interruptOn(t, r, tt.nth, tt.argv...)
 
-			err := release.Tell(ctx, r.j, r.kept)
+			err := release.Tell(ctx, r.j, told(t, r.kept))
 
 			checkFailure(t, err, failure.KindInterrupted, "interrupted before the tap was told; the release is uploaded", "run press upload 1.2.3 again")
 			if code := failure.ExitCode(err); code != 130 || len(r.m.Tap.Sent) != 0 {
@@ -432,7 +433,7 @@ func TestTell_AnInterruptAfterTheDispatchSaysItWent(t *testing.T) {
 			maps.Copy(r.m.Tap.Files, tt.tapFiles)
 			ctx := interruptOn(t, r, tt.nth, tt.argv...)
 
-			err := release.Tell(ctx, r.j, r.kept)
+			err := release.Tell(ctx, r.j, told(t, r.kept))
 
 			checkWent(t, r, err)
 		})
@@ -450,7 +451,7 @@ func TestTell_AnInterruptWaitingOnTheRunSaysItWent(t *testing.T) {
 			cancel()
 		}()
 
-		err := release.Tell(ctx, r.j, r.kept)
+		err := release.Tell(ctx, r.j, told(t, r.kept))
 
 		checkWent(t, r, err)
 	})
@@ -479,7 +480,7 @@ func TestTell_AnInterruptedDispatchSaysItMayHaveGone(t *testing.T) {
 			return runner.Result{Code: -1, Stderr: "context canceled"}
 		})
 
-		err := release.Tell(ctx, r.j, r.kept)
+		err := release.Tell(ctx, r.j, told(t, r.kept))
 
 		title := "Write formula kit v1.2.3 (" + dispatchOf(t, r.body()) + ")"
 		checkFailure(t, err, failure.KindInterrupted,
@@ -511,46 +512,15 @@ func dispatchOf(t *testing.T, path string) string {
 
 func TestTell_AFailureBeforeAnythingIsSentSaysToUploadAgain(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name     string
-		project  string
-		remove   string
-		wantWhat func(kept string) string
-		wantFix  string
-	}{
-		{
-			name:    "no commit kept",
-			project: kit2,
-			remove:  "commit",
-			wantWhat: func(kept string) string {
-				return "read the commit kept with the release: open " + kept + "/commit: no such file or directory; the release is uploaded"
-			},
-			wantFix: "run press upload 1.2.3 again",
-		},
-		{
-			name:    "the tap's file gone",
-			project: kit1,
-			wantWhat: func(string) string {
-				return "example/homebrew-tools has no Formula/kit.rb for press to patch; the release is uploaded"
-			},
-			wantFix: "move kit to schema 2, with the tap's file as its template (docs/phase-2-plan.md §2.4, §2.6); then run press upload 1.2.3 again",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			r := newRelease(t, tt.project, map[string]string{kitTemplatePath: kitTemplate})
-			if tt.remove != "" {
-				removeKept(t, r, tt.remove)
-			}
+	r := newRelease(t, kit1, map[string]string{kitTemplatePath: kitTemplate})
 
-			err := release.Tell(t.Context(), r.j, r.kept)
+	err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
-			checkFailure(t, err, failure.KindFailed, tt.wantWhat(r.kept), tt.wantFix)
-			if len(r.m.Tap.Sent) != 0 {
-				t.Errorf("Tell() sent %d dispatches, want none", len(r.m.Tap.Sent))
-			}
-		})
+	checkFailure(t, err, failure.KindFailed,
+		"example/homebrew-tools has no Formula/kit.rb for press to patch; the release is uploaded",
+		"move kit to schema 2, with the tap's file as its template (docs/phase-2-plan.md §2.4, §2.6); then run press upload 1.2.3 again")
+	if len(r.m.Tap.Sent) != 0 {
+		t.Errorf("Tell() sent %d dispatches, want none", len(r.m.Tap.Sent))
 	}
 }
 
@@ -581,7 +551,7 @@ func TestTell_ADryRunFillsAMissingArchivesSumWithAPlaceholder(t *testing.T) {
 			removeKept(t, r, "kit_1.2.3_darwin_amd64.tar.gz")
 			r.j.DryRun = true
 
-			err := release.Tell(t.Context(), r.j, r.kept)
+			err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 			if err != nil || !slices.Contains(r.saidLines(), `        sha256 "<sha256>"`) {
 				t.Errorf("Tell() error = %v, said\n%s\nwant the missing archive's sum said as <sha256>", err, strings.Join(r.saidLines(), "\n"))
@@ -599,7 +569,7 @@ func TestTell_ARunGhCantReadSaysSo(t *testing.T) {
 		r.m.On(fakemac.Argv("gh", "run", "view"), fakemac.Gives(runner.Result{Code: 1, Stderr: "HTTP 502: Bad Gateway\n"}))
 		start := time.Now()
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		checkFailure(t, err, failure.KindFailed,
 			"gh can't read example/homebrew-tools's run 7001: HTTP 502: Bad Gateway, at https://github.com/example/homebrew-tools/actions/runs/7001; the release is uploaded",
@@ -616,7 +586,7 @@ func TestTell_StillGoingAfter15MinutesIsWaiting(t *testing.T) {
 		r.m.Tap.Takes = 1000
 		start := time.Now()
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		checkFailure(t, err, failure.KindWaiting,
 			"example/homebrew-tools's run is still going after 15 minutes, at https://github.com/example/homebrew-tools/actions/runs/7001; the release is uploaded, and the tap moves once the run ends",
@@ -626,6 +596,31 @@ func TestTell_StillGoingAfter15MinutesIsWaiting(t *testing.T) {
 		}
 		if got := time.Since(start); got != 15*time.Minute {
 			t.Errorf("Tell() waited %v, want 15m0s", got)
+		}
+	})
+}
+
+func TestTell_WaitsByTheJobsClock(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		r := newRelease(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
+		r.m.Tap.Takes = 1000
+		start := time.Now()
+		read := 0
+		r.j.Now = func() time.Time {
+			read++
+			if read == 1 {
+				return start
+			}
+			return start.Add(15 * time.Minute)
+		}
+
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
+
+		if e, ok := errors.AsType[*failure.Error](err); !ok || e.Kind != failure.KindWaiting {
+			t.Fatalf("Tell() = %v, want the wait run out", err)
+		}
+		if got := time.Since(start); got != 0 {
+			t.Errorf("Tell() waited %v, want none: the job's clock says 15 minutes have gone once it sends", got)
 		}
 	})
 }
@@ -642,7 +637,7 @@ func TestTell_ARunGhStopsReadingAsTheWaitEndsFails(t *testing.T) {
 			return r.m.Simulate(c)
 		})
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		checkFailure(t, err, failure.KindFailed,
 			"gh can't read example/homebrew-tools's run, at https://github.com/example/homebrew-tools/actions/runs/7001, which may still end and move the tap; the release is uploaded",
@@ -656,6 +651,7 @@ func TestTell_OnlyTheLatestReleaseThatIsntAPrereleaseMovesTheTap(t *testing.T) {
 		name         string
 		version, tag string
 		latest       string
+		underMint    bool
 		wantAsks     int
 		wantSaid     string
 	}{
@@ -664,8 +660,16 @@ func TestTell_OnlyTheLatestReleaseThatIsntAPrereleaseMovesTheTap(t *testing.T) {
 			wantSaid: "1.2.3-rc.1 is a pre-release, so the tap isn't told: it stays on the latest release.",
 		},
 		{
-			name: "a release another names the latest", version: "1.2.3", tag: "v1.2.3", latest: "v1.3.0", wantAsks: 1,
-			wantSaid: "v1.2.3 isn't the latest release, v1.3.0 is, so the tap isn't told.",
+			name: "a release older than the latest", version: "1.2.3", tag: "v1.2.3", latest: "v1.3.0", wantAsks: 1,
+			wantSaid: "v1.2.3 isn't the latest release: v1.3.0, newer, is, so the tap isn't told, and stays on it.",
+		},
+		{
+			name: "a release older than the latest, under mint, asked once", version: "1.2.3", tag: "v1.2.3", latest: "v1.3.0", underMint: true, wantAsks: 1,
+			wantSaid: "v1.2.3 isn't the latest release: v1.3.0, newer, is, so the tap isn't told, and stays on it.",
+		},
+		{
+			name: "a release by hand, another named the latest", version: "1.2.3", tag: "v1.2.3", latest: "v1.2.2", wantAsks: 1,
+			wantSaid: "v1.2.3 isn't the latest release, v1.2.2 is, so the tap isn't told.",
 		},
 	}
 	for _, tt := range tests {
@@ -673,9 +677,9 @@ func TestTell_OnlyTheLatestReleaseThatIsntAPrereleaseMovesTheTap(t *testing.T) {
 			t.Parallel()
 			r := newRelease(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
 			latestIs(r.m, tt.latest)
-			r.j.Version, r.j.Tag = tt.version, tt.tag
+			r.j.Version, r.j.Tag, r.j.UnderMint = tt.version, tt.tag, tt.underMint
 
-			err := release.Tell(t.Context(), r.j, r.kept)
+			err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 			if err != nil {
 				t.Fatalf("Tell() error = %v", err)
@@ -697,7 +701,7 @@ func TestTell_UnderMintTheLatestIsAskedAgainThenFails(t *testing.T) {
 		r.j.UnderMint = true
 		start := time.Now()
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		checkFailure(t, err, failure.KindFailed,
 			"GitHub names v1.2.2 the latest release, not v1.2.3, just made, so the tap wasn't told; the release is uploaded",
@@ -723,7 +727,7 @@ func TestTell_UnderMintALatestReleaseNamedLateStillMovesTheTap(t *testing.T) {
 		})
 		r.j.UnderMint = true
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		if err != nil || r.m.Tap.Files["Formula/kit.rb"] == "" {
 			t.Errorf("Tell() error = %v, and the tap holds %q; want the formula written once GitHub names the tag the latest", err, r.m.Tap.Files["Formula/kit.rb"])
@@ -736,7 +740,7 @@ func TestTell_ACaskTakesOneSum(t *testing.T) {
 		r := newRelease(t, sitrep2, map[string]string{"packaging/homebrew/sitrep.rb": sitrepTemplate})
 		want := strings.NewReplacer("{{version}}", "1.2.3", "{{sha256}}", r.sum(t, "SitRep-1.2.3.zip")).Replace(sitrepTemplate)
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		if err != nil {
 			t.Fatalf("Tell() error = %v", err)
@@ -753,7 +757,7 @@ func TestTell_DryRunSendsNothing(t *testing.T) {
 	r.j.DryRun = true
 	formula := r.kitFormula(t, kitTemplate)
 
-	err := release.Tell(t.Context(), r.j, r.kept)
+	err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 	if err != nil {
 		t.Fatalf("Tell() error = %v", err)
@@ -777,7 +781,7 @@ func TestTell_WritesThePayloadBesideTheKeptRelease(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		r := newRelease(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
 
-		if err := release.Tell(t.Context(), r.j, r.kept); err != nil {
+		if err := release.Tell(t.Context(), r.j, told(t, r.kept)); err != nil {
 			t.Fatalf("Tell() error = %v", err)
 		}
 
@@ -847,7 +851,7 @@ func TestTell_PatchesAV1ProjectsFormula(t *testing.T) {
 			strings.Repeat("2", 64), r.sum(t, "kit_1.2.3_darwin_amd64.tar.gz"),
 		).Replace(v1Formula)
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		if err != nil {
 			t.Fatalf("Tell() error = %v", err)
@@ -868,7 +872,7 @@ func TestTell_RendersTheTemplateOfTheCommitKept(t *testing.T) {
 		built := r.m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": kit2, kitTemplatePath: older})
 		write(t, filepath.Join(r.kept, "commit"), built+"\n")
 
-		err := release.Tell(t.Context(), r.j, r.kept)
+		err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 		if err != nil {
 			t.Fatalf("Tell() error = %v", err)
@@ -883,9 +887,19 @@ func TestTell_NothingToTellWithoutATapOutput(t *testing.T) {
 	t.Parallel()
 	r := newRelease(t, strings.TrimSuffix(kit2, "[output.formula]\n"), nil)
 
-	err := release.Tell(t.Context(), r.j, r.kept)
+	err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 	if err != nil || len(r.m.Commands()) != 0 || r.said.Len() != 0 {
 		t.Errorf("Tell() error = %v, ran %d commands, said %q; want nothing done", err, len(r.m.Commands()), r.said)
 	}
+}
+
+// told is the release kept in kept, as the tap is told of it.
+func told(t *testing.T, kept string) release.Told {
+	t.Helper()
+	r, err := release.Kept(kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
 }

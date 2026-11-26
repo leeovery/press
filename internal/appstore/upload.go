@@ -414,7 +414,7 @@ func (u *upload) stillProcessing(w watch) error {
 	if !w.found && u.follow.unfound != "" {
 		fix += "; " + u.follow.unfound
 	}
-	return &failure.Error{Kind: failure.KindWaiting, What: u.unfinished(w), Fix: fix}
+	return failure.Waitingf(fix, "%s", u.unfinished(w))
 }
 
 // unfinished is how the wait stood as it ran out: App Store Connect

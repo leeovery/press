@@ -1,6 +1,7 @@
 package pipeline
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"os"
@@ -10,6 +11,7 @@ import (
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/devid"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/release"
 )
@@ -145,9 +147,11 @@ func checkTrialSigning(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 	return []job.Finding{{Label: "codesign", Text: "signs with it, asking nothing"}}, nil
 }
 
+// checkConfig says what the config holds, and the commit it's read from,
+// as is the template the tap is sent.
 func checkConfig(_ context.Context, j *job.Job) ([]job.Finding, error) {
 	p := j.Project
-	found := []job.Finding{{Label: "config", Text: fmt.Sprintf("schema %d: %s", p.Schema, p.Describe())}}
+	found := []job.Finding{{Label: "config", Text: fmt.Sprintf("schema %d from %s, %s: %s", p.Schema, cmp.Or(j.Ref, "HEAD"), gitrepo.Short(j.Commit), p.Describe())}}
 	if p.Schema == 1 {
 		found = append(found, job.Finding{Label: "config", Text: "schema 1: press reads it as before; schema 2 is in docs/phase-2-plan.md §2.4"})
 	}

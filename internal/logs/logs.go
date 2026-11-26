@@ -31,7 +31,10 @@ const (
 	AnnounceNothing
 )
 
-// Log is a run's transcript. Until Open, what it's told goes to stderr alone.
+// Log is a run's transcript. Until Open, what it's told goes to stderr, and
+// what's written is held, then written in once the log first opens: the
+// commands a run asks before it knows which release it is, git's and
+// xcodebuild's among them.
 type Log struct {
 	// Now is the clock the header reads, time.Now where nil.
 	Now func() time.Time
@@ -39,9 +42,13 @@ type Log struct {
 	stderr io.Writer
 	zone   *time.Location
 
-	mu   sync.Mutex // guards file and path, held across each write so lines never interleave
+	mu   sync.Mutex // guards what follows, held across each write so lines never interleave
 	file *os.File
 	path string
+	// held are the lines written before the log first opened; opened is
+	// whether it has.
+	held   []string
+	opened bool
 }
 
 // New is a log saying its lines on stderr, its header's time in zone, UTC
@@ -69,10 +76,22 @@ func (l *Log) Open(path string, announce Announce, args []string) error {
 	header := fmt.Sprintf("== press %s, %s, logged to %s", strings.Join(args, " "), format.Time(l.now().In(l.zone)), path)
 	if announce == AnnounceHeader {
 		l.Say(header)
-		return nil
+	} else {
+		l.Write(header)
 	}
-	l.Write(header)
+	l.writeHeld()
 	return nil
+}
+
+// writeHeld writes in the lines held from before the log first opened,
+// after its header.
+func (l *Log) writeHeld() {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	for _, line := range l.held {
+		_, _ = io.WriteString(l.file, line+"\n")
+	}
+	l.held = nil
 }
 
 func (l *Log) now() time.Time {
@@ -100,18 +119,20 @@ func (l *Log) openFile(path string) error {
 		return fmt.Errorf("open the log: %w", errors.Join(err, f.Close()))
 	}
 	closeErr := l.closeFile()
-	l.file, l.path = f, path
+	l.file, l.path, l.opened = f, path, true
 	if closeErr != nil {
 		return fmt.Errorf("close the log before: %w", closeErr)
 	}
 	return nil
 }
 
-// Say says line on stderr and writes it to the log.
+// Say writes line to the log, then says it on stderr: a stderr whose
+// reader has gone, as mint's once mint dies, loses the line, never the log
+// its writing, and doesn't stop the run.
 func (l *Log) Say(line string) {
+	l.Write(line)
 	// A line stderr can't take has nowhere left to go.
 	_, _ = io.WriteString(l.stderr, line+"\n")
-	l.Write(line)
 }
 
 // Sayf says a line worded as fmt.Sprintf words it.
@@ -119,13 +140,17 @@ func (l *Log) Sayf(msg string, args ...any) {
 	l.Say(fmt.Sprintf(msg, args...))
 }
 
-// Write writes line to the log alone, once it's open.
+// Write writes line to the log alone: held until it first opens, and
+// nowhere once it's closed.
 func (l *Log) Write(line string) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
-	if l.file != nil {
+	switch {
+	case l.file != nil:
 		// As in press before: a line the log can't take doesn't stop the run.
 		_, _ = io.WriteString(l.file, line+"\n")
+	case !l.opened:
+		l.held = append(l.held, line)
 	}
 }
 

@@ -3,6 +3,7 @@ package github_test
 import (
 	"errors"
 	"maps"
+	"path/filepath"
 	"testing"
 
 	"github.com/leeovery/press/internal/failure"
@@ -50,9 +51,9 @@ func TestClient_ReleaseExistsWhereGhViewsIt(t *testing.T) {
 	}
 }
 
-func TestClient_UploadsClobberingWhatsThere(t *testing.T) {
+func TestClient_UploadsReplacingNothing(t *testing.T) {
 	t.Parallel()
-	want := []string{"gh", "release", "upload", "v1.2.3", "/kept/sums.txt", "/kept/kit.tar.gz", "--clobber"}
+	want := []string{"gh", "release", "upload", "v1.2.3", "/kept/sums.txt", "/kept/kit.tar.gz"}
 	fake := runnertest.New(t, runnertest.Answer{Argv: want})
 
 	err := github.Client{R: fake, Dir: repo}.Upload(t.Context(), "v1.2.3", []string{"/kept/sums.txt", "/kept/kit.tar.gz"})
@@ -64,7 +65,7 @@ func TestClient_UploadsClobberingWhatsThere(t *testing.T) {
 func TestClient_AnUploadGhRefusesSaysWhatGhSaid(t *testing.T) {
 	t.Parallel()
 	fake := runnertest.New(t, runnertest.Answer{
-		Argv:   []string{"gh", "release", "upload", "v1.2.3", "/kept/kit.tar.gz", "--clobber"},
+		Argv:   []string{"gh", "release", "upload", "v1.2.3", "/kept/kit.tar.gz"},
 		Result: runner.Result{Code: 1, Stderr: "HTTP 422: Validation Failed\n"},
 	})
 
@@ -75,17 +76,67 @@ func TestClient_AnUploadGhRefusesSaysWhatGhSaid(t *testing.T) {
 	}
 }
 
-func TestClient_AssetsAreTheReleasesSizesByName(t *testing.T) {
+func TestClient_DownloadsAnAssetToAFile(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		result  runner.Result
+		wantErr string
+	}{
+		{name: "downloaded"},
+		{name: "refused", result: runner.Result{Code: 1, Stderr: "no assets match the file pattern\n"}, wantErr: "gh couldn't download kit_checksums.txt from v1.2.3: no assets match the file pattern"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := runnertest.New(t, runnertest.Answer{
+				Argv:   []string{"gh", "release", "download", "v1.2.3", "--pattern", "kit_checksums.txt", "--output", "/tmp/sums.txt"},
+				Result: tt.result,
+			})
+
+			err := github.Client{R: fake, Dir: repo}.Download(t.Context(), "v1.2.3", "kit_checksums.txt", "/tmp/sums.txt")
+
+			var got string
+			if err != nil {
+				got = err.Error()
+			}
+			if got != tt.wantErr {
+				t.Errorf("Download() = %v, want %q", err, tt.wantErr)
+			}
+		})
+	}
+}
+
+func TestClient_DownloadsANameHoldingGlobCharactersAsItself(t *testing.T) {
+	t.Parallel()
+	name := `kit[1]*?\.tar.gz`
+	pattern := `kit\[1]\*\?\\.tar.gz`
+	fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "release", "download", "v1.2.3", "--pattern", pattern, "--output", "/tmp/kit.tar.gz"}})
+
+	if err := (github.Client{R: fake, Dir: repo}).Download(t.Context(), "v1.2.3", name, "/tmp/kit.tar.gz"); err != nil {
+		t.Fatalf("Download(%q) error = %v", name, err)
+	}
+
+	// gh matches the pattern with filepath.Match, so it's matched here as gh
+	// matches it.
+	for _, other := range []string{name, "kit1*?\\.tar.gz", "kit[1]xy\\.tar.gz", "kit[1]*?a.tar.gz"} {
+		if matched, err := filepath.Match(pattern, other); err != nil || matched != (other == name) {
+			t.Errorf("the pattern %q matches %q: %v, %v; want it to match %q alone", pattern, other, matched, err, name)
+		}
+	}
+}
+
+func TestClient_AssetsAreTheReleasesSizesAndStatesByName(t *testing.T) {
 	t.Parallel()
 	fake := runnertest.New(t, runnertest.Answer{
 		Argv:   []string{"gh", "api", "repos/{owner}/{repo}/releases/tags/v1.2.3"},
-		Result: runner.Result{Stdout: `{"tag_name":"v1.2.3","assets":[{"name":"kit.tar.gz","size":1024,"state":"uploaded"},{"name":"sums.txt","size":98}]}`},
+		Result: runner.Result{Stdout: `{"tag_name":"v1.2.3","assets":[{"name":"kit.tar.gz","size":1024,"state":"uploaded"},{"name":"sums.txt","size":98,"state":"open"}]}`},
 	})
 
 	got, err := github.Client{R: fake, Dir: repo}.Assets(t.Context(), "v1.2.3")
 
-	want := map[string]int64{"kit.tar.gz": 1024, "sums.txt": 98}
-	if err != nil || !maps.Equal(got, want) {
+	want := map[string]github.Asset{"kit.tar.gz": {Size: 1024, State: "uploaded"}, "sums.txt": {Size: 98, State: "open"}}
+	if err != nil || !maps.Equal(got, want) || !got["kit.tar.gz"].Uploaded() || got["sums.txt"].Uploaded() {
 		t.Errorf("Assets(v1.2.3) = %v, %v, want %v", got, err, want)
 	}
 }

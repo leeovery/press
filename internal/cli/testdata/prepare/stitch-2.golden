@@ -3,24 +3,24 @@ git rev-parse -q --verify 'HEAD^{commit}'
 git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
 git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
-security unlock-keychain -p signing-pw ~/Library/Keychains/signing.keychain-db
+security unlock-keychain ~/Library/Keychains/signing.keychain-db
 security list-keychains -d user
 security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
 security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (ABCDE12345)' ~/Library/Keychains/signing.keychain-db
 codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
 xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
 go env GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 GOFIPS140
-git status --porcelain --untracked-files=no
+git status --porcelain
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/stitch.rb
 git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/stitch.rb
-git status --porcelain --untracked-files=no
+git status --porcelain
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse HEAD
-git status --porcelain --untracked-files=no
+git status --porcelain
 git worktree remove -f -f ~/cache/stitch/work/tree
 git rev-parse --path-format=absolute --git-common-dir
 git worktree add --quiet --detach ~/cache/stitch/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -31,7 +31,8 @@ sh -c 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/stitch/internal
 go version -m ~/cache/stitch/work/out/darwin_amd64/stitch
 arch -x86_64 ~/cache/stitch/work/out/darwin_amd64/stitch --version
 git rev-parse HEAD
-git status --porcelain --untracked-files=no
+git status --porcelain
+codesign --verify --strict ~/cache/stitch/work/out/darwin_arm64/stitch
 codesign --verify --strict ~/cache/stitch/work/out/darwin_arm64/stitch
 codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.stitch ~/cache/stitch/work/out/darwin_arm64/stitch
 codesign --verify --strict ~/cache/stitch/work/out/darwin_arm64/stitch
@@ -78,5 +79,5 @@ codesign -d --entitlements - --xml ~/cache/stitch/work/unpacked/stitch
 go version -m ~/cache/stitch/work/unpacked/stitch
 arch -x86_64 ~/cache/stitch/work/unpacked/stitch --version
 git rev-parse HEAD
-git status --porcelain --untracked-files=no
+git status --porcelain
 git worktree remove -f -f ~/cache/stitch/work/tree

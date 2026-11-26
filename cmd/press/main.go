@@ -26,6 +26,7 @@ const (
 func main() { os.Exit(run()) }
 
 func run() int {
+	catchBrokenPipe()
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM, syscall.SIGHUP)
 	defer stop()
 	// The first signal ends the run, which then stops its commands and says
@@ -59,6 +60,14 @@ func run() int {
 		TrialProgram: trialProgram,
 	})
 }
+
+// catchBrokenPipe catches SIGPIPE. Uncaught, a write to a stderr whose
+// reader has gone, as mint's pipe once a hang-up ends mint, ends press there,
+// before it stops its commands or writes its last words to the log; caught,
+// the write fails with EPIPE and the run goes on. Caught, not ignored: an
+// ignored signal stays ignored across exec, a caught one is reset to its
+// default, so the commands press runs still die of a broken pipe of theirs.
+func catchBrokenPipe() { signal.Notify(make(chan os.Signal, 1), syscall.SIGPIPE) }
 
 // transport is a clone of http.DefaultTransport, whose dials testguard
 // guards in tests, so a client made from it is guarded too.

@@ -24,15 +24,48 @@ func (c Client) ReleaseExists(ctx context.Context, tag string) (bool, error) {
 	return res.OK(), nil
 }
 
-// Upload uploads files to tag's release, replacing any of the same name.
+// Upload uploads files to tag's release. It replaces none: gh refuses a
+// name the release lists already.
 func (c Client) Upload(ctx context.Context, tag string, files []string) error {
-	args := append(append([]string{"release", "upload", tag}, files...), "--clobber")
+	args := append([]string{"release", "upload", tag}, files...)
 	_, err := runner.Must(ctx, c.R, c.gh(args...), "gh couldn't upload to "+tag)
 	return err
 }
 
-// Assets are the sizes of tag's release's assets, by name.
-func (c Client) Assets(ctx context.Context, tag string) (map[string]int64, error) {
+// Download writes the asset name of tag's release to the file at path, as
+// GitHub serves it. gh takes --pattern as a glob, matched as Go's
+// filepath.Match matches one, so the name goes with its glob characters
+// escaped, and matches itself alone.
+func (c Client) Download(ctx context.Context, tag, name, path string) error {
+	_, err := runner.Must(ctx, c.R, c.gh("release", "download", tag, "--pattern", literalGlob(name), "--output", path), "gh couldn't download "+name+" from "+tag)
+	return err
+}
+
+// literalGlob is a glob that matches name alone.
+func literalGlob(name string) string {
+	var b strings.Builder
+	for _, r := range name {
+		if strings.ContainsRune(`*?[\`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// Asset is an asset a release lists: its size, and its state, which is
+// uploaded once GitHub holds the whole of it.
+type Asset struct {
+	Size  int64
+	State string
+}
+
+// Uploaded reports whether GitHub holds the whole asset: one in any other
+// state is an upload not finished.
+func (a Asset) Uploaded() bool { return a.State == "uploaded" }
+
+// Assets are the assets tag's release lists, by name.
+func (c Client) Assets(ctx context.Context, tag string) (map[string]Asset, error) {
 	why := "gh can't read the release " + tag
 	res, err := runner.Must(ctx, c.R, c.ask("api", "repos/{owner}/{repo}/releases/tags/"+tag), why)
 	if err != nil {
@@ -40,18 +73,19 @@ func (c Client) Assets(ctx context.Context, tag string) (map[string]int64, error
 	}
 	var release struct {
 		Assets []struct {
-			Name string `json:"name"`
-			Size int64  `json:"size"`
+			Name  string `json:"name"`
+			Size  int64  `json:"size"`
+			State string `json:"state"`
 		} `json:"assets"`
 	}
 	if err := json.Unmarshal([]byte(res.Stdout), &release); err != nil {
 		return nil, fmt.Errorf("%s: %w", why, err)
 	}
-	sizes := make(map[string]int64, len(release.Assets))
+	listed := make(map[string]Asset, len(release.Assets))
 	for _, a := range release.Assets {
-		sizes[a.Name] = a.Size
+		listed[a.Name] = Asset{Size: a.Size, State: a.State}
 	}
-	return sizes, nil
+	return listed, nil
 }
 
 // Latest is the tag of the repository's latest release.

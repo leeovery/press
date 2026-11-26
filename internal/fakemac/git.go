@@ -2,6 +2,7 @@ package fakemac
 
 import (
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -117,8 +118,10 @@ func (m *Mac) git(c runner.Command) runner.Result {
 		return r.verify(args[3])
 	case len(args) == 2 && args[0] == "show":
 		return r.show(args[1])
-	case slices.Equal(args, []string{"status", "--porcelain", "--untracked-files=no"}):
-		return r.status()
+	case slices.Equal(args, []string{"status", "--porcelain"}):
+		return r.status("")
+	case len(args) == 4 && slices.Equal(args[:3], []string{"status", "--porcelain", "--"}) && strings.HasPrefix(args[3], excludePathspec):
+		return r.status(strings.TrimPrefix(args[3], excludePathspec))
 	case len(args) == 4 && slices.Equal(args[:2], []string{"merge-base", "--is-ancestor"}):
 		return r.ancestor(args[2], args[3])
 	case len(args) >= 6 && slices.Equal(args[:3], []string{"diff", "--name-only", "-z"}) && args[5] == "--":
@@ -199,11 +202,82 @@ func (r *Repo) show(spec string) runner.Result {
 	return ok(text)
 }
 
-func (r *Repo) status() runner.Result {
-	if r.Dirty {
-		return ok(" M main.go\n")
+// status lists the checkout's changes as git status --porcelain does: a
+// tracked file changed, where Dirty, and each file in the checkout git
+// neither tracks nor ignores, a folder holding nothing tracked named once,
+// as itself.
+// excludePathspec is the pathspec magic that leaves one path, named from the
+// top and taken literally, out of what git status reads.
+const excludePathspec = ":(top,literal,exclude)"
+
+// status is git status --porcelain, leaving out the path leftOut, and all
+// it holds where it's a folder, "" for none: a modified file, then each
+// untracked file git doesn't ignore.
+func (r *Repo) status(leftOut string) runner.Result {
+	var out strings.Builder
+	if r.Dirty && leftOut != "main.go" {
+		out.WriteString(" M main.go\n")
 	}
-	return ok("")
+	untracked, err := r.untracked(leftOut)
+	if err != nil {
+		r.t.Errorf("fakemac: read the checkout: %v", err)
+		return failed(128, "fatal: "+err.Error())
+	}
+	for _, path := range untracked {
+		out.WriteString("?? " + quoted(path) + "\n")
+	}
+	return ok(out.String())
+}
+
+// untracked are the paths status lists as untracked, sorted, but leftOut.
+func (r *Repo) untracked(leftOut string) ([]string, error) {
+	listed := map[string]bool{}
+	err := filepath.WalkDir(r.Root, func(full string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && d.Name() == ".git":
+			return filepath.SkipDir
+		case d.IsDir():
+			return nil
+		}
+		path, err := filepath.Rel(r.Root, full)
+		if err != nil {
+			return err
+		}
+		if _, tracked := r.Commits[r.Head][path]; !tracked && !leftOutOf(path, leftOut) && !r.ignored(path).OK() {
+			listed[r.untrackedName(path)] = true
+		}
+		return nil
+	})
+	return slices.Sorted(maps.Keys(listed)), err
+}
+
+// leftOutOf reports whether path is dir, or in it, "" holding nothing.
+func leftOutOf(path, dir string) bool {
+	return dir != "" && (path == dir || strings.HasPrefix(path, dir+"/"))
+}
+
+// untrackedName is how status names the untracked file path: by the
+// outermost folder holding it that holds nothing tracked, else by itself.
+func (r *Repo) untrackedName(path string) string {
+	parts := strings.Split(path, "/")
+	for i := 1; i < len(parts); i++ {
+		if dir := strings.Join(parts[:i], "/"); !r.holdsTracked(dir) {
+			return dir + "/"
+		}
+	}
+	return path
+}
+
+// holdsTracked reports whether HEAD tracks a file in the folder dir.
+func (r *Repo) holdsTracked(dir string) bool {
+	for tracked := range r.Commits[r.Head] {
+		if under(tracked, dir) {
+			return true
+		}
+	}
+	return false
 }
 
 // ancestor answers whether a is b or one of b's ancestors, by Parents; 128

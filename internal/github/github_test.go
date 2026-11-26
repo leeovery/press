@@ -31,7 +31,7 @@ func TestClient_ReadsAskWithinThirtySecondsAndWritesHaveNoDeadline(t *testing.T)
 			call: func(c github.Client) error { _, err := c.Latest(t.Context()); return err },
 		},
 		{
-			name: "Upload", argv: []string{"gh", "release", "upload", "v1.2.3", "/kept/kit.tar.gz", "--clobber"},
+			name: "Upload", argv: []string{"gh", "release", "upload", "v1.2.3", "/kept/kit.tar.gz"},
 			call: func(c github.Client) error { return c.Upload(t.Context(), "v1.2.3", []string{"/kept/kit.tar.gz"}) },
 		},
 	}

@@ -72,14 +72,15 @@ func uploadJob(t *testing.T, m *fakemac.Mac, project string) (*job.Job, *bytes.B
 		Version: "1.2.3",
 		Tag:     "v1.2.3",
 		Commit:  tagCommit,
+		Temp:    t.TempDir(),
 	}
 	t.Cleanup(func() { _ = j.Log.Close() })
 	return j, said
 }
 
 // keepRelease keeps j's release as press keep would have, built from commit:
-// each archive saying what built it, its sums, the commit and the
-// submission Apple accepted.
+// each archive saying what built it, its sums, in its checksums file or a
+// .sha256 each, the commit and the submission Apple accepted.
 func keepRelease(t *testing.T, j *job.Job, commit, builtBy string) {
 	t.Helper()
 	kept := j.Work.Kept(j.Version)
@@ -90,6 +91,10 @@ func keepRelease(t *testing.T, j *job.Job, commit, builtBy string) {
 	}
 	if checksums := j.Project.ChecksumsName(j.Version); checksums != "" {
 		writeSums(t, kept, checksums, names)
+	} else {
+		for _, name := range names {
+			writeSums(t, kept, name+".sha256", []string{name})
+		}
 	}
 	writeFile(t, filepath.Join(kept, "commit"), commit+"\n")
 	writeFile(t, filepath.Join(kept, "notarised"), "sub-1\n")

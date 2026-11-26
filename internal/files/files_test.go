@@ -3,6 +3,7 @@ package files_test
 import (
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 
 	"github.com/leeovery/press/internal/files"
@@ -43,5 +44,59 @@ func TestIsRegular_IsAFileOrALinkToOne(t *testing.T) {
 				t.Errorf("IsRegular(%s) = %v, want %v", tt.path, got, tt.want)
 			}
 		})
+	}
+}
+
+func TestParents_AreThePathsFoldersOutermostFirst(t *testing.T) {
+	t.Parallel()
+	if got, want := files.Parents("a/b/c.zip"), []string{"a", "a/b"}; !slices.Equal(got, want) {
+		t.Errorf("Parents(a/b/c.zip) = %q, want %q", got, want)
+	}
+	if got := files.Parents("c.zip"); len(got) != 0 {
+		t.Errorf("Parents(c.zip) = %q, want none", got)
+	}
+}
+
+func TestLinkedParent_IsTheFirstFolderHeldAsALink(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// set lays out the tree under dir.
+		set  func(t *testing.T, dir string)
+		want string
+	}{
+		{name: "folders alone", set: func(t *testing.T, dir string) { mkdir(t, filepath.Join(dir, "a", "b")) }},
+		{name: "a folder not there", set: func(*testing.T, string) {}},
+		{name: "a link", set: func(t *testing.T, dir string) {
+			mkdir(t, filepath.Join(dir, "a"))
+			if err := os.Symlink(t.TempDir(), filepath.Join(dir, "a", "b")); err != nil {
+				t.Fatal(err)
+			}
+		}, want: "a/b"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			dir := t.TempDir()
+			tt.set(t, dir)
+			root, err := os.OpenRoot(dir)
+			if err != nil {
+				t.Fatal(err)
+			}
+			t.Cleanup(func() { _ = root.Close() })
+
+			got, err := files.LinkedParent(root, "a/b/c.zip")
+
+			if err != nil || got != tt.want {
+				t.Errorf("LinkedParent(a/b/c.zip) with %s = %q, %v, want %q", tt.name, got, err, tt.want)
+			}
+		})
+	}
+}
+
+func mkdir(t *testing.T, dir string) {
+	t.Helper()
+	if err := os.MkdirAll(dir, 0o755); err != nil {
+		t.Fatal(err)
 	}
 }

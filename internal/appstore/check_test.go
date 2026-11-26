@@ -36,7 +36,7 @@ func TestCheck_SaysHowXcodeTheKeyAndTheProjectStand(t *testing.T) {
 
 	want := append(slices.Clone(macLines),
 		"Ferry",
-		"  config            schema 2: Ferry.xcodeproj, scheme Ferry; TestFlight, internal testing only",
+		"  config            schema 2 from HEAD, aaaaaaa: Ferry.xcodeproj, scheme Ferry; TestFlight, internal testing only",
 		"  app               com.example.ferry, team ABCDE12345, app 1234567890 in App Store Connect",
 		"  version           1.2, the project's own: a test build, with no tag",
 		"  checkout          clean at aaaaaaa",

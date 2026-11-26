@@ -42,13 +42,29 @@ const (
 	logPause = 3 * time.Second
 )
 
-// Tell tells the tap of the release kept in kept, where the project ships a
-// formula or cask and the version isn't a pre-release. It makes the file
-// the tap is to hold, from the commit kept with the release, writes the
-// dispatch's body beside the release as tap.json, and, where the tag is the
-// latest release, sends it and watches the run it starts. A dry run says
-// what it would send, and writes and sends nothing.
-func Tell(ctx context.Context, j *job.Job, kept string) error {
+// Told is a release as the tap is told of it: the commit its tap file is
+// made from, the sum of each of its archives, by name, and the folder that
+// keeps the dispatch's body, beside the release.
+type Told struct {
+	Commit string
+	Sum    func(archive string) (string, error)
+	Dir    string
+}
+
+// Kept is the release kept in kept as the tap is told of it: the commit it
+// was built from, and its archives' own sums.
+func Kept(kept string) (Told, error) {
+	commit, err := keptCommit(kept)
+	return Told{Commit: commit, Sum: keptSum(kept), Dir: kept}, err
+}
+
+// Tell tells the tap of the release r, where the project ships a formula or
+// cask and the version isn't a pre-release. It makes the file the tap is to
+// hold, from r's commit, writes the dispatch's body in r's folder as
+// tap.json, and, where the tag is the latest release, sends it and watches
+// the run it starts. A dry run says what it would send, and writes and
+// sends nothing.
+func Tell(ctx context.Context, j *job.Job, r Told) error {
 	out := j.Project.Outputs.Tap()
 	if out == nil {
 		return nil
@@ -58,14 +74,15 @@ func Tell(ctx context.Context, j *job.Job, kept string) error {
 		return nil
 	}
 	if j.DryRun {
-		t, err := newTeller(ctx, j, *out, kept, orMissing(keptSum(kept)))
+		r.Sum = orMissing(r.Sum)
+		t, err := newTeller(ctx, j, *out, r)
 		if err != nil {
 			return err
 		}
 		t.sayWhatItWouldSend()
 		return nil
 	}
-	t, err := newTeller(ctx, j, *out, kept, keptSum(kept))
+	t, err := newTeller(ctx, j, *out, r)
 	if err != nil {
 		return uploadedUntold(j, err)
 	}
@@ -127,22 +144,18 @@ type teller struct {
 	body string
 }
 
-// newTeller makes the file the tap is to hold for out, from the release
-// kept in kept, its archives summed by sum, and the payload that carries it.
-func newTeller(ctx context.Context, j *job.Job, out config.TapOutput, kept string, sum func(name string) (string, error)) (*teller, error) {
+// newTeller makes the file the tap is to hold for out, from the release r,
+// and the payload that carries it.
+func newTeller(ctx context.Context, j *job.Job, out config.TapOutput, r Told) (*teller, error) {
 	to, err := j.Account.TapFor(out)
 	if err != nil {
 		return nil, err
 	}
-	commit, err := keptCommit(kept)
+	values, err := valuesOf(j.Project, j.Version, r.Sum)
 	if err != nil {
 		return nil, err
 	}
-	values, err := valuesOf(j.Project, j.Version, sum)
-	if err != nil {
-		return nil, err
-	}
-	f := tapFile{out: out, repo: to.Repo, commit: commit}
+	f := tapFile{out: out, repo: to.Repo, commit: r.Commit}
 	content, err := f.make(ctx, j, values)
 	if err != nil {
 		return nil, err
@@ -155,7 +168,7 @@ func newTeller(ctx context.Context, j *job.Job, out config.TapOutput, kept strin
 		payload: tap.Payload{
 			Tool: out.Token, Kind: out.Kind, Version: j.Version, Content: content, Dispatch: tap.NewDispatch(),
 		},
-		body: filepath.Join(kept, "tap.json"),
+		body: filepath.Join(r.Dir, "tap.json"),
 	}, nil
 }
 
@@ -182,7 +195,7 @@ func (t *teller) tell(ctx context.Context) error {
 	if err != nil || !sent {
 		return err
 	}
-	if err := t.follow(ctx, before, time.Now()); err != nil {
+	if err := t.follow(ctx, before, t.j.Now()); err != nil {
 		return t.interruptedAfterSending(err)
 	}
 	return nil
@@ -221,11 +234,15 @@ func (t *teller) follow(ctx context.Context, before int64, sent time.Time) error
 }
 
 // writeBody writes the dispatch's body beside the release, whole or not at
-// all, so it can be sent again by hand.
+// all, so it can be sent again by hand: in a folder of its own where
+// nothing of the release is kept on this Mac.
 func (t *teller) writeBody() error {
 	data, err := t.payload.JSON(t.to.Event)
 	if err != nil {
 		return fmt.Errorf("make the tap's dispatch: %w", err)
+	}
+	if err := os.MkdirAll(filepath.Dir(t.body), 0o700); err != nil {
+		return fmt.Errorf("write the tap's dispatch: %w", err)
 	}
 	partial := t.body + ".partial"
 	if err := os.WriteFile(partial, data, 0o644); err != nil {
@@ -238,8 +255,9 @@ func (t *teller) writeBody() error {
 }
 
 // isLatest reports whether the tag is the latest release, which alone moves
-// the tap. Under mint it's the release just made, so another answer is
-// asked again, then fails; by hand, another is said, and the tap left.
+// the tap. Under mint it's the release just made, so an older one named is
+// asked again, then fails; a newer one, or by hand any other, is said, and
+// the tap left.
 func (t *teller) isLatest(ctx context.Context) (bool, error) {
 	asks := 1
 	if t.j.UnderMint {
@@ -257,15 +275,20 @@ func (t *teller) isLatest(ctx context.Context) (bool, error) {
 		if ctx.Err() != nil {
 			return false, interrupted(ctx, "the latest release")
 		}
-		if latest == t.j.Tag {
-			return true, nil
+		if latest == t.j.Tag || t.newer(latest) {
+			break
 		}
 	}
 	switch {
+	case latest == t.j.Tag:
+		return true, nil
 	case err != nil:
 		return false, failure.Fail(err.Error()+", so the tap wasn't told; the release is uploaded", t.sendFix("send it"))
 	case latest == "":
 		return false, failure.Fail("GitHub names no latest release, so the tap wasn't told; the release is uploaded", t.sendFix("send it"))
+	case t.newer(latest):
+		t.j.Log.Sayf("%s isn't the latest release: %s, newer, is, so the tap isn't told, and stays on it.", t.j.Tag, latest)
+		return false, nil
 	case t.j.UnderMint:
 		return false, failure.Fail(
 			fmt.Sprintf("GitHub names %s the latest release, not %s, just made, so the tap wasn't told; the release is uploaded", latest, t.j.Tag),
@@ -274,6 +297,14 @@ func (t *teller) isLatest(ctx context.Context) (bool, error) {
 	}
 	t.j.Log.Sayf("%s isn't the latest release, %s is, so the tap isn't told.", t.j.Tag, latest)
 	return false, nil
+}
+
+// newer reports whether tag, tagged as the release is, is of a later
+// version than the release's.
+func (t *teller) newer(tag string) bool {
+	prefix := strings.TrimSuffix(t.j.Tag, t.j.Version)
+	v, tagged := strings.CutPrefix(tag, prefix)
+	return tagged && version.Newer(v, t.j.Version)
 }
 
 // find finds the run the dispatch started, newer than before and titled as
@@ -288,10 +319,10 @@ func (t *teller) find(ctx context.Context, before int64, sent time.Time) (int64,
 		if id, found := oldestTitled(runs, title, before); found {
 			return id, nil
 		}
-		if time.Since(sent) >= findWait && err != nil {
+		if t.since(sent) >= findWait && err != nil {
 			return 0, t.failed(err)
 		}
-		if time.Since(sent) >= findWait {
+		if t.since(sent) >= findWait {
 			return 0, t.failed(fmt.Errorf("%s started no %s run titled %q within %s of being sent %s", t.to.Repo, t.to.Workflow, title, format.Seconds(findWait), t.j.Version))
 		}
 		if err := t.pause(ctx, findPause, "its run"); err != nil {
@@ -334,14 +365,14 @@ func (t *teller) watch(ctx context.Context, id int64, sent time.Time) error {
 		case err == nil:
 			unreadSince = time.Time{}
 		case unreadSince.IsZero():
-			unreadSince = time.Now()
-		case time.Since(unreadSince) >= unreadWait:
+			unreadSince = t.j.Now()
+		case t.since(unreadSince) >= unreadWait:
 			return t.failed(fmt.Errorf("%w, at %s", err, t.url(id)))
 		}
-		if time.Since(sent) >= tapWait && !unreadSince.IsZero() {
+		if t.since(sent) >= tapWait && !unreadSince.IsZero() {
 			return t.failed(fmt.Errorf("gh can't read %s's run, at %s, which may still end and move the tap", t.to.Repo, t.url(id)))
 		}
-		if time.Since(sent) >= tapWait {
+		if t.since(sent) >= tapWait {
 			return t.stillGoing(id)
 		}
 		if err := t.pause(ctx, watchPause, "its run"); err != nil {
@@ -353,11 +384,10 @@ func (t *teller) watch(ctx context.Context, id int64, sent time.Time) error {
 // stillGoing is the run id not ended within tapWait: a wait run out, which
 // exits 4.
 func (t *teller) stillGoing(id int64) error {
-	return &failure.Error{
-		Kind: failure.KindWaiting,
-		What: fmt.Sprintf("%s's run is still going after %s, at %s; the release is uploaded, and the tap moves once the run ends", t.to.Repo, format.Minutes(tapWait), t.url(id)),
-		Fix:  fmt.Sprintf("gh run watch %d -R %s follows it; should it fail, send it again: %s", id, t.to.Repo, t.resend()),
-	}
+	return failure.Waitingf(
+		fmt.Sprintf("gh run watch %d -R %s follows it; should it fail, send it again: %s", id, t.to.Repo, t.resend()),
+		"%s's run is still going after %s, at %s; the release is uploaded, and the tap moves once the run ends", t.to.Repo, format.Minutes(tapWait), t.url(id),
+	)
 }
 
 // ended says how run id ended: the tap on the version, or a later release
@@ -471,6 +501,9 @@ func (t *teller) sendFix(how string) string { return how + ": " + t.resend() }
 func (t *teller) resend() string {
 	return shell.Join([]string{"gh", "api", "repos/" + t.to.Repo + "/dispatches", "--method", "POST", "--input", t.body})
 }
+
+// since is how long it's been since then, by the job's clock.
+func (t *teller) since(then time.Time) time.Duration { return t.j.Now().Sub(then) }
 
 // url is run id's page.
 func (t *teller) url(id int64) string {

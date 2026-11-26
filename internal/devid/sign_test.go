@@ -57,6 +57,49 @@ func TestSign_SkipsPartsSignedAsTheConfigSays(t *testing.T) {
 	}
 }
 
+func TestSign_KeepsTheNotarisationOnlyWhereNothingIsToBeSigned(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// set changes what's built once signed and notarised, if at all.
+		set          func(t *testing.T, j *job.Job)
+		wantNotarise string
+	}{
+		{name: "nothing changed", set: func(*testing.T, *job.Job) {}, wantNotarise: "11111111-2222-3333-4444-000000000001"},
+		{name: "a helper app's signature gone", set: func(t *testing.T, j *job.Job) {
+			seal := filepath.Join(j.Work.Apps, "SitRep.app", "Contents", "Helpers", "SitRepNotices.app", "Contents", "_CodeSignature")
+			if err := os.RemoveAll(seal); err != nil {
+				t.Fatal(err)
+			}
+		}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, _ := newSigningJob(t, m, sitrepProject)
+			layBuilt(t, j)
+			if err := devid.Sign(t.Context(), j); err != nil {
+				t.Fatal(err)
+			}
+			state := mustState(t, j)
+			state.Notarised = "11111111-2222-3333-4444-000000000001"
+			if err := j.Work.Save(state); err != nil {
+				t.Fatal(err)
+			}
+			tt.set(t, j)
+
+			if err := devid.Sign(t.Context(), j); err != nil {
+				t.Fatalf("Sign() again error = %v", err)
+			}
+
+			if got := mustState(t, j).Notarised; got != tt.wantNotarise {
+				t.Errorf("Sign() again, %s, left notarised %q, want %q", tt.name, got, tt.wantNotarise)
+			}
+		})
+	}
+}
+
 func TestSign_ADevSignatureIsSignedAgainForARelease(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())

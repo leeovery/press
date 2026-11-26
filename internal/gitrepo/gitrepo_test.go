@@ -171,13 +171,13 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "clean",
-			script: []runnertest.Answer{{Argv: git("status", "--porcelain", "--untracked-files=no"), Result: ok("")}},
+			script: []runnertest.Answer{{Argv: git("status", "--porcelain"), Result: ok("")}},
 			run:    func(g *gitrepo.Repo) (any, error) { return g.Clean(t.Context()) },
 			want:   true,
 		},
 		{
 			name:   "changed",
-			script: []runnertest.Answer{{Argv: git("status", "--porcelain", "--untracked-files=no"), Result: ok(" M main.go\n")}},
+			script: []runnertest.Answer{{Argv: git("status", "--porcelain"), Result: ok(" M main.go\n")}},
 			run:    func(g *gitrepo.Repo) (any, error) { return g.Clean(t.Context()) },
 			want:   false,
 		},

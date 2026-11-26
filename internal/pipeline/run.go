@@ -51,7 +51,7 @@ func Alone(ctx context.Context, j *job.Job, verb Verb) error { return realTables
 func Upload(ctx context.Context, j *job.Job) error { return realTables().upload(ctx, j) }
 
 func (t tables) check(ctx context.Context, j *job.Job) error {
-	if err := checkoutProjectIfAny(j); err != nil {
+	if err := headProjectIfAny(ctx, j); err != nil {
 		return err
 	}
 	v, tag := version.Resolve(j.Version, j.Getenv)
@@ -67,19 +67,25 @@ func (t tables) check(ctx context.Context, j *job.Job) error {
 	return runChecks(ctx, j, t.checks(j.Project), j.Log.Say)
 }
 
-// checkoutProjectIfAny reads the checkout's config, where press runs in a
-// project: outside one, press check checks the Mac alone.
-func checkoutProjectIfAny(j *job.Job) error {
+// headProjectIfAny reads HEAD's config, where press runs in a project, and
+// has j check HEAD, as a release builds it: the template too is read from
+// there. Outside a project, press check checks the Mac alone.
+func headProjectIfAny(ctx context.Context, j *job.Job) error {
 	if j.Repo == nil {
 		return nil
 	}
 	if _, err := os.Stat(filepath.Join(j.Repo.Root, configFile)); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
-	p, err := checkoutProject(j)
+	commit, err := j.Repo.Commit(ctx, "HEAD")
 	if err != nil {
 		return err
 	}
+	p, err := projectAt(ctx, j, commit, "HEAD")
+	if err != nil {
+		return err
+	}
+	j.Commit = commit
 	useProject(j, p)
 	return nil
 }
@@ -116,7 +122,8 @@ func (t tables) buildable(ctx context.Context, j *job.Job) error {
 }
 
 // run holds the work folder, checks quietly, then runs each step of the
-// plan. A failure once the build has begun drops what this run built.
+// plan. A failure once the build has set the work folder up drops what this
+// run built: one before leaves it, as an earlier build's.
 func (t tables) run(ctx context.Context, j *job.Job) error {
 	release, err := j.Work.Take(j.Holds, j.PID, j.Alive, j.Log.Say)
 	if err != nil {
@@ -127,8 +134,11 @@ func (t tables) run(ctx context.Context, j *job.Job) error {
 		return err
 	}
 	for _, step := range t.plan(j.Project) {
-		if err := step.Run(ctx, j); err != nil {
+		err := step.Run(ctx, j)
+		if _, before := errors.AsType[beforeSetUpError](err); err != nil && !before {
 			drop(ctx, j)
+		}
+		if err != nil {
 			return err
 		}
 	}

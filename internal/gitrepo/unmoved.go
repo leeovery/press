@@ -11,7 +11,7 @@ import (
 func Short(commit string) string { return commit[:min(7, len(commit))] }
 
 // EnsureUnmoved refuses HEAD moved from commit, the commit a release of HEAD
-// builds, or the checkout's tracked files changed: mint would tag what
+// builds, or the checkout changed, as Clean reads it: mint would tag what
 // wasn't built, committing those changes into the tag. A release asks it
 // before building, after, and as it keeps what it built.
 func (g *Repo) EnsureUnmoved(ctx context.Context, commit string) error {
@@ -29,7 +29,7 @@ func (g *Repo) EnsureUnmoved(ctx context.Context, commit string) error {
 	if !clean {
 		return failure.Fail(
 			fmt.Sprintf("the checkout changed during the release of %s: mint would commit those changes into the tag unbuilt", Short(commit)),
-			"undo or commit them, then release again",
+			"undo, remove or commit them, or have git ignore them, then release again",
 		)
 	}
 	return nil

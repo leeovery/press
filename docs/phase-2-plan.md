@@ -703,7 +703,7 @@ internal/smoke             the real-tools smoke test (build tag smoke)
 - **Only `internal/runner` imports `os/exec`.** A source guard in testguard pins this, as stitch's seams test does.
 - **Everything is logged through `runner.WithLog`.** It writes `$ <argv>` and the output to the log. A secret command is written as `$ <name> … (secret)` with nothing else. `Input` is never written.
 - **What's secret:**
-  - `security unlock-keychain -p <password>`;
+  - `security unlock-keychain <keychain>`, its password on stdin (§8, the release review);
   - `zsh -fc 'source <file> && print -rn -- "${VAR-}"'`, which reads the password file.
 
   Both are `Secret: true`, as today.
@@ -825,7 +825,7 @@ func appStore() []Step {
 | trial signing | `codesign          signs with it, asking nothing` | as above | F2 |
 | notary sign-in | `notarytool        signs in with App Store Connect key KEY1234567` | as above | B |
 | GOFLAGS | (fails only) | go binary | A |
-| config | `config            schema 2: kit.app; kit for darwin/arm64, darwin/amd64; formula` | in a project | F2 |
+| config | `config            schema 2 from HEAD, abc1234: kit.app; kit for darwin/arm64, darwin/amd64; formula` | in a project | F2 |
 | checkout | `checkout          clean at abc1234; v1.2.3 is free` | in a project | F2 |
 | worktree files | `worktree files    Config/Local.xcconfig, untracked and ignored` | `worktree_include` given | F2 |
 | tap | `tap               leeovery/homebrew-tools, packaging/homebrew/kit.rb fills` (schema 1: `…, patches Formula/kit.rb`) | formula or cask output | D |
@@ -845,7 +845,7 @@ Today's rules carry over, renumbered here as steps:
 | verify | Each part's signature, timestamp unless `--dev`. Each app's version. Unless `--dev`: `stapler validate`, then Gatekeeper. Gatekeeper takes a `ditto` copy, adds `xattr -w com.apple.quarantine 0081;<hex now>;Safari;`, runs `spctl -a -vvv -t exec`, and needs a line ending `: accepted` and the line `source=Notarized Developer ID`. Binaries get signature and version checks, and linux binaries the version check from build info alone. |
 | package | Makes each archive of `[package]`, one per target or one in all, from a stage holding the binary (named as the project) and every shipped app. tar: `tar --create --gzip --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel` with `COPYFILE_DISABLE=1`. zip: ditto's clean flags, `--keepParent` for one name. Each archive is unpacked into `<work>/unpacked`; its root names must be exactly the expected names, and every part is verified again. |
 | sum | The checksums file as `shasum -a 256` writes it, sorted by name as bytes, or a `.sha256` for each archive. |
-| keep | A HEAD build checks HEAD again. Needs `notarised` where anything is notarised. Writes `commit`, `notarised`, `included` (the sha256 of each worktree file) and `built-by` (`press version X`) into `dist`. Moves `dist` to `<cache>/<name>/<version>`, prunes kept releases over 30 days old (only folders named as a version that hold a commit), and clears the work folder and worktree. |
+| keep | A HEAD build checks HEAD again. Needs `notarised` where anything is notarised. Writes `commit`, `notarised`, `included` (the sha256 of each worktree file) and `built-by` (`press version X`) into `dist`. Moves the release kept before aside to `<version>.replaced`, `dist` to `<cache>/<name>/<version>`, then removes the one aside. Prunes kept releases over 30 days old (only folders named as a version that hold a commit) and `<version>.served` folders alike, puts back a `<version>.replaced` where nothing else of its version is kept and removes it where something is, and clears the work folder and worktree. |
 
 ### 4.4 Developer ID upload (post_release)
 
@@ -857,11 +857,11 @@ Today's rules carry over, renumbered here as steps:
    - `notarised` is there where needed;
    - the commit is an ancestor of the tag;
    - the tag changes nothing beyond mint's bookkeeping: `CHANGELOG.md`, `.mint.toml`, and the version file's version line alone.
-5. Where it doesn't fit, build the tag again in a worktree (`Prepare` with the ref set to the tag), or say what would happen under `--dry-run`.
-6. Upload with `gh release upload <tag> <checksums> <archives> --clobber`, then check the size GitHub lists for each asset.
-7. **The tap**, for a formula or cask output on a version that isn't a pre-release, and only when the tag is the latest release (asked 5 times, 3 seconds apart, under mint):
+5. Where it doesn't fit, and the release lists none of what press would upload, build the tag again in a worktree (`Prepare` with the ref set to the tag), or say what would happen under `--dry-run`. One that lists any of it is refused before building (§8, the release review).
+6. Upload what the release doesn't list with `gh release upload <tag> <checksums> <archives>`, never `--clobber`, then check GitHub lists each asset uploaded, at its size. A published build is never replaced, judged by its bytes (§8, the release review): read what the release lists, and download it, first.
+7. **The tap**, for a formula or cask output on a version that isn't a pre-release, and only when the tag is the latest release (asked 5 times, 3 seconds apart, under mint, unless the latest is newer, which is said at once and leaves the tap):
    - render the template from the tag (schema 1: patch the tap's current file);
-   - write the payload JSON to `<kept>/tap.json`;
+   - write the payload JSON to `<kept>/tap.json`, or, with nothing kept for a release that lists every asset, `<cache>/<name>/<version>.served/tap.json`, which prune removes at 30 days;
    - note the newest run ID of the workflow (`gh run list -R <repo> --workflow <workflow> --event repository_dispatch --limit 20 --json databaseId,displayTitle`);
    - dispatch with `gh api repos/<repo>/dispatches --method POST --input <kept>/tap.json`;
    - find the run newer than that ID whose title is `tap.RunTitle(payload)`, within 60 seconds, checking every 2;
@@ -1549,3 +1549,17 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
     Every other failure carries press's words, then the tool's own. The raw-errors test pins it, call by call.
   - **"Already signed as asked" compares the leaf certificate's SHA-1 with the identity's.** A part signed by a renewed certificate is said apart, with both SHA-1s.
   - **`WorktreeRemove` never runs `git worktree prune`.** It removes by path. Where git can't, it forgets only the note whose `gitdir`, relative or not and with links resolved, names its folder.
+- **The release review, before 0.1.0 (26 Nov):**
+  - **Upload never replaces a published build, judged by its bytes.** It reads what the release lists, each asset's size and state, before anything else, then downloads and sums every listed asset press would upload, archives and checksums alike. Size alone judged nothing: a build made again is often the same size with other bytes. Then:
+    - **an asset listed in a state but `uploaded`:** an upload never finished. Refused before anything, naming it, with the fix `gh release delete-asset <tag> <name>`, then `press upload <v>`;
+    - **every asset listed:** nothing is built or uploaded. Each archive's sha256 must be its line in the checksums asset, where the project ships one, or press refuses, naming the archive, so an archive cut short by an earlier upload is caught on the rerun. Where something is kept and differs, press says so. The tap is told the sha256 of the archives as downloaded, never the checksums file's lines on trust. With nothing kept, the dispatch is kept in `<version>.served`, never a folder named as a kept release;
+    - **nothing kept fits, and anything listed:** refused before building, naming what's listed, with the delete commands, then `press upload <v>`. A build made again is signed, timestamped and notarised anew, so it can't be the bytes published;
+    - **some listed, what's kept fits:** each listed asset's sha256 must be the kept file's, or press refuses, naming it. Only the missing ones go up, then the listing is read again: every asset `uploaded`, at the size kept;
+    - **none listed:** as before, built again where nothing kept fits.
+
+    No upload passes `--clobber`, and a dry run says what the real run would do in each case. A project with no checksums file has nothing of the release's own to judge a fully listed archive by: it's judged against what's kept, where something is, and only said.
+  - **A download names its asset as itself.** `gh release download --pattern` takes a glob, matched with Go's `filepath.Match` (gh's `matchAny`), so the name goes with `*`, `?`, `[` and `\` escaped.
+  - **mint's notes file is no change.** mint leaves `--notes-file` out of its clean gate and its pre_tag commit (`:(top,literal,exclude)<path>`) and gives it to hooks as `MINT_NOTES_FILE`. Where that names a path in the checkout, press leaves it out of the checkout check and the unmoved check the same way.
+  - **A newer latest release leaves the tap, with no wait.** Under mint, a latest release older than the tag is asked again, then fails with "once GitHub names <tag> the latest, send it". One newer never becomes older, so press says so at once, as by hand, and the tap stays on it.
+  - **`press check` reads the project from HEAD,** the config and the template alike, as a release builds HEAD, and its config line names the commit. It read the config from the working tree and the template from HEAD, so a config being edited was checked against a template it would never ship with. A working tree that differs fails the checkout item all the same.
+  - **The keychain's password goes on stdin, not the command line.** `security unlock-keychain <keychain>`, with no `-p` and no terminal, as `Exec`'s session gives none, reads it from stdin: right exits 0, wrong or empty exits 51, a trailing newline or none alike (measured on a throwaway keychain on the Mac mini, macOS 26.5.1; `create-keychain` left the search list alone). So it rides in `Input`, never logged, and the command stays secret.

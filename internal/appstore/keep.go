@@ -43,12 +43,9 @@ func Keep(ctx context.Context, j *job.Job) error {
 			return fmt.Errorf("keep the release: %w", err)
 		}
 	}
-	kept := w.Kept(state.Version)
-	if err := os.RemoveAll(kept); err != nil {
-		return fmt.Errorf("keep the release: %w", err)
-	}
-	if err := os.Rename(w.Dist, kept); err != nil {
-		return fmt.Errorf("keep the release: %w", err)
+	kept, err := w.Keep(state.Version, j.Log.Say)
+	if err != nil {
+		return err
 	}
 	if err := sayKept(j, kept); err != nil {
 		return err

@@ -109,7 +109,7 @@ func TestKeep_AHeadBuildIsKeptOnlyWhileHEADIsWhatItBuilt(t *testing.T) {
 			name:     "the checkout changed",
 			change:   func(m *fakemac.Mac) { m.Repo.Dirty = true },
 			wantWhat: "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt",
-			wantFix:  "undo or commit them, then release again",
+			wantFix:  "undo, remove or commit them, or have git ignore them, then release again",
 		},
 	}
 	for _, tt := range tests {

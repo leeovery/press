@@ -135,7 +135,7 @@ func awaitApple(ctx context.Context, j *job.Job, tool notary.Tool, id string) (n
 		}
 	}
 	j.Log.Sayf("Submission %s: %s", id, notary.StatusInProgress)
-	return "", &failure.Error{Kind: failure.KindWaiting, What: "Apple hasn't answered submission " + id + " in about an hour", Fix: again}
+	return "", failure.Waitingf(again, "Apple hasn't answered submission %s in about an hour", id)
 }
 
 // refused says Apple's log of the submission id, which Apple refused with

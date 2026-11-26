@@ -17,20 +17,32 @@ import (
 	"github.com/leeovery/press/internal/version"
 )
 
-// TellFunc tells the tap of the release kept in kept.
-type TellFunc func(ctx context.Context, j *job.Job, kept string) error
+// TellFunc tells the tap of the release r.
+type TellFunc func(ctx context.Context, j *job.Job, r Told) error
 
 // Upload uploads the kept release to its GitHub release, building the tag
 // again with rebuild where what's kept doesn't fit it, then tells the tap
-// with tell. Under --dry-run it says what it would upload, build again or
-// send, and sends nothing; a check build's, with no tag or release yet, as
-// far as what's kept can tell. Upload never holds the work folder: rebuild
-// holds it itself.
+// with tell. It never replaces a published build, and judges what the
+// release lists by its bytes, each downloaded and summed:
+//   - an asset listed whose upload never finished is refused;
+//   - a release that lists every asset gets nothing built or uploaded,
+//     its archives agreeing with its checksums, and the tap is told the
+//     sums of the archives it serves;
+//   - one that lists some gets the rest, where what's kept fits the tag and
+//     each listed is what's kept; else it's refused, as a build made again
+//     can't be what's published;
+//   - one that lists none gets them all, built again where nothing kept
+//     fits.
+//
+// Under --dry-run it says what it would upload, build again or send, and
+// sends nothing; a check build's, with no tag or release yet, as far as
+// what's kept can tell. Upload never holds the work folder: rebuild holds
+// it itself. An interrupt says what it stopped and how to finish.
 func Upload(ctx context.Context, j *job.Job, tell TellFunc, rebuild job.StepFunc) error {
 	u := uploader{j: j, gh: github.Client{R: j.Runner, Dir: j.Repo.Root}, kept: j.Work.Kept(j.Version), tell: tell}
 	s, err := u.standing(ctx)
 	if err != nil {
-		return err
+		return u.stopped("finding the release "+j.Tag, err)
 	}
 	if j.DryRun && s != standingReleased {
 		return u.unreleased(ctx, s)
@@ -41,23 +53,69 @@ func Upload(ctx context.Context, j *job.Job, tell TellFunc, rebuild job.StepFunc
 	if err := ensureTellable(j); err != nil {
 		return err
 	}
+	listed, err := u.gh.Assets(ctx, j.Tag)
+	if err != nil {
+		return u.finishing("reading what "+j.Tag+" lists", err)
+	}
+	if err := u.ensureFinished(listed); err != nil {
+		return err
+	}
+	served, err := u.read(ctx, listed)
+	if err != nil {
+		return u.finishing("reading what "+j.Tag+" serves", err)
+	}
+	defer served.remove()
+	if u.listsEvery(listed) {
+		return u.published(ctx, served)
+	}
 	why, err := Fits(ctx, j)
 	if err != nil {
+		return u.stopped("reading what's kept of "+j.Tag, err)
+	}
+	if why != "" {
+		return u.buildAgain(ctx, why, listed, rebuild)
+	}
+	if err := u.ensureKeptServed(served); err != nil {
 		return err
+	}
+	if j.DryRun {
+		if err := u.sayFiles(listed); err != nil {
+			return err
+		}
+		return u.tellKept(ctx)
+	}
+	if err := u.upload(ctx, listed); err != nil {
+		return err
+	}
+	return u.tellKept(ctx)
+}
+
+// buildAgain builds the tag again, as why says nothing kept fits it, and
+// uploads all it makes; or, under --dry-run, says it would. A release that
+// lists any of it already is refused first: a build made again is signed,
+// timestamped and notarised anew, so it can't be what's published.
+func (u uploader) buildAgain(ctx context.Context, why string, listed map[string]github.Asset, rebuild job.StepFunc) error {
+	j := u.j
+	if held := u.held(listed); len(held) > 0 {
+		return failure.Fail(
+			fmt.Sprintf("nothing kept fits %s, as %s, and %s lists %s already: a build made again is signed and notarised anew, so it can't be what's published", j.Tag, why, j.Tag, strings.Join(held, ", ")),
+			u.deleteAssets(held...),
+		)
 	}
 	if err := ensureRebuildable(j, why); err != nil {
 		return err
 	}
 	if j.DryRun {
-		return u.dryRun(ctx, why)
+		return u.sayBuildAgain(why)
 	}
-	if err := u.rebuild(ctx, why, rebuild); err != nil {
+	j.Log.Sayf("Building %s again, as %s.", j.Tag, why)
+	if err := rebuild(ctx, j); err != nil {
+		return u.finishing("building "+j.Tag+" again", fmt.Errorf("build %s again: %w", j.Tag, err))
+	}
+	if err := u.upload(ctx, nil); err != nil {
 		return err
 	}
-	if err := u.upload(ctx); err != nil {
-		return err
-	}
-	return u.tellTap(ctx)
+	return u.tellKept(ctx)
 }
 
 // ensureRebuildable refuses a release that what's kept doesn't fit, as why
@@ -154,29 +212,19 @@ func (u uploader) unreleased(ctx context.Context, s standing) error {
 	if why != "" {
 		return failure.Fail("nothing kept to upload, as "+why, "press prepare "+j.Version+" builds and keeps it")
 	}
-	if err := u.sayFiles(); err != nil {
+	if err := u.sayFiles(nil); err != nil {
 		return err
 	}
 	if err := ensureTellable(j); err != nil {
 		return err
 	}
-	return u.tellTap(ctx)
+	return u.tellKept(ctx)
 }
 
-// dryRun says what the upload would do: build the tag again, as why says,
-// and upload what that makes; or upload what's kept, beside what the
-// release holds already, and tell the tap.
-func (u uploader) dryRun(ctx context.Context, why string) error {
+// sayBuildAgain says what a release that lists nothing would be given,
+// built again as why says: everything that build makes, and the tap told.
+func (u uploader) sayBuildAgain(why string) error {
 	j := u.j
-	if why == "" {
-		if err := u.sayFiles(); err != nil {
-			return err
-		}
-		if err := u.sayListed(ctx); err != nil {
-			return err
-		}
-		return u.tellTap(ctx)
-	}
 	j.Log.Sayf("Would build %s again, as %s.", j.Tag, why)
 	j.Log.Sayf("Would upload to %s, once built:", j.Tag)
 	for _, name := range u.files() {
@@ -190,95 +238,93 @@ func (u uploader) dryRun(ctx context.Context, why string) error {
 	return nil
 }
 
-// rebuild builds the tag again with build, where what's kept doesn't fit
-// it, as why says.
-func (u uploader) rebuild(ctx context.Context, why string, build job.StepFunc) error {
-	if why == "" {
-		return nil
-	}
-	u.j.Log.Sayf("Building %s again, as %s.", u.j.Tag, why)
-	if err := build(ctx, u.j); err != nil {
-		return u.finishing(fmt.Errorf("build %s again: %w", u.j.Tag, err))
-	}
-	return nil
-}
-
-// sayFiles says what would go up, each file kept with its size.
-func (u uploader) sayFiles() error {
+// sayFiles says what would go up, each file kept with its size, but those
+// listed, which the release holds already as kept.
+func (u uploader) sayFiles(listed map[string]github.Asset) error {
 	u.j.Log.Sayf("Would upload to %s:", u.j.Tag)
 	for _, name := range u.files() {
 		size, err := u.size(name)
 		if err != nil {
 			return err
 		}
+		if _, on := listed[name]; on {
+			u.j.Log.Sayf("  %s is on %s already, as kept", name, u.j.Tag)
+			continue
+		}
 		u.j.Log.Sayf("  %s  %d", name, size)
 	}
 	return nil
 }
 
-// sayListed says which of the files the release holds already, and
-// whether at the size kept.
-func (u uploader) sayListed(ctx context.Context) error {
-	listed, err := u.gh.Assets(ctx, u.j.Tag)
-	if err != nil {
-		return err
-	}
+// upload uploads what's kept that the release doesn't list, then checks
+// GitHub lists each file whole: uploaded, at the size kept.
+func (u uploader) upload(ctx context.Context, listed map[string]github.Asset) error {
+	j := u.j
+	var missing []string
 	for _, name := range u.files() {
-		on, held := listed[name]
-		if !held {
-			continue
+		if _, on := listed[name]; !on {
+			missing = append(missing, name)
 		}
-		size, err := u.size(name)
-		if err != nil {
-			return err
-		}
-		same := "the same size"
-		if on != size {
-			same = fmt.Sprintf("%d bytes, not %d", on, size)
-		}
-		u.j.Log.Sayf("  %s is on %s already, %s", name, u.j.Tag, same)
 	}
-	return nil
-}
-
-// upload uploads what's kept to the release, then checks GitHub lists each
-// file at the size kept.
-func (u uploader) upload(ctx context.Context) error {
-	j, names := u.j, u.files()
-	paths := make([]string, len(names))
-	for i, name := range names {
+	paths := make([]string, len(missing))
+	for i, name := range missing {
 		paths[i] = filepath.Join(u.kept, name)
 	}
+	doing := "uploading to " + j.Tag
 	if err := u.gh.Upload(ctx, j.Tag, paths); err != nil {
-		return u.finishing(err)
+		return u.finishing(doing, err)
 	}
-	listed, err := u.gh.Assets(ctx, j.Tag)
+	after, err := u.gh.Assets(ctx, j.Tag)
 	if err != nil {
-		return u.finishing(err)
+		return u.finishing(doing, err)
 	}
-	for _, name := range names {
+	for _, name := range u.files() {
 		size, err := u.size(name)
 		if err != nil {
-			return u.finishing(err)
+			return u.finishing(doing, err)
 		}
-		if on, held := listed[name]; !held || on != size {
-			said := "missing"
-			if held {
-				said = fmt.Sprint(on)
-			}
-			return failure.Fail(fmt.Sprintf("GitHub lists %s on %s as %s, not %d bytes", name, j.Tag, said, size), u.finish())
+		if err := u.ensureWhole(name, after, size); err != nil {
+			return err
 		}
 	}
-	j.Log.Sayf("Uploaded %s to %s", strings.Join(names, ", "), j.Tag)
+	j.Log.Sayf("Uploaded %s to %s", strings.Join(missing, ", "), j.Tag)
 	return nil
 }
 
-// tellTap hands what's kept to tell, where the release has a tap output.
-func (u uploader) tellTap(ctx context.Context) error {
+// ensureWhole refuses name where GitHub, listing after, doesn't list it as
+// uploaded at size. One uploaded at another size is taken off before the
+// release is finished: run again, it's listed, and a project with no
+// checksums has nothing to judge it by but what's kept.
+func (u uploader) ensureWhole(name string, after map[string]github.Asset, size int64) error {
+	on, held := after[name]
+	said, fix := "", u.finish()
+	switch {
+	case !held:
+		said = fmt.Sprintf("as missing, not %d bytes", size)
+	case !on.Uploaded():
+		said = fmt.Sprintf("as %s, an upload not finished", on.State)
+	case on.Size != size:
+		said, fix = fmt.Sprintf("as %d, not %d bytes", on.Size, size), u.deleteAssets(name)
+	default:
+		return nil
+	}
+	return failure.Fail(fmt.Sprintf("GitHub lists %s on %s %s", name, u.j.Tag, said), fix)
+}
+
+// tellKept hands the release kept to tell, where the release has a tap
+// output.
+func (u uploader) tellKept(ctx context.Context) error {
 	if u.j.Project.Outputs.Tap() == nil {
 		return nil
 	}
-	return u.tell(ctx, u.j, u.kept)
+	r, err := Kept(u.kept)
+	if err != nil && !u.j.DryRun {
+		return uploadedUntold(u.j, err)
+	}
+	if err != nil {
+		return err
+	}
+	return u.tell(ctx, u.j, r)
 }
 
 // files are the names of what goes up: the checksums file, where there's
@@ -306,14 +352,27 @@ func (u uploader) finish() string {
 }
 
 // finishing is err, a failure partway through the release, of its own
-// kind, with how to finish the release after its own fix.
-func (u uploader) finishing(err error) error {
-	kind, fix := failure.KindFailed, u.finish()
+// kind, with how to finish the release after its own fix. An interrupt
+// press hasn't worded is said as one, met while doing.
+func (u uploader) finishing(doing string, err error) error {
+	kind, what, fix := failure.KindFailed, err.Error(), u.finish()
 	if e, ok := errors.AsType[*failure.Error](err); ok {
 		kind = e.Kind
 		if e.Fix != "" {
 			fix = e.Fix + "; then " + fix
 		}
 	}
-	return &failure.Error{Kind: kind, What: err.Error(), Fix: fix, Err: err}
+	if isInterrupt(err) && kind != failure.KindInterrupted {
+		kind, what = failure.KindInterrupted, "interrupted "+doing
+	}
+	return &failure.Error{Kind: kind, What: what, Fix: fix, Err: err}
+}
+
+// stopped is err, but an interrupt met while doing, which says so, and how
+// to finish the release.
+func (u uploader) stopped(doing string, err error) error {
+	if !isInterrupt(err) {
+		return err
+	}
+	return u.finishing(doing, err)
 }

@@ -171,3 +171,31 @@ func TestIsRelease_AVersionOrAnAppStoreProjectsOwn(t *testing.T) {
 		})
 	}
 }
+
+func TestNewer_ComparesByNumbersThenAReleaseOverItsPreRelease(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		a, b string
+		want bool
+	}{
+		{a: "1.3.0", b: "1.2.3", want: true},
+		{a: "1.10.0", b: "1.9.9", want: true},
+		{a: "2.0.0", b: "1.99.99", want: true},
+		{a: "1.2.3", b: "1.2.3"},
+		{a: "1.2.2", b: "1.2.3"},
+		{a: "1.2.3", b: "1.2.3-rc.1", want: true},
+		{a: "1.2.3-rc.1", b: "1.2.3"},
+		{a: "1.2.3-rc.2", b: "1.2.3-rc.1"},
+		{a: "1.3.0-rc.1", b: "1.2.3", want: true},
+		{a: "main", b: "1.2.3"},
+		{a: "1.3.0", b: "1.2"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.a+" over "+tt.b, func(t *testing.T) {
+			t.Parallel()
+			if got := version.Newer(tt.a, tt.b); got != tt.want {
+				t.Errorf("Newer(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
+			}
+		})
+	}
+}

@@ -136,6 +136,9 @@ func (v verbs) job(ctx context.Context, call Call) (*job.Job, error) {
 	if err != nil {
 		return nil, err
 	}
+	if repo != nil {
+		repo.LeaveOut(p.Getenv("MINT_NOTES_FILE"), p.Dir)
+	}
 	return &job.Job{
 		Account:   account,
 		Machine:   machine,

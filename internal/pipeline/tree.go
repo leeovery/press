@@ -16,6 +16,7 @@ import (
 
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/version"
@@ -26,28 +27,12 @@ import (
 // whose config j has: a worktree of it, given the checkout's
 // worktree_include files, or, for a schema 1 App Store project, the
 // checkout itself. A build of HEAD refuses a checkout mint wouldn't tag as
-// built, before and after.
+// built, before and after: an include git doesn't ignore is said as such
+// first, as it's an untracked file too.
 func inTree(build job.StepFunc) job.StepFunc {
 	return func(ctx context.Context, j *job.Job) error {
-		p, head := j.Project, j.Ref == ""
-		if p.BuildInCheckout && !head {
-			return failure.Fail(
-				"an App Store project is archived from the checkout, where its gitignored settings are, so not from "+j.Ref,
-				"check out "+j.Ref+", then run press there",
-			)
-		}
-		if head {
-			if _, err := checkCheckout(ctx, j); err != nil {
-				return err
-			}
-			if err := j.Repo.EnsureUnmoved(ctx, j.Commit); err != nil {
-				return err
-			}
-		}
-		for _, path := range p.WorktreeInclude {
-			if err := checkInclude(ctx, j, path); err != nil {
-				return err
-			}
+		if err := refuseTree(ctx, j); err != nil {
+			return beforeSetUpError{err}
 		}
 		if err := setUp(ctx, j); err != nil {
 			return err
@@ -55,11 +40,43 @@ func inTree(build job.StepFunc) job.StepFunc {
 		if err := build(ctx, j); err != nil {
 			return err
 		}
-		if head {
+		if j.Ref == "" {
 			return j.Repo.EnsureUnmoved(ctx, j.Commit)
 		}
 		return nil
 	}
+}
+
+// beforeSetUpError is an error met before the build set the work folder
+// up: nothing in it is this run's, so nothing is dropped, an earlier build
+// waiting to be kept among it.
+type beforeSetUpError struct{ error }
+
+func (e beforeSetUpError) Unwrap() error { return e.error }
+
+// refuseTree refuses a build of j before anything of its own is in the work
+// folder: an App Store project's of a ref, an include the build can't have,
+// or, for a build of HEAD, a checkout mint wouldn't tag as built.
+func refuseTree(ctx context.Context, j *job.Job) error {
+	p, head := j.Project, j.Ref == ""
+	if p.BuildInCheckout && !head {
+		return failure.Fail(
+			"an App Store project is archived from the checkout, where its gitignored settings are, so not from "+j.Ref,
+			"check out "+j.Ref+", then run press there",
+		)
+	}
+	for _, path := range p.WorktreeInclude {
+		if err := checkInclude(ctx, j, path); err != nil {
+			return err
+		}
+	}
+	if !head {
+		return nil
+	}
+	if _, err := checkCheckout(ctx, j); err != nil {
+		return err
+	}
+	return j.Repo.EnsureUnmoved(ctx, j.Commit)
 }
 
 // setUp clears the work folder, makes the worktree of j.Commit and gives it
@@ -107,7 +124,7 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 		if appStore {
 			builds = "archives"
 		}
-		return "", failure.Fail("the checkout has changes", "press "+builds+" HEAD, so commit or remove them")
+		return "", failure.Fail("the checkout has changes", "press "+builds+" HEAD, so commit or remove them, or have git ignore them")
 	}
 	head, err := j.Repo.Head(ctx)
 	if err != nil {
@@ -269,30 +286,16 @@ type folder struct {
 	mode fs.FileMode
 }
 
-// parentsOf are the folders path is in, outermost first.
-func parentsOf(path string) []string {
-	var out []string
-	for dir := filepath.Dir(path); dir != "."; dir = filepath.Dir(dir) {
-		out = append(out, dir)
-	}
-	slices.Reverse(out)
-	return out
-}
-
 // checkParents refuses path where the tree holds a folder it's in as a
 // link, which a copy would write through, into what the commit tracks or
 // out of the tree.
 func (c *copier) checkParents(path string) error {
-	for _, dir := range parentsOf(path) {
-		info, err := c.dest.Lstat(dir)
-		switch {
-		case errors.Is(err, fs.ErrNotExist):
-			return nil
-		case err != nil:
-			return fmt.Errorf("copy %s into the worktree: %w", path, err)
-		case info.Mode()&fs.ModeSymlink != 0:
-			return throughLink(path, dir)
-		}
+	dir, err := files.LinkedParent(c.dest, path)
+	switch {
+	case err != nil:
+		return fmt.Errorf("copy %s into the worktree: %w", path, err)
+	case dir != "":
+		return throughLink(path, dir)
 	}
 	return nil
 }
@@ -300,7 +303,7 @@ func (c *copier) checkParents(path string) error {
 // parents makes each folder path is in that the tree lacks, with the
 // checkout's modes.
 func (c *copier) parents(path string) error {
-	for _, dir := range parentsOf(path) {
+	for _, dir := range files.Parents(path) {
 		if _, err := c.dest.Lstat(dir); err == nil {
 			continue
 		}

@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"io"
 	"maps"
 	"os"
 	"path/filepath"
@@ -61,9 +62,17 @@ func newBench(t *testing.T) *bench {
 // press runs press with args in the project's checkout, and is the code it
 // exits with and what it wrote to stdout and stderr.
 func (b *bench) press(ctx context.Context, args ...string) (code int, stdout, stderr string) {
+	var errOut bytes.Buffer
+	code, stdout = b.pressInto(ctx, &errOut, args...)
+	return code, stdout, errOut.String()
+}
+
+// pressInto runs press as press does, saying what it says on stderr, and is
+// the code it exits with and what it wrote to stdout.
+func (b *bench) pressInto(ctx context.Context, stderr io.Writer, args ...string) (code int, stdout string) {
 	vars := map[string]string{"APPLE_SIGNING_PASSWORD": fakemac.Password, "PATH": "/usr/bin:/bin"}
 	maps.Copy(vars, b.env)
-	var out, errOut bytes.Buffer
+	var out bytes.Buffer
 	code = cli.Run(ctx, cli.Process{
 		Args:         args,
 		Getenv:       func(name string) string { return vars[name] },
@@ -71,7 +80,7 @@ func (b *bench) press(ctx context.Context, args ...string) (code int, stdout, st
 		Temp:         b.temp,
 		Dir:          b.m.Repo.Root,
 		Stdout:       &out,
-		Stderr:       &errOut,
+		Stderr:       stderr,
 		Zone:         time.UTC,
 		Runner:       b.m,
 		Finder:       b.m,
@@ -81,7 +90,7 @@ func (b *bench) press(ctx context.Context, args ...string) (code int, stdout, st
 		Alive:        func(int) bool { return false },
 		PID:          4242,
 	})
-	return code, out.String(), errOut.String()
+	return code, out.String()
 }
 
 // cache is the machine's cache folder, where each project's work folder

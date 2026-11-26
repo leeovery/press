@@ -72,6 +72,10 @@ func (m *Mac) security(c runner.Command) runner.Result {
 	switch args := c.Args; {
 	case args[0] == "unlock-keychain" && len(args) == 4 && args[1] == "-p":
 		return k.unlock(args[2], args[3])
+	case args[0] == "unlock-keychain" && len(args) == 2:
+		// With no terminal, security reads the password's line from stdin.
+		line, _, _ := strings.Cut(c.Input, "\n")
+		return k.unlock(line, args[1])
 	case args[0] == "list-keychains" && len(args) == 3 && args[1] == "-d" && args[2] == "user":
 		return k.list()
 	case args[0] == "find-identity" && len(args) == 5 && args[1] == "-v" && args[2] == "-p" && args[3] == "codesigning":

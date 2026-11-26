@@ -194,6 +194,9 @@ func newSigningJob(t *testing.T, m *fakemac.Mac, text string) (*job.Job, *bytes.
 // .press.toml names, in the worktree.
 func layBuilt(t *testing.T, j *job.Job) {
 	t.Helper()
+	if err := os.MkdirAll(j.Work.Tree, 0o755); err != nil {
+		t.Fatal(err)
+	}
 	for _, app := range j.Project.Shipped() {
 		layApp(t, filepath.Join(j.Work.Apps, app.Path), app, j.Version)
 	}

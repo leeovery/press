@@ -4,8 +4,10 @@ import (
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
+	"errors"
 	"flag"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -20,6 +22,8 @@ import (
 	"github.com/leeovery/press/internal/buildinfo"
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/fakemac"
+	"github.com/leeovery/press/internal/files"
+	"github.com/leeovery/press/internal/runner"
 )
 
 var update = flag.Bool("update", false, "rewrite the golden files in testdata")
@@ -256,6 +260,94 @@ func TestUpload_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 	}
 }
 
+func TestUpload_RunAgainItReplacesNothingAndTellsTheTapWhatsServed(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		projectNamed(t, "kit", 2).on(t, b)
+		preparedAndTagged(t, b)
+		b.env["MINT_NEW_VERSION"] = "1.2.3"
+		if code, _, stderr := b.press(t.Context(), "upload", "1.2.3"); code != 0 {
+			t.Fatalf("press upload 1.2.3 = %d, saying\n%s", code, stderr)
+		}
+		before, formula := len(b.m.Argvs("gh")), b.m.Tap.Files["Formula/kit.rb"]
+		if err := os.RemoveAll(filepath.Join(b.cache(), "kit", "1.2.3")); err != nil {
+			t.Fatal(err)
+		}
+
+		code, _, stderr := b.press(t.Context(), "upload", "1.2.3")
+
+		said := strings.Split(stderr, "\n")
+		if code != 0 || !slices.Contains(said, "v1.2.3 lists every asset already, so press builds and uploads nothing: it never replaces a published build.") {
+			t.Fatalf("press upload 1.2.3 again, nothing kept = %d, saying\n%s\nwant 0, nothing built or uploaded", code, stderr)
+		}
+		for _, argv := range b.m.Argvs("gh")[before:] {
+			if argv[1] == "release" && argv[2] == "upload" {
+				t.Errorf("press upload 1.2.3 again ran %q, want nothing uploaded", argv)
+			}
+		}
+		if got := b.m.Tap.Files["Formula/kit.rb"]; got != formula || len(b.m.Tap.Sent) != 2 {
+			t.Errorf("press upload 1.2.3 again sent the tap %d dispatches, leaving\n%s\nwant two, the formula as before:\n%s", len(b.m.Tap.Sent), got, formula)
+		}
+		if _, err := os.Stat(filepath.Join(b.cache(), "kit", "1.2.3")); !errors.Is(err, fs.ErrNotExist) || !files.IsRegular(filepath.Join(b.cache(), "kit", "1.2.3.served", "tap.json")) {
+			t.Errorf("press upload 1.2.3 again, nothing kept, left the kept folder %v, want none, and the dispatch in 1.2.3.served", err)
+		}
+	})
+}
+
+func TestUpload_NothingKeptAndAnAssetListedBuildsNothing(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		projectNamed(t, "kit", 2).on(t, b)
+		preparedAndTagged(t, b)
+		kept := filepath.Join(b.cache(), "kit", "1.2.3")
+		arm := "kit_1.2.3_darwin_arm64.tar.gz"
+		data, err := os.ReadFile(filepath.Join(kept, arm))
+		if err != nil {
+			t.Fatal(err)
+		}
+		b.m.Releases.Put("v1.2.3", arm, data)
+		if err := os.RemoveAll(kept); err != nil {
+			t.Fatal(err)
+		}
+		before := len(b.m.Argvs(""))
+
+		code, _, stderr := b.press(t.Context(), "upload", "1.2.3")
+
+		if code != 1 || !strings.Contains(stderr, "a build made again is signed and notarised anew, so it can't be what's published") {
+			t.Errorf("press upload 1.2.3, nothing kept and %s listed = %d, saying\n%s\nwant it refused", arm, code, stderr)
+		}
+		for _, argv := range b.m.Argvs("")[before:] {
+			if argv[0] == "codesign" || argv[0] == "xcrun" || argv[0] == "go" || (argv[0] == "gh" && argv[2] == "upload") {
+				t.Errorf("press upload 1.2.3, refused, ran %q, want nothing built, signed, notarised or uploaded", argv)
+			}
+		}
+	})
+}
+
+func TestUpload_AnInterruptBeforeTheTapKeepsHowToFinish(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		projectNamed(t, "kit", 2).on(t, b)
+		preparedAndTagged(t, b)
+		ctx, stop := context.WithCancel(t.Context())
+		defer stop()
+		b.m.On(fakemac.Argv("gh", "release", "upload"), func(runner.Command) runner.Result {
+			stop()
+			return runner.Result{Code: -1, Stderr: context.Canceled.Error()}
+		})
+
+		code, _, stderr := b.press(ctx, "upload", "1.2.3")
+
+		want := "press: interrupted uploading to v1.2.3\nfix: press upload 1.2.3, run again, finishes the release"
+		if got := shown(stderr); code != 130 || got != want {
+			t.Errorf("press upload 1.2.3, interrupted uploading = %d, showing\n%s\nwant 130, showing\n%s", code, got, want)
+		}
+	})
+}
+
 // uploadsToTheTap are the gh commands that upload kit 1.2.3, kept in kept,
 // as argvs says it,
 // then tell the tap: the run gh list misses once it's sent is found the
@@ -265,7 +357,8 @@ func uploadsToTheTap(kept string) []string {
 	view := "gh run view 7001 -R example/homebrew-tools --json status,conclusion"
 	return []string{
 		"gh release view v1.2.3",
-		"gh release upload v1.2.3 " + kept + "/kit_1.2.3_checksums.txt " + kept + "/kit_1.2.3_darwin_arm64.tar.gz " + kept + "/kit_1.2.3_darwin_amd64.tar.gz --clobber",
+		"gh api 'repos/{owner}/{repo}/releases/tags/v1.2.3'",
+		"gh release upload v1.2.3 " + kept + "/kit_1.2.3_checksums.txt " + kept + "/kit_1.2.3_darwin_arm64.tar.gz " + kept + "/kit_1.2.3_darwin_amd64.tar.gz",
 		"gh api 'repos/{owner}/{repo}/releases/tags/v1.2.3'",
 		"gh release view --json tagName --jq .tagName",
 		runs,
