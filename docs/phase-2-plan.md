@@ -1485,3 +1485,8 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
   - Worktrees in real repos are cleared with press's own clear. `scripts/smoke` traps INT and TERM, and the sweep gets its own run, so a timeout can't strand them.
   - The password paths fail rather than skip, unless told to skip. The harness's own commands don't get the password. `GH_REPO` and `GH_HOST` are dropped. The sweep's tag sort skips pre-releases.
   - The three package tests (`codesign.Problems`, `gobuild.ReadInfo`, `archive.Tar` reproducible) are added.
+- **Slice D, what the build settled (26 Nov):**
+  - `press check` on a schema 1 project reads the tap's file through gh and patches it, to catch an unpatchable shape before the tag. So that check needs GitHub, and a schema 1 project whose tap holds no file for it fails check rather than the tap step after the upload. terrace is one today.
+  - A dry run never asks GitHub for the latest release: it says "Would send … if <tag> is the latest release". A schema 1 dry run may read the tap's file, a read that sends nothing. A kept archive missing in a dry run is `<sha256>`.
+  - Before the tag, press refuses what the workflow refuses after the upload: the version line, the class or cask line, the token rule (a token's class must start with a letter), an unused Mac sum, and the size cap. A linux sum may go unused, as tick's formula covers darwin alone. No `ruby -c`.
+  - Every failure and every interrupt after the upload says the release is uploaded and how to finish. Upload must pass Tell's error through unwrapped, or `Execute` loses the interrupt's words.

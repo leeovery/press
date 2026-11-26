@@ -29,11 +29,19 @@ func Execute(ctx context.Context, root *cobra.Command, args []string, show func(
 	if err == nil {
 		return 0
 	}
-	if ctx.Err() != nil || errors.Is(err, context.Canceled) {
+	if (ctx.Err() != nil || errors.Is(err, context.Canceled)) && !saysWhatTheStopLeft(err) {
 		err = failure.Interrupted(err)
 	}
 	show(cmd, err)
 	return failure.ExitCode(err)
+}
+
+// saysWhatTheStopLeft reports whether err is an interrupt press worded
+// itself, as one that stopped a send that may or may not have gone, so it
+// keeps its words and its fix.
+func saysWhatTheStopLeft(err error) bool {
+	e, ok := errors.AsType[*failure.Error](err)
+	return ok && e.Kind == failure.KindInterrupted
 }
 
 // unknownVerb is the first word of args that isn't a flag, where it names no

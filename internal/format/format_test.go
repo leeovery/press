@@ -28,6 +28,27 @@ func TestSeconds_WordsALimitInWholeSeconds(t *testing.T) {
 	}
 }
 
+func TestMinutes_WordsAWaitInWholeMinutes(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		d    time.Duration
+		want string
+	}{
+		{d: 15 * time.Minute, want: "15 minutes"},
+		{d: time.Minute, want: "1 minute"},
+		{d: 90 * time.Second, want: "1 minute"},
+		{d: 30 * time.Minute, want: "30 minutes"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.d.String(), func(t *testing.T) {
+			t.Parallel()
+			if got := format.Minutes(tt.d); got != tt.want {
+				t.Errorf("Minutes(%v) = %q, want %q", tt.d, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestTime_ReadsAsALogsHeaderSaysIt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {

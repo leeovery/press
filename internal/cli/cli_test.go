@@ -230,6 +230,25 @@ func TestExecute_AnInterruptIsExit130WhateverItLeft(t *testing.T) {
 	}
 }
 
+func TestExecute_AnInterruptThatSaysWhatItLeftKeepsItsWords(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	stopped := &failure.Error{
+		Kind: failure.KindInterrupted, What: "interrupted sending the dispatch, which may or may not have gone",
+		Fix: "look for its run before sending it again", Err: context.Canceled,
+	}
+	v := &recordingVerbs{err: stopped, cancel: cancel}
+	root := cli.NewRootCommand(v, &bytes.Buffer{})
+	var log sayings
+
+	code := cli.Execute(ctx, root, []string{"upload", "1.2.3"}, cli.Show(&log, &bytes.Buffer{}))
+
+	want := []string{"press: interrupted sending the dispatch, which may or may not have gone", "fix: look for its run before sending it again"}
+	if code != 130 || !slices.Equal(log, want) {
+		t.Errorf("press upload, interrupted, = %d, saying %q, want 130, saying %q", code, log, want)
+	}
+}
+
 func TestExecute_AVerbsOwnHookLeavesItsFailuresTheirKind(t *testing.T) {
 	t.Parallel()
 	v := &recordingVerbs{err: failure.Fail("the signing keychain won't open", "")}

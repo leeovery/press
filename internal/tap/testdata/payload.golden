@@ -1,0 +1,1 @@
+{"event_type":"write-formula","client_payload":{"tool":"kit","kind":"formula","version":"1.2.3","content":"Y2xhc3MgS2l0IDwgRm9ybXVsYQogIHZlcnNpb24gIjEuMi4zIgplbmQK","content_sha256":"82264310b06682a216ec7d86499b6d086faf5b2835d68e0c0e02eb4dd61cce70","dispatch":"0123abcd","dry_run":false}}

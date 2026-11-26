@@ -5,8 +5,13 @@ import (
 	"strings"
 )
 
-// tokenRule is what names a tap's file.
+// tokenRule is what names a tap's file, as the tap's workflow takes it.
 var tokenRule = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
+
+// IsToken reports whether token can name a tap's file: lower-case letters,
+// digits and dashes, starting with a letter or digit, as the tap's workflow
+// takes it. A schema 1 project's name, its token, may not be one.
+func IsToken(token string) bool { return tokenRule.MatchString(token) }
 
 // project2 is a schema 2 file as read, before its rules are checked.
 type project2 struct {
@@ -224,7 +229,7 @@ func checkKind(d *doc, b *Binary) {
 // checkTap refuses a tap output whose token, template or repo can't be used.
 func (r *project2) checkTap(d *doc, o *TapOutput) {
 	key := "output." + string(o.Kind)
-	if !tokenRule.MatchString(o.Token) {
+	if !IsToken(o.Token) {
 		if r.tokenGiven[o.Kind] {
 			d.fail("%s.token must be lower-case letters, digits and -, as kit", key)
 		} else {
