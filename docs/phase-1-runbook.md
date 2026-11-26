@@ -459,7 +459,7 @@ comm -23 \
 op item edit 'Example Secrets' --vault vault 'Apple.notarytool-password[delete]'
 ```
 
-- [ ] **The old App Store Connect key** (1.1.6, 4.3.2), once Ferry's release in step 11 is VALID. Revoke "Old Key (Admin)", ID `OTHER12345`, in App Store Connect (Users and Access, Integrations, Team Keys). Then: `trash ~/.appstoreconnect/private_keys/AuthKey_OTHER12345.p8`.
+- [x] **The old App Store Connect key** (1.1.6, 4.3.2), once Ferry's release in step 11 is VALID. Revoke "Old Key (Admin)", ID `OTHER12345`, in App Store Connect (Users and Access, Integrations, Team Keys). Then: `trash ~/.appstoreconnect/private_keys/AuthKey_OTHER12345.p8`.
 - [ ] **Homelab's copy of Harvest**, once step 8 landed:
 
 ```zsh

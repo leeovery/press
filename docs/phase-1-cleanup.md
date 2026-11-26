@@ -9,7 +9,7 @@ Lee, 26 Nov: "let's do cleanup where appropriate. I don't want a load of old shi
 | Developer ID Application CERT000003 (the old one, expires 1 Feb 2027) | Kept until it expires: revoking it can stop already-installed releases from launching (spec 1.1.3). | expires 1 Feb 2027 |
 | Developer ID Application CERT000004 (new, 26 Dec 2027) | Kept: every Mac release signs with it. | — |
 | Distribution Managed (cloud, made by an API key) | Kept: Xcode's cloud signing uses it for TestFlight. | — |
-| App Store Connect key "Old Key (Admin)" OTHER12345 | Revoke once Ferry's 0.3.0 is on TestFlight with the new key (spec 4.3.2). | pending |
+| App Store Connect key "Old Key (Admin)" OTHER12345 | Revoke once Ferry's 0.3.0 is on TestFlight with the new key (spec 4.3.2). | done, 26 Nov: revoked after Ferry 0.3.0 reached TestFlight on key KEY1234567; local .p8 trashed |
 | The App Manager key THIRD12345 | Already revoked by Lee on 25 Nov. | 25 Nov |
 | The app-specific password for notarytool | Notarising with the key works (Switchboard, 26 Nov). **Blocked:** rootshell's `scripts/deploy-vpn-host.sh:129` still notarises with `--keychain-profile`; revoke once it moves to the key. | blocked |
 | The old notary profiles `sitrep` and `notarytool` in the keychains | Delete (spec 2.2.2). **Blocked** on rootshell, as above. | blocked |
