@@ -420,7 +420,7 @@ kit status
 
 Each once its proof has passed.
 
-- [ ] **The old notary profiles** (2.2.2). Only `notarytool` is left, in the signing keychain. Nothing needs it: rootshell's script is upstream's and signs with its author's team.
+- [x] **The old notary profiles** (2.2.2). Done 26 Nov: `notarytool` deleted, none left. Only `notarytool` is left, in the signing keychain. Nothing needs it: rootshell's script is upstream's and signs with its author's team.
 
 ```zsh
 for kc in ~/Library/Keychains/login.keychain-db ~/Library/Keychains/signing.keychain-db; do
@@ -453,7 +453,7 @@ comm -23 \
 ```
 
   It prints one SHA-1, the spare: `security delete-certificate -Z <that SHA-1> ~/Library/Keychains/login.keychain-db`.
-- [ ] **The app-specific password** (1.2.7, 4.3.5). Nothing needs it: revoke it at account.apple.com, Sign-In and Security, App-Specific Passwords.
+- [x] **The app-specific password** (1.2.7, 4.3.5). Done 26 Nov: Lee revoked it. Nothing needs it: revoke it at account.apple.com, Sign-In and Security, App-Specific Passwords.
 
 ```zsh
 op item edit 'Example Secrets' --vault vault 'Apple.notarytool-password[delete]'
