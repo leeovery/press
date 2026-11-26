@@ -84,7 +84,7 @@ func hasTap(p config.Project) bool { return p.Outputs.Tap() != nil }
 // tools are the programs a project's route runs, which must be on the PATH.
 func tools(p config.Project) []string {
 	if isAppStore(p) {
-		return []string{"xcodebuild", "xcrun", "security", "codesign", "git"}
+		return []string{"xcodebuild", "xcrun", "security", "codesign", "plutil", "git"}
 	}
 	needs := []string{"codesign", "xcrun", "ditto", "tar", "plutil", "spctl", "xattr", "security", "git", "gh"}
 	switch {

@@ -53,6 +53,9 @@ type Job struct {
 	// Holds are the work folders press's process holds, every copy of the
 	// job sharing them.
 	Holds *work.Holds
+	// Memo holds what the run reads once, every copy of the job sharing it;
+	// nil holds nothing.
+	Memo *Memo
 	// Version is the version given, "" for mint's, until the verb resolves
 	// it; Tag is its tag, "" for none.
 	Version, Tag string

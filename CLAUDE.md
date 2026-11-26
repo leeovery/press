@@ -47,7 +47,8 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - `internal/keychain`: the signing keychain: unlocking it, the search list, the one identity of a
   kind and its team, the trial signing.
 - `internal/bundle`: app bundles: `Info.plist` values, identifier and version checks.
-- `internal/job`: `Job`, everything a step is handed.
+- `internal/job`: `Job`, everything a step is handed, and `Memo`, which reads a folder's build
+  settings once a run.
 - `internal/pipeline`: the step and check tables; `Check`, `Prepare`, a step alone and `Upload`;
   the worktree a build runs in, of the one commit whose config it read, and the files it's given.
 - `internal/devid`: the Developer ID steps.
@@ -63,6 +64,10 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - `internal/tap`: rendering templates, patching schema 1 tap files, the payload.
 - `internal/github`: gh: releases, assets, latest, dispatches, runs, repo contents.
 - `internal/appstore`: the App Store steps and upload.
+- `internal/xcode`: xcodebuild: the build settings, archive and export, an archive's `Info.plist`
+  and the platform its app is built for, and what xcodebuild's failures mean.
+- `internal/asc`: App Store Connect's API, in-process: the token, apps, builds and uploads, Apple's
+  upload states and the ranking a wait reads them by; `internal/asc/asctest` is its fake for tests.
 - `internal/fakemac`: a stateful simulated Mac for the pipeline's tests, and for tests alone: a
   `runner.Withholder` and `runner.Finder` with a repository, a keychain and what codesign sealed,
   each program in a file of its own.

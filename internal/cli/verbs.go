@@ -156,6 +156,7 @@ func (v verbs) job(ctx context.Context, call Call) (*job.Job, error) {
 		PID:       p.PID,
 		Alive:     p.Alive,
 		Holds:     &work.Holds{},
+		Memo:      &job.Memo{},
 		Version:   call.Version,
 		Ref:       call.Ref,
 		Folder:    call.Folder,

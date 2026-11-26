@@ -25,8 +25,8 @@ var (
 	named     = regexp.MustCompile(`^(?:` + releasePattern + `|` + marketingPattern + `)$`)
 )
 
-// buildNumber is the layout of App Store Connect's build number: the local
-// time to the minute, yyMMddHHmm, which rises with every upload.
+// buildNumber is the layout of App Store Connect's build number: the time
+// to the minute, yyMMddHHmm, which rises with every upload.
 const buildNumber = "0601021504"
 
 // Check refuses a version press can't release: none, or one not shaped as
@@ -75,7 +75,9 @@ func Resolve(given string, getenv func(string) string) (version, tag string) {
 }
 
 // BuildNumber is App Store Connect's build number for an archive made at t:
-// the time in loc, the Mac's zone, to the minute, as yyMMddHHmm.
-func BuildNumber(t time.Time, loc *time.Location) string {
-	return t.In(loc).Format(buildNumber)
+// the time in UTC to the minute, as yyMMddHHmm. UTC never goes back, as a
+// Mac's zone does in the hour its clocks go back, or after a move west, so
+// a number stamped later is never lower, and Apple never sees one again.
+func BuildNumber(t time.Time) string {
+	return t.UTC().Format(buildNumber)
 }

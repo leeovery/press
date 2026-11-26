@@ -71,7 +71,6 @@ func TestMac_ACommandItDoesntSimulateFailsTheTest(t *testing.T) {
 	}{
 		{name: "an unknown program", argv: []string{"curl", "https://example.com"}, want: "fakemac: unexpected command curl https://example.com"},
 		{name: "an unknown subcommand", argv: []string{"git", "push"}, want: "fakemac: unexpected command git push"},
-		{name: "a later slice's", argv: []string{"xcodebuild", "-version"}, want: "fakemac: xcodebuild -version isn't simulated yet (slice E)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

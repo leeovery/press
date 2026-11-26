@@ -26,7 +26,7 @@ type Process struct {
 	// Stdout takes what a person asked for, help and the version; Stderr
 	// every line press says.
 	Stdout, Stderr io.Writer
-	// Zone is the Mac's time zone, for logs' times and build numbers.
+	// Zone is the Mac's time zone, for logs' times.
 	Zone *time.Location
 	// Runner runs every command press runs, and Finder finds a program on a
 	// PATH, as the runner would.

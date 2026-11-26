@@ -80,20 +80,43 @@ func TestResolve_TheVersionAndTagFromMint(t *testing.T) {
 	}
 }
 
-func TestBuildNumber_IsTheLocalTimeToTheMinute(t *testing.T) {
+func TestBuildNumber_IsUTCToTheMinute(t *testing.T) {
 	t.Parallel()
 	london, err := time.LoadLocation("Europe/London")
 	if err != nil {
 		t.Fatal(err)
 	}
-	at := time.Date(2026, 11, 25, 21, 33, 59, 0, time.UTC)
-
-	if got, want := version.BuildNumber(at, london), "2611252133"; got != want {
-		t.Errorf("BuildNumber(%v, London) = %q, want %q", at, got, want)
+	tests := []struct {
+		name string
+		at   time.Time
+		want string
+	}{
+		{name: "UTC", at: time.Date(2026, 11, 25, 21, 33, 59, 0, time.UTC), want: "2611252133"},
+		{name: "London in summer, an hour ahead", at: time.Date(2026, 7, 2, 0, 30, 0, 0, london), want: "2607012330"},
 	}
-	summer := time.Date(2026, 7, 1, 23, 30, 0, 0, time.UTC)
-	if got, want := version.BuildNumber(summer, london), "2607020030"; got != want {
-		t.Errorf("BuildNumber(%v, London) = %q, want %q, the next day by the Mac's clock", summer, got, want)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := version.BuildNumber(tt.at); got != tt.want {
+				t.Errorf("BuildNumber(%v) = %q, want %q", tt.at, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestBuildNumber_RisesThroughTheHourTheClocksGoBack(t *testing.T) {
+	t.Parallel()
+	london, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Fatal(err)
+	}
+	// 01:50 BST, then 01:10 GMT twenty minutes later: London's clocks
+	// read lower the second time.
+	first := time.Date(2026, 10, 25, 0, 50, 0, 0, time.UTC).In(london)
+	later := first.Add(20 * time.Minute)
+
+	if a, b := version.BuildNumber(first), version.BuildNumber(later); a >= b {
+		t.Errorf("BuildNumber() at %v = %s, then at %v = %s, want the later number higher", first, a, later, b)
 	}
 }
 

@@ -1,6 +1,6 @@
 # press phase 2: the build plan
 
-Phase 2 rebuilds press as a Go CLI in this repository, `leeovery/press`, which stays private until the README slice. The decisions are in `DESIGN.md`, decisions 6 to 10, and this plan builds them. Phase 1's names (`docs/phase-1.md`) are used exactly as they are:
+Phase 2 rebuilds press as a Go CLI in this repository, `leeovery/press`, which goes public before its first release (slice P; Lee, 26 Nov). The decisions are in `DESIGN.md`, decisions 6 to 10, and this plan builds them. Phase 1's names (`docs/phase-1.md`) are used exactly as they are:
 - `APPLE_SIGNING_PASSWORD`;
 - the signing keychain, `~/Library/Keychains/signing.keychain-db`;
 - kit's `apple-signing` step;
@@ -579,8 +579,7 @@ version = "press version {version}"
 name = "press_{version}_{os}_{arch}.tar.gz"
 checksums = "press_{version}_checksums.txt"
 
-# packaging/homebrew/press.rb: stitch's private-release download strategy
-# while the repo is private.
+# packaging/homebrew/press.rb: a plain download, the repo public (slice P).
 [output.formula]
 ```
 
@@ -679,7 +678,7 @@ internal/smoke             the real-tools smoke test (build tag smoke)
 | `logs` | `Log`: `New(stderr io.Writer, local *time.Location)`, `Open(path string, announce bool, args []string) error`, `Say(line string)`, `Sayf(format string, args ...any)`, `Write(line string)`, `Command(c runner.Command)`, `Output(c, r)`, `Close() error`; `Prune(dir, name, keep string, now time.Time) error` |
 | `failure` | `Kind` (`Failed`, `Usage`, `Config`, `Waiting`, `Interrupted`), `Error{Kind; What, Fix string; Err error}`, `Fail(what, fix string)`, `Failf`, `Usagef`, `Configf(file, format, …)`, `Waitingf`, `ExitCode(error) int` |
 | `config` | `Project{Schema int; Source, Name string; WorktreeInclude []string; Apps []App; Binary *Binary; Xcode *Xcode; Package *Package; Outputs Outputs; BuildInCheckout bool}`, `App{Part; Build []string; Embed string; Inside []Part}`, `Part{Path, Identifier, Entitlements string}`, `Binary{Kind BinaryKind; Identifier string; Targets []Target; Build string; Tags []string; CGO bool; Version string; VersionFlags []string}`, `Target{OS, Arch string}` (`String()` gives `darwin/arm64`, `Dir()` gives `darwin_arm64`), `Xcode{Project, Scheme string; Platform Platform}`, `Package{Name, Checksums string}`, `Outputs{Formula, Cask *TapOutput; TestFlight *TestFlight}`, `TapOutput{Kind TapKind; Token, Template, Repo string}`, `TestFlight{InternalOnly bool}`, `Archive{Name string; Target *Target; Binary *Target; Apps []App}`; `LoadProject(source string, text []byte) (Project, error)`, with methods `Archives(version)`, `ChecksumsName(version)`, `Shipped()`, `Embedded()`, `DarwinTargets()`, `NeedsNotarising()`, `Route()` (`DeveloperID` or `AppStore`), `Describe()`; `Account{Path, Team, DeveloperID, Development string; ASC ASCKey; Tap *Tap}`, `ASCKey{KeyID, Issuer, Path string}`, `Tap{Repo, Workflow, Event string}`, `Machine{Path, Keychain, PasswordVariable, PasswordFile, Cache, Logs string; Fixes Fixes}`, `Fixes{Signing, AppStoreConnect string}`; `LoadAccount(dir, home string)`, `LoadMachine(dir, home string)`; `Fill(template string, values map[string]string, quote bool) string` |
-| `version` | `Check(v) error`, `Plain(v) string`, `Prerelease(v) bool`, `Resolve(given string, getenv) (version, tag string)`, `Release`, `Marketing` (regexps), `BuildNumber(t time.Time, loc *time.Location) string` (`yyMMddHHmm`) |
+| `version` | `Check(v) error`, `Plain(v) string`, `Prerelease(v) bool`, `Resolve(given string, getenv) (version, tag string)`, `Release`, `Marketing` (regexps), `BuildNumber(t time.Time) string` (`yyMMddHHmm`, in UTC) |
 | `mintcfg` | `VersionFile(text string) (file, pattern string, err error)`, `Unversioned(text, pattern string) string` |
 | `gitrepo` | `Repo{Root string}`: `Find(ctx, r, dir)`, `Show(ctx, ref, path) (text string, found bool, err error)`, `Commit(ctx, ref)`, `Head(ctx)`, `Clean(ctx)`, `Tagged(ctx, tag)`, `IsAncestor(ctx, a, b)`, `ChangedBeyond(ctx, a, b string, exclude []string)`, `WorktreeAdd(ctx, dir, commit)`, `WorktreeRemove(ctx, dir)`, `Tracked(ctx, path)`, `Ignored(ctx, path)`; `BookkeepingOnly(ctx, repo, commit, tag) (why string, err error)` |
 | `work` | `Folder{Home, Root, Tree, Out, Apps, Embedded, Dist, Temp, Derived, Packages, StateFile, Lock string}`: `New(cache, name)`, `Binary(t, name)`, `Take(pid int, alive func(int) bool) (release func(), err error)`, `Load() (State, error)`, `Save(State) error`, `Clear(ctx, repo)`, `DropBuilt(ctx, repo)`, `Kept(version)`; `State{Version, Commit, Ref string; Head bool; Notarised, BuildNumber string; Included map[string]string}`; `PruneKept(home, keep string, now time.Time, say func(string))` |
@@ -875,7 +874,7 @@ Today's rules carry over, renumbered here as steps:
 | Step | Does, exactly |
 |---|---|
 | preflight (check) | Xcode is there, not only the Command Line Tools (`xcodebuild -version`, with Apple's folders first on PATH). The rsync xcodebuild finds is Apple's. The key is readable. In the checkout, where `worktree_include` files live: the project exists, `xcodebuild -list -json` names the scheme, and `-showBuildSettings -json -configuration Release` gives one application whose `DEVELOPMENT_TEAM` is the account's team. The keychain unlocks. There is exactly one valid `Apple Development` identity in the signing keychain, of the team, read from its certificate subject's OU. A trial signing of a scratch copy of `/usr/bin/true` with it completes within 30 seconds; a timeout means a dialog, and `errSecInternalComponent` means the partition list. The app exists in App Store Connect by its bundle ID. |
-| build | Version: given, mint's, or the project's own `MARKETING_VERSION` for a test build with no tag. Build number: the local time, `yyMMddHHmm`. Schema 2: a worktree of the commit (a ref allowed), with the includes copied. Schema 1 (`BuildInCheckout`): the checkout, a ref refused, as today. Runs `xcodebuild archive -project <p> -scheme <s> -configuration Release -destination generic/platform=iOS -archivePath <work>/dist/<name>.xcarchive -derivedDataPath <work>/derived -clonedSourcePackagesDirPath <cache>/<name>/packages MARKETING_VERSION=<plain> CURRENT_PROJECT_VERSION=<number> "OTHER_CODE_SIGN_FLAGS=$(inherited) --keychain <keychain>" -allowProvisioningUpdates -authenticationKeyPath <p8> -authenticationKeyID <id> -authenticationKeyIssuerID <issuer> -quiet`, with `Stream`. Checks the archive's `ApplicationProperties`: bundle ID, plain version, build number, team. **The archive signs as the check does:** `codesign -d --extract-certificates=<scratch>/cert <archive>/Products/Applications/<app>` writes the leaf certificate, and its SHA-1 must equal the identity the check tried, or press fails saying the archive took another key. Exports an .ipa (`-exportArchive`, destination `export`, with today's ExportOptions: `method app-store-connect`, team, automatic signing, `testFlightInternalTestingOnly`, `uploadSymbols`, `manageAppVersionAndBuildNumber false`). The cloud-signing Admin hint is today's. Checks HEAD again. |
+| build | Version: given, mint's, or the project's own `MARKETING_VERSION` for a test build with no tag. Build number: the time in UTC, `yyMMddHHmm`, so it never repeats or goes down as the Mac's zone goes back an hour or west. Schema 2: a worktree of the commit (a ref allowed), with the includes copied. Schema 1 (`BuildInCheckout`): the checkout, a ref refused, as today. Runs `xcodebuild archive -project <p> -scheme <s> -configuration Release -destination generic/platform=iOS -archivePath <work>/dist/<name>.xcarchive -derivedDataPath <work>/derived -clonedSourcePackagesDirPath <cache>/<name>/packages MARKETING_VERSION=<plain> CURRENT_PROJECT_VERSION=<number> "OTHER_CODE_SIGN_FLAGS=$(inherited) --keychain <keychain>" -allowProvisioningUpdates -authenticationKeyPath <p8> -authenticationKeyID <id> -authenticationKeyIssuerID <issuer> -quiet`, with `Stream`. Checks the archive's `ApplicationProperties`: bundle ID, plain version, build number, team. **The archive signs as the check does:** `codesign -d --extract-certificates=<scratch>/cert <archive>/Products/Applications/<app>` writes the leaf certificate, and its SHA-1 must equal the identity the check tried, or press fails saying the archive took another key. Exports an .ipa (`-exportArchive`, destination `export`, with today's ExportOptions: `method app-store-connect`, team, automatic signing, `testFlightInternalTestingOnly`, `uploadSymbols`, `manageAppVersionAndBuildNumber false`). The cloud-signing Admin hint is today's. Checks HEAD again. |
 | keep | Writes `commit` and `built-by`, moves `dist` to `<cache>/<name>/<version>`, and prunes as for Developer ID. |
 | upload | Fits: the archive is there, its version is right, and for a tagged release the commit is under the tag with bookkeeping only since. Schema 2 builds the tag again in a worktree where nothing fits; schema 1 says to check out the tag, as today. If the archive's `Distributions` record an upload of this build number, it waits without uploading again. Otherwise it exports with destination `upload`. Then it waits up to 30 minutes, asking every 30 seconds: `apps/<id>/buildUploads?…` until `COMPLETE`, then `builds?…` until `VALID`. `FAILED` or `INVALID` prints each `ITMS-<code>: <description>` and fails. An unanswered question is asked again, and only the end of the wait gives up, exiting 4. |
 
@@ -987,13 +986,14 @@ As today, under `<cache>/<name>/`:
 | R | press's own release files | press, homebrew-tools, kit-config | F1. The kit-config part waits for phase 1's Apple commit. | wave 2 |
 | S | Real-tools smoke test | press | F2 to start; passes only after H | written in wave 2, run after H |
 | H | Wiring and end-to-end | press | A, B, C, D, E | wave 3 |
-| J | Bootstrap release 0.1.0 | press, done by hand | H, S passing, R merged, phase 1 landed | after wave 3 |
+| P | Clean up, then public | press, kit-config | S; Lee's word to go public | before J |
+| J | Bootstrap release 0.1.0 | press, done by hand | H, S passing, R merged, P done, phase 1 landed | after wave 3 |
 | K | kit-config moves to the formula | kit-config | J | after J |
 | L | press 0.2.0 releases itself on schema 2 | press, homebrew-tools | K, T | after K |
 | M | Each project to schema 2 | kit, mint, sitrep, spaceman, stitch, switchboard, ferry (one PR each) | L | wave 4, all in parallel |
 | N | tick and portal onto press | tick, portal | L | wave 4 |
 | O | Retire the old routes | homebrew-tools, mint, switchboard, tick | M, N | after wave 4 |
-| Z | README, then public | press | O, and Lee's word to go public | last |
+| Z | README | press | O | last |
 
 Within wave 2, the press slices touch disjoint files by construction. F2 creates every shared file and stub, and each slice owns the files listed for it. A slice that finds it needs to change a file it doesn't own says so in its PR, and the orchestrator decides.
 
@@ -1049,7 +1049,7 @@ Within wave 2, the press slices touch disjoint files by construction. F2 creates
   - `TestFill_ShellQuotes`;
   - `TestLoadAccount_ReadsEveryKey`, `TestLoadAccount_NoneSaysWhatToWrite`, `TestLoadAccount_ConfigTomlAloneSaysItIsThePythonPresss`, `TestLoadAccount_TheKeyDefaultsToApplesPath`, `TestLoadAccount_Refusals` (team, key ID including `NEWKEYID`, issuer, repo);
   - `TestLoadMachine_DefaultsWithoutAFile`, `TestLoadMachine_Refusals`;
-  - `TestCheck_Versions`, `TestResolve_TheVersionAndTagFromMint`, `TestBuildNumber_IsTheLocalTimeToTheMinute`, `TestPlain_DropsThePrereleaseSuffix`;
+  - `TestCheck_Versions`, `TestResolve_TheVersionAndTagFromMint`, `TestBuildNumber_IsUTCToTheMinute`, `TestBuildNumber_RisesThroughTheHourTheClocksGoBack`, `TestPlain_DropsThePrereleaseSuffix`;
   - `TestUnversioned_BlanksAVersionEndingItsLine`, `TestVersionFile_ReadsTheReleaseKeys`;
   - `TestBookkeepingOnly_LeavesMintsBookkeepingOut`, `TestBookkeepingOnly_TheVersionFileOnItsVersionLineAlone`, and `TestRepo_*` pinning each git argv;
   - `TestTake_ALiveLockHoldsTheFolder`, `TestTake_ADeadHoldersLockIsTakenOver`, `TestPruneKept_OnlyOldReleasesThatNameACommit`, `TestState_RoundTrips`;
@@ -1293,12 +1293,13 @@ This one is done by hand. The steps are in §6.
   - `scripts/gate` passing;
   - `scripts/smoke` passing at the MacBook and once over SSH, with `SMOKE_APPSTORE=~/Code/ferry`, `SMOKE_TAP=1` and `SMOKE_SWEEP=1` once;
   - R merged in all three repos;
+  - P done: the repository is public;
   - phase 1's Apple commit landed with the real key ID.
 
 ### K: kit-config moves to the formula
 
 - **Scope, one kit-config commit:**
-  - Declare `leeovery/tools/press` under `[homebrew formulae --secret HOMEBREW_GITHUB_API_TOKEN]` in `macbook/declarations`, beside stitch, because press's repo is private.
+  - Declare `leeovery/tools/press` among the plain `[homebrew formulae]` in `macbook/declarations`: press's repo is public by then (slice P), so it needs no token.
   - Remove `macbook/home/bin/press`, `macbook/home/bin/__pycache__/press*`, `macbook/home/.local/share/press/press_test.py` (and its folder) and `macbook/home/.config/press/config.toml`.
   - Update every declaration comment that names the Python press's config.
   - Then run `kit apply`.
@@ -1353,13 +1354,22 @@ This one is done by hand. The steps are in §6.
   - Delete `CICD_PAT` from mint and switchboard with `gh secret delete CICD_PAT -R leeovery/<repo>` (decision 7).
 - **Depends on:** M and N, once each tool's first schema 2 release has written its file through `write-formula.yml`.
 
-### Z: README, then public
+### P: Clean up, then public
+
+Lee, 26 Nov: press is public by its first release, so this comes before J. Only the README waits for the end.
+
+- **Scope:**
+  - Move `DESIGN.md`, `docs/phase-1*.md`, `docs/secrets-rename.md` and `tools/` out to kit-config, as `DESIGN.md` decision 10 says, and point `CLAUDE.md` at what stays.
+  - Scrub the Python press's history, before the first commit whose tree holds `go.mod` or `.agntc/manifest.json`.
+  - `scripts/personal-data-scan` then skips nothing.
+  - Add `LICENSE` (MIT).
+  - `packaging/homebrew/press.rb` drops `GitHubPrivateReleaseDownloadStrategy` for a plain download. Check that the tap's bootstrap branch for press, in `update-formula`, needs no token either.
+- **Going public is Lee's act,** on his word, once the scan passes on the scrubbed history.
+- **Depends on:** S merged.
+
+### Z: README
 
 - Write the README and docs following the readme-and-docs skill and the layout of Lee's other projects (decision 9).
-- Add `LICENSE` (MIT).
-- Going public is Lee's call. When he says so:
-  - the formula template drops the private download strategy in the same release;
-  - `leeovery/tools/press` moves out of kit's `--secret HOMEBREW_GITHUB_API_TOKEN` section.
 - **Depends on:** O.
 
 ## 6. The bootstrap
@@ -1408,7 +1418,7 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
 | A version check with a scratch home and plain PATH breaks a tool's output. | The sweep runs every real project's version check. |
 | The App Store archive in a fresh worktree resolves Swift packages again, and must find the team. | `-clonedSourcePackagesDirPath` keeps a cache. `Config/Local.xcconfig` is declared. The smoke builds Ferry in a worktree. |
 | A key-access dialog hangs a run over SSH. | The trial signing with a 30-second timeout is kept. The smoke runs once over SSH. |
-| The formula comes from a private repo. | kit declares it with `HOMEBREW_GITHUB_API_TOKEN`, as stitch's is, until slice Z. |
+| The formula downloads from GitHub. | The repo is public before J (slice P), so the formula needs no token. |
 | `~/bin/press` shadows Homebrew's press. | Slice K checks the link is gone and `command -v press`. |
 | testguard fails a passing run when the real config changes mid-run. | That's a known false failure, written in CLAUDE.md as switchboard's are. |
 
@@ -1442,8 +1452,8 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
   - The formula's test asserts `press version #{version}`.
   - `tools/**` joins `[release].diff_exclude`.
   - `scripts/smoke` (slice S) must leave nothing in the tree that git doesn't ignore, because `press prepare` runs straight after it.
-- **Before J, Lee checks** that `HOMEBREW_GITHUB_API_TOKEN` can read `leeovery/press`'s releases. A fine-grained token limited to the other private tools would fail `brew install leeovery/tools/press`.
-- **Slice Z adds a LICENSE (MIT).** The formula already says MIT.
+- **Before J, the repository is public** (slice P), so `brew install leeovery/tools/press` needs no token.
+- **Slice P adds a LICENSE (MIT).** The formula already says MIT.
 - **Outside this work, parked:** `update-formula.yml`'s bash-toolkit branch splices `client_payload` values straight into its script, not through `env:`.
 - **Slice F2 (26 Nov), corrections the build found:**
   - §4.1's stub text would read "press: press: …". The stubs say `"devid.Build isn't built yet"`.
@@ -1506,3 +1516,18 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
     They never run a bare `git worktree prune` in another repo. Press's own `WorktreeRemove` still does: parked.
   - The password tests lock the signing keychain first, refusing the login keychain, and say that they locked it. So no release should run beside the smoke test.
   - The App Store test reads `work/dist/<name>.xcarchive` and the `.ipa` there, so it can pass only once the App Store slice is on main.
+- **Slice E, what the build settled (26 Nov):**
+  - **The upload decision is bounded:** exact on the four states Apple documents an upload in, and failing safe on any other. Before sending, press reads the uploads listed for the version, build number and platform:
+    - COMPLETE or PROCESSING: press waits on that upload and sends nothing;
+    - any other state: press refuses and sends nothing;
+    - FAILED alone: press refuses with the command for a new build number;
+    - anything else: press sends.
+  - **The wait follows one named set on each path:**
+    - after a send: uploads new since the listing, or whose state has changed;
+    - where Apple had it: that upload, by ID;
+    - where Xcode recorded the upload: the same decision first, then as after a send. If nothing is ever found, the fix adds the new-build-number command.
+  - **"Already has this number" is read in four wordings:** ITMS-4238 and 90189, 90062, and the 409 from Xcode 15 on.
+  - **Build numbers are stamped in UTC,** so they never repeat or fall as the clocks go back.
+  - **The platform comes from the archived app's `DTPlatformName`,** since a kept archive has no build settings at upload. `xcode.Archive` still archives for iOS alone.
+  - **A test build under a released version replaces that version's kept archive.** No lock is held while uploading.
+  - **The leaf-SHA-1 reader** moves from the App Store code into `codesign`, for "already signed", in a later change.

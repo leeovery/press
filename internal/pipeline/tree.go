@@ -78,7 +78,7 @@ func setUp(ctx context.Context, j *job.Job) error {
 	}
 	state := work.State{Version: j.Version, Commit: j.Commit, Ref: cmp.Or(j.Ref, "HEAD"), Head: j.Ref == ""}
 	if p.Route() == config.RouteAppStore {
-		state.BuildNumber = version.BuildNumber(j.Now(), j.Zone)
+		state.BuildNumber = version.BuildNumber(j.Now())
 	}
 	if !p.BuildInCheckout {
 		if err := j.Repo.WorktreeAdd(ctx, w.Tree, j.Commit); err != nil {

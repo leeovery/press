@@ -43,9 +43,11 @@ const (
 	DeveloperIDName = "Developer ID Application: Example Ltd (ABCDE12345)"
 	DeveloperIDSHA1 = "1111111111111111111111111111111111111111"
 	// DevelopmentName and DevelopmentSHA1 are its Apple Development identity,
-	// named for the person, its team in its certificate.
+	// named for the person, its team in its certificate. Its SHA-1 is its
+	// certificate's, which codesign_certs.go holds, as an archive's signer
+	// is checked by the certificate it carries.
 	DevelopmentName = "Apple Development: Someone (FGHIJ67890)"
-	DevelopmentSHA1 = "2222222222222222222222222222222222222222"
+	DevelopmentSHA1 = "C61BEA21A6AA61DF37D0D02B15F677FD6D3DB5C3"
 	// Password opens a new Mac's signing keychain.
 	Password = "signing-pw"
 )
@@ -262,13 +264,6 @@ func (m *Mac) Find(name, path string) (string, bool) {
 func (m *Mac) unexpected(c runner.Command) runner.Result {
 	m.t.Errorf("fakemac: unexpected command %s", c)
 	return runner.Result{Code: 1, Stderr: "fakemac: unexpected command"}
-}
-
-// notYet fails the test for a program whose simulation the slice named
-// hasn't built yet.
-func (m *Mac) notYet(c runner.Command, slice string) runner.Result {
-	m.t.Errorf("fakemac: %s isn't simulated yet (slice %s)", c, slice)
-	return runner.Result{Code: 1, Stderr: "fakemac: not simulated yet"}
 }
 
 // ok is a run that exited 0, having printed stdout.
