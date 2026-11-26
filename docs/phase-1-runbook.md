@@ -470,7 +470,7 @@ op item edit Homelab --vault vault 'Mini.harvest[delete]'
 
 ## 10. The Mac mini (4.1.5)
 
-At the mini's screen, so 1Password can ask:
+Over `ssh mini` (try there first; the mini's screen only if 1Password can't ask over SSH):
 
 ```zsh
 kit status                  # brings in main
