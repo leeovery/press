@@ -1370,7 +1370,7 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
    - Phase 1's Apple commit (4.1.4) is on the MacBook with the real key ID, and the Python press notarises with the App Store Connect key.
    - R has put `account.toml` and `machine.toml` in `~/.config/press/` (kit apply), `Formula/press.rb` (0.0.0) and the `press` branch in the tap.
    - H and S are merged, and the gates and smoke pass.
-2. **Release 0.1.0:** in `~/Code/press`, on a clean main, run `./release` and pick 0.1.0. The Python press is on `PATH`.
+2. **Release 0.1.0:** in `~/Code/press`, on a clean main, run `./release --set-version 0.1.0` (plain `./release` would bump the untagged repo to 0.0.1). The Python press is on `PATH`.
    - **preflight:** the Python `press check` reads the schema 1 `.press.toml`.
    - **pre_tag:**
      1. `scripts/gated`.
@@ -1437,3 +1437,11 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
   - **`update-formula.yml` has no downgrade guard.** A tool sent through both workflows could go back a version. Slice M moves each project in one step, so no tool goes through both.
 - **§1.5 and §0, the error's last line (26 Nov, F1, after review):** press prints `press: <what's wrong>`, then `fix: <how to put it right>` on a line of its own when the error has a fix, as go-errors' errors-as-output prescribes. So the last line is `fix: …` when there's a fix, and `press: …` otherwise.
 - **F1's calls where the house Go skills overrode this plan** are in F1's commit messages and `CLAUDE.md`: `testguard.Main(m)` with no `os.Exit`, enum names carrying their type, `Finder` in `runner`, `WithLog` returning a concrete type, `Process.Zone` (not `Local`), and the runner withholding named variables from children.
+- **Slice R (26 Nov, after review):**
+  - `machine.toml`'s `fixes.app_store_connect` carries the live wording (which 1Password item and field hold the key, and how to make a new one), not §2.3's shorter line.
+  - The formula's test asserts `press version #{version}`.
+  - `tools/**` joins `[release].diff_exclude`.
+  - `scripts/smoke` (slice S) must leave nothing in the tree that git doesn't ignore, because `press prepare` runs straight after it.
+- **Before J, Lee checks** that `HOMEBREW_GITHUB_API_TOKEN` can read `leeovery/press`'s releases. A fine-grained token limited to the other private tools would fail `brew install leeovery/tools/press`.
+- **Slice Z adds a LICENSE (MIT).** The formula already says MIT.
+- **Outside this work, parked:** `update-formula.yml`'s bash-toolkit branch splices `client_payload` values straight into its script, not through `env:`.
