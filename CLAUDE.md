@@ -53,6 +53,7 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - `internal/devid`: the Developer ID steps.
 - `internal/gobuild`: a Go build's environment, the `go env` settings a release refuses, reading a
   binary's build info, and running it as its chip for its version.
+- `internal/archive`: making the tar.gz and zip archives, reproducibly, and unpacking them.
 - `internal/release`: Developer ID upload: fits, rebuild, upload, telling the tap.
 - `internal/tap`: rendering templates, patching schema 1 tap files, the payload.
 - `internal/github`: gh: releases, assets, latest, dispatches, runs, repo contents.

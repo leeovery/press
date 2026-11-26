@@ -1,0 +1,513 @@
+package release_test
+
+import (
+	"context"
+	"errors"
+	"maps"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+
+	"github.com/leeovery/press/internal/config"
+	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/fakemac"
+	"github.com/leeovery/press/internal/job"
+	"github.com/leeovery/press/internal/release"
+	"github.com/leeovery/press/internal/runner"
+)
+
+// teller is a TellFunc that notes each release it's handed, and what
+// GitHub's release held as it was.
+type teller struct {
+	m      *fakemac.Mac
+	kept   []string
+	dryRun bool
+	listed map[string]int64
+}
+
+func (tl *teller) tell(_ context.Context, j *job.Job, kept string) error {
+	tl.kept = append(tl.kept, kept)
+	tl.dryRun = j.DryRun
+	tl.listed = maps.Clone(tl.m.Releases.Made[j.Tag])
+	return nil
+}
+
+// rebuilder is a rebuild that notes the job it builds, and whether it
+// could take the work folder, then keeps a release of the tag's commit, as
+// a rebuild of the tag would, its archives saying they're rebuilt; or fails
+// with fail.
+type rebuilder struct {
+	t       *testing.T
+	ran     int
+	project config.Project
+	took    error
+	fail    error
+}
+
+func (r *rebuilder) rebuild(_ context.Context, j *job.Job) error {
+	r.ran++
+	r.project = j.Project
+	release, err := j.Work.Take(j.Holds, j.PID, j.Alive, j.Log.Say)
+	r.took = err
+	if err == nil {
+		release()
+	}
+	if r.fail != nil {
+		return r.fail
+	}
+	keepRelease(r.t, j, tagCommit, "rebuilt")
+	return nil
+}
+
+// uploaded is each argv of gh release upload run.
+func uploaded(m *fakemac.Mac) [][]string {
+	return slices.DeleteFunc(m.Argvs("gh"), func(argv []string) bool { return argv[1] != "release" || argv[2] != "upload" })
+}
+
+func TestUpload_UploadsTheKeptReleaseAndChecksEachIsListed(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := uploadJob(t, m, releaseKit)
+	keepRelease(t, j, fakemac.Commit, "built")
+	m.Releases.Make("v1.2.3")
+	tl := &teller{m: m}
+	rb := &rebuilder{t: t}
+
+	if err := release.Upload(t.Context(), j, tl.tell, rb.rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	kept := j.Work.Kept("1.2.3")
+	names := []string{"kit_1.2.3_checksums.txt", "kit_1.2.3_darwin_arm64.tar.gz", "kit_1.2.3_darwin_amd64.tar.gz"}
+	want := []string{"gh", "release", "upload", "v1.2.3"}
+	for _, name := range names {
+		want = append(want, filepath.Join(kept, name))
+	}
+	want = append(want, "--clobber")
+	if got := uploaded(m); len(got) != 1 || !slices.Equal(got[0], want) {
+		t.Errorf("Upload() ran %q, want %q", got, want)
+	}
+	if got := m.Argvs("gh"); !slices.Equal(got[len(got)-1], []string{"gh", "api", "repos/{owner}/{repo}/releases/tags/v1.2.3"}) {
+		t.Errorf("Upload() ran gh %q, want the release read after the upload", got)
+	}
+	for _, name := range names {
+		if got, want := m.Releases.Made["v1.2.3"][name], size(t, filepath.Join(kept, name)); got != want {
+			t.Errorf("v1.2.3 holds %s at %d bytes, want %d", name, got, want)
+		}
+	}
+	if got := lines(said); !slices.Equal(got, []string{"Uploaded " + strings.Join(names, ", ") + " to v1.2.3"}) {
+		t.Errorf("Upload() said %q", got)
+	}
+	if rb.ran != 0 {
+		t.Errorf("Upload() of a kept release that fits built it again")
+	}
+}
+
+func TestUpload_ASizeGitHubListsOtherwiseFails(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		listed string
+		want   string
+	}{
+		{
+			name:   "another size",
+			listed: `{"assets":[{"name":"kit_1.2.3_checksums.txt","size":192},{"name":"kit_1.2.3_darwin_arm64.tar.gz","size":3},{"name":"kit_1.2.3_darwin_amd64.tar.gz","size":36}]}`,
+			want:   "GitHub lists kit_1.2.3_darwin_arm64.tar.gz on v1.2.3 as 3, not 36 bytes",
+		},
+		{
+			name:   "missing",
+			listed: `{"assets":[{"name":"kit_1.2.3_checksums.txt","size":192}]}`,
+			want:   "GitHub lists kit_1.2.3_darwin_arm64.tar.gz on v1.2.3 as missing, not 36 bytes",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, _ := uploadJob(t, m, releaseKit)
+			keepRelease(t, j, fakemac.Commit, "built")
+			m.Releases.Make("v1.2.3")
+			m.On(fakemac.Argv("gh", "api"), fakemac.Gives(runner.Result{Stdout: tt.listed}))
+			tl := &teller{m: m}
+
+			err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
+
+			refused(t, err, tt.want, "press upload 1.2.3, run again, finishes the release")
+			if len(tl.kept) != 0 {
+				t.Errorf("Upload() told the tap of a release GitHub doesn't list whole")
+			}
+		})
+	}
+}
+
+func TestUpload_AFailedUploadSaysHowToFinish(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	keepRelease(t, j, fakemac.Commit, "built")
+	m.Releases.Make("v1.2.3")
+	m.On(fakemac.Argv("gh", "release", "upload"), fakemac.Gives(runner.Result{Code: 1, Stderr: "HTTP 502: Bad Gateway\n"}))
+
+	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, (&rebuilder{t: t}).rebuild)
+
+	refused(t, err, "gh couldn't upload to v1.2.3: HTTP 502: Bad Gateway", "press upload 1.2.3, run again, finishes the release")
+}
+
+func TestUpload_AKeptFileGoneOnceUploadedSaysHowToFinish(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	keepRelease(t, j, fakemac.Commit, "built")
+	m.Releases.Make("v1.2.3")
+	gone := filepath.Join(j.Work.Kept("1.2.3"), "kit_1.2.3_checksums.txt")
+	m.On(fakemac.Argv("gh", "release", "upload"), func(c runner.Command) runner.Result {
+		r := m.Simulate(c)
+		remove(t, j.Work.Kept("1.2.3"), "kit_1.2.3_checksums.txt")
+		return r
+	})
+
+	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, (&rebuilder{t: t}).rebuild)
+
+	refused(t, err, "read what's kept: stat "+gone+": no such file or directory", "press upload 1.2.3, run again, finishes the release")
+}
+
+func TestUpload_DryRunSendsAndUploadsNothing(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := uploadJob(t, m, releaseKit)
+	j.DryRun = true
+	keepRelease(t, j, fakemac.Commit, "built")
+	m.Releases.Make("v1.2.3")
+	m.Releases.Made["v1.2.3"]["kit_1.2.3_checksums.txt"] = 10
+	m.Releases.Made["v1.2.3"]["kit_1.2.3_darwin_arm64.tar.gz"] = 36
+	before := m.State()
+	tl := &teller{m: m}
+
+	if err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	if got := uploaded(m); len(got) != 0 || m.State() != before {
+		t.Errorf("Upload() under --dry-run ran %q, changing the Mac", got)
+	}
+	want := []string{
+		"Would upload to v1.2.3:",
+		"  kit_1.2.3_checksums.txt  192",
+		"  kit_1.2.3_darwin_arm64.tar.gz  36",
+		"  kit_1.2.3_darwin_amd64.tar.gz  36",
+		"  kit_1.2.3_checksums.txt is on v1.2.3 already, 10 bytes, not 192",
+		"  kit_1.2.3_darwin_arm64.tar.gz is on v1.2.3 already, the same size",
+	}
+	if got := lines(said); !slices.Equal(got, want) {
+		t.Errorf("Upload() under --dry-run said\n%q\nwant\n%q", got, want)
+	}
+	if len(tl.kept) != 1 || !tl.dryRun {
+		t.Errorf("Upload() under --dry-run handed tell %q, dry run %v, want the kept release once, as a dry run", tl.kept, tl.dryRun)
+	}
+}
+
+func TestUpload_DryRunOfACheckBuildWithNoTag(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := uploadJob(t, m, releaseKit)
+	delete(m.Repo.Tags, "v1.2.3")
+	j.Commit, j.DryRun = "", true
+	keepRelease(t, j, fakemac.Commit, "built")
+	tl := &teller{m: m}
+
+	if err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	want := []string{
+		"v1.2.3 isn't tagged, so this says only what press would upload once it is.",
+		"Would upload to v1.2.3:",
+		"  kit_1.2.3_checksums.txt  192",
+		"  kit_1.2.3_darwin_arm64.tar.gz  36",
+		"  kit_1.2.3_darwin_amd64.tar.gz  36",
+	}
+	if got := lines(said); !slices.Equal(got, want) {
+		t.Errorf("Upload() of a check build said\n%q\nwant\n%q", got, want)
+	}
+	if got := m.Argvs("gh"); len(got) != 0 {
+		t.Errorf("Upload() of a check build with no tag ran %q, want gh unasked", got)
+	}
+	if len(tl.kept) != 1 || !tl.dryRun {
+		t.Errorf("Upload() of a check build handed tell %q, dry run %v, want the kept release once, as a dry run", tl.kept, tl.dryRun)
+	}
+}
+
+func TestUpload_DryRunOfATagWithNoReleaseYet(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := uploadJob(t, m, releaseKit)
+	j.DryRun = true
+	keepRelease(t, j, strings.Repeat("c", 40), "built")
+
+	if err := release.Upload(t.Context(), j, (&teller{m: m}).tell, (&rebuilder{t: t}).rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	if got := lines(said)[0]; got != "v1.2.3 has no GitHub release, so this says only what press would upload once it is." {
+		t.Errorf("Upload() of a tag with no release said first %q", got)
+	}
+}
+
+func TestUpload_DryRunOfACheckBuildWithNothingKept(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	delete(m.Repo.Tags, "v1.2.3")
+	j.Commit, j.DryRun = "", true
+	tl := &teller{m: m}
+
+	err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
+
+	refused(t, err, "nothing kept to upload, as "+j.Work.Kept("1.2.3")+" has no commit", "press prepare 1.2.3 builds and keeps it")
+	if len(tl.kept) != 0 {
+		t.Errorf("Upload() with nothing kept told the tap")
+	}
+}
+
+func TestUpload_AKeptReleaseThatDoesntFitIsBuiltAgainFromTheTag(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := uploadJob(t, m, releaseKit)
+	elsewhere := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{})
+	keepRelease(t, j, elsewhere, "built")
+	m.Releases.Make("v1.2.3")
+	tl := &teller{m: m}
+	rb := &rebuilder{t: t}
+
+	if err := release.Upload(t.Context(), j, tl.tell, rb.rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	if rb.ran != 1 || rb.took != nil {
+		t.Fatalf("Upload() built the tag again %d times, taking the work folder: %v; want once, the folder free", rb.ran, rb.took)
+	}
+	if got := lines(said)[0]; got != "Building v1.2.3 again, as "+elsewhere+", the commit built, isn't under v1.2.3." {
+		t.Errorf("Upload() said first %q, want why it builds the tag again", got)
+	}
+	rebuilt := size(t, filepath.Join(j.Work.Kept("1.2.3"), "kit_1.2.3_darwin_arm64.tar.gz"))
+	if got := m.Releases.Made["v1.2.3"]["kit_1.2.3_darwin_arm64.tar.gz"]; got != rebuilt {
+		t.Errorf("Upload() uploaded the arm64 archive at %d bytes, want the rebuilt one's, %d", got, rebuilt)
+	}
+}
+
+func TestUpload_RebuildsAV1TagWithItsV1Config(t *testing.T) {
+	t.Parallel()
+	const v1 = `name = "kit"
+
+[binary]
+identifier = "com.example.kit.cli"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = "go build -o {out} ./cmd/kit"
+version = "kit version {version}"
+
+[package]
+name = "kit-{version}-{os}-{arch}.tar.gz"
+checksums = "kit-{version}-sums.txt"
+
+[tap]
+kind = "formula"
+`
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, v1)
+	m.Releases.Make("v1.2.3")
+	rb := &rebuilder{t: t}
+
+	if err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rb.rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	if rb.ran != 1 || rb.project.Schema != 1 || rb.project.Source != "v1.2.3:.press.toml" {
+		t.Errorf("Upload() built v1.2.3 again %d times, with schema %d from %s, want once, with schema 1 from v1.2.3:.press.toml", rb.ran, rb.project.Schema, rb.project.Source)
+	}
+	if got := slices.Sorted(maps.Keys(m.Releases.Made["v1.2.3"])); !slices.Equal(got, []string{"kit-1.2.3-darwin-amd64.tar.gz", "kit-1.2.3-darwin-arm64.tar.gz", "kit-1.2.3-sums.txt"}) {
+		t.Errorf("Upload() uploaded %q, want the v1 config's names", got)
+	}
+}
+
+func TestUpload_ATagWithNoConfigCantBeBuiltAgain(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name   string
+		dryRun bool
+	}{
+		{name: "uploading", dryRun: false},
+		{name: "under --dry-run", dryRun: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, _ := uploadJob(t, m, releaseKit)
+			j.Commit, j.DryRun = "", tt.dryRun
+			m.Releases.Make("v1.2.3")
+			rb := &rebuilder{t: t}
+
+			err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rb.rebuild)
+
+			refused(t, err, "nothing kept fits v1.2.3, as "+j.Work.Kept("1.2.3")+" has no commit, and v1.2.3 has no .press.toml, so press can't build it again", "")
+			if rb.ran != 0 {
+				t.Errorf("Upload() built again a tag holding no config")
+			}
+		})
+	}
+}
+
+func TestUpload_ARebuildFailingSaysHowToFinish(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	m.Releases.Make("v1.2.3")
+	rb := &rebuilder{t: t, fail: &failure.Error{Kind: failure.KindWaiting, What: "Apple is still notarising", Fix: "xcrun notarytool wait sub-1"}}
+
+	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rb.rebuild)
+
+	refused(t, err, "build v1.2.3 again: Apple is still notarising", "xcrun notarytool wait sub-1; then press upload 1.2.3, run again, finishes the release")
+	if got := failure.ExitCode(err); got != 4 {
+		t.Errorf("Upload() with the rebuild waiting exits %d, want 4", got)
+	}
+	if len(uploaded(m)) != 0 {
+		t.Errorf("Upload() uploaded what a failed rebuild left")
+	}
+}
+
+func TestUpload_ADryRunThatWouldBuildAgainSaysOnlyTheNames(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := uploadJob(t, m, releaseKit)
+	j.DryRun = true
+	m.Releases.Make("v1.2.3")
+	tl := &teller{m: m}
+	rb := &rebuilder{t: t}
+
+	if err := release.Upload(t.Context(), j, tl.tell, rb.rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	want := []string{
+		"Would build v1.2.3 again, as " + j.Work.Kept("1.2.3") + " has no commit.",
+		"Would upload to v1.2.3, once built:",
+		"  kit_1.2.3_checksums.txt",
+		"  kit_1.2.3_darwin_arm64.tar.gz",
+		"  kit_1.2.3_darwin_amd64.tar.gz",
+		"Would tell " + tapRepo + " the rebuilt release's sums, if v1.2.3 is the latest release.",
+	}
+	if got := lines(said); !slices.Equal(got, want) {
+		t.Errorf("Upload() under --dry-run said\n%q\nwant\n%q", got, want)
+	}
+	if rb.ran != 0 || len(tl.kept) != 0 || len(uploaded(m)) != 0 {
+		t.Errorf("Upload() under --dry-run built %d times, told the tap %d, uploaded %d", rb.ran, len(tl.kept), len(uploaded(m)))
+	}
+}
+
+func TestUpload_NoReleaseSaysHowToMakeIt(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	keepRelease(t, j, fakemac.Commit, "built")
+
+	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, (&rebuilder{t: t}).rebuild)
+
+	refused(t, err, "gh finds no GitHub release v1.2.3, as when mint's publish fails", "make it, as gh release create v1.2.3 --verify-tag, then press upload 1.2.3")
+}
+
+func TestUpload_RefusesAnUntaggedReleaseBeforeBuildingAgain(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	delete(m.Repo.Tags, "v1.2.3")
+	j.Commit = ""
+	rb := &rebuilder{t: t}
+
+	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rb.rebuild)
+
+	refused(t, err, "no tag v1.2.3: press upload uploads to a tagged release", "fetch the tags (git fetch --tags), or name a version mint has tagged")
+	if rb.ran != 0 {
+		t.Errorf("Upload() of an untagged release built it again")
+	}
+}
+
+func TestUpload_RefusesATapTheAccountCantTellBeforeUploading(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	j.Account.Tap = nil
+	m.Releases.Make("v1.2.3")
+	rb := &rebuilder{t: t}
+
+	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rb.rebuild)
+
+	e, ok := errors.AsType[*failure.Error](err)
+	if !ok || e.Kind != failure.KindConfig || e.What != j.Account.Path+" has no [tap] saying how to tell a Homebrew tap, and .press.toml ships a formula" {
+		t.Errorf("Upload() with no tap in the account = %v, want the account refused", err)
+	}
+	if rb.ran != 0 || len(uploaded(m)) != 0 {
+		t.Errorf("Upload() with no tap in the account built %d times, uploaded %d", rb.ran, len(uploaded(m)))
+	}
+}
+
+func TestUpload_APrereleaseNeedsNoTapInTheAccount(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	m.Repo.Tags["v1.2.3-rc.1"] = tagCommit
+	j.Account.Tap, j.Version, j.Tag = nil, "1.2.3-rc.1", "v1.2.3-rc.1"
+	keepRelease(t, j, fakemac.Commit, "built")
+	m.Releases.Make("v1.2.3-rc.1")
+
+	if err := release.Upload(t.Context(), j, (&teller{m: m}).tell, (&rebuilder{t: t}).rebuild); err != nil {
+		t.Errorf("Upload() of a pre-release with no tap in the account = %v, want it uploaded", err)
+	}
+}
+
+func TestUpload_HandsTheKeptFolderToTell(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	keepRelease(t, j, fakemac.Commit, "built")
+	m.Releases.Make("v1.2.3")
+	tl := &teller{m: m}
+
+	if err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	if !slices.Equal(tl.kept, []string{j.Work.Kept("1.2.3")}) || tl.dryRun || len(tl.listed) != 3 {
+		t.Errorf("Upload() handed tell %q, dry run %v, the release holding %v, want %s once, uploaded first", tl.kept, tl.dryRun, tl.listed, j.Work.Kept("1.2.3"))
+	}
+}
+
+func TestUpload_NoTapOutputTellsNothing(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, strings.TrimSuffix(releaseKit, "[output.formula]\n"))
+	keepRelease(t, j, fakemac.Commit, "built")
+	m.Releases.Make("v1.2.3")
+	tl := &teller{m: m}
+
+	if err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild); err != nil {
+		t.Fatalf("Upload() error = %v", err)
+	}
+
+	if len(tl.kept) != 0 {
+		t.Errorf("Upload() of a project with no tap output told the tap of %q", tl.kept)
+	}
+}
+
+// refused fails t unless err is press's failure saying what, with fix.
+func refused(t *testing.T, err error, what, fix string) {
+	t.Helper()
+	e, ok := errors.AsType[*failure.Error](err)
+	if !ok {
+		t.Fatalf("error = %v, want a failure", err)
+	}
+	if e.What != what || e.Fix != fix {
+		t.Errorf("refused\n%q, fix %q\nwant\n%q, fix %q", e.What, e.Fix, what, fix)
+	}
+}

@@ -16,6 +16,7 @@ import (
 
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/version"
 	"github.com/leeovery/press/internal/work"
@@ -39,7 +40,7 @@ func inTree(build job.StepFunc) job.StepFunc {
 			if _, err := checkCheckout(ctx, j); err != nil {
 				return err
 			}
-			if err := checkHead(ctx, j); err != nil {
+			if err := j.Repo.EnsureUnmoved(ctx, j.Commit); err != nil {
 				return err
 			}
 		}
@@ -55,7 +56,7 @@ func inTree(build job.StepFunc) job.StepFunc {
 			return err
 		}
 		if head {
-			return checkHead(ctx, j)
+			return j.Repo.EnsureUnmoved(ctx, j.Commit)
 		}
 		return nil
 	}
@@ -112,7 +113,7 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 	if err != nil {
 		return "", err
 	}
-	stands := "clean at " + short(head)
+	stands := "clean at " + gitrepo.Short(head)
 	if j.Tag == "" {
 		return stands, nil
 	}
@@ -137,33 +138,6 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 	}
 	return stands + "; " + j.Tag + " is HEAD", nil
 }
-
-// checkHead refuses HEAD moved from j.Commit, the commit this release
-// builds, or the checkout changed during it, which mint would tag unbuilt:
-// before the build and after it.
-func checkHead(ctx context.Context, j *job.Job) error {
-	head, err := j.Repo.Head(ctx)
-	if err != nil {
-		return err
-	}
-	if head != j.Commit {
-		return failure.Fail(fmt.Sprintf("HEAD moved from %s, the commit this release builds, to %s, which mint would tag unbuilt", j.Commit, head), "release again")
-	}
-	clean, err := j.Repo.Clean(ctx)
-	if err != nil {
-		return err
-	}
-	if !clean {
-		return failure.Fail(
-			fmt.Sprintf("the checkout changed during the release of %s: mint would commit those changes into the tag unbuilt", short(j.Commit)),
-			"undo or commit them, then release again",
-		)
-	}
-	return nil
-}
-
-// short is commit as people read it.
-func short(commit string) string { return commit[:min(7, len(commit))] }
 
 // checkInclude refuses a worktree_include path the build can't be given: one
 // that isn't in the checkout; that git tracks, there or in the ref to build,

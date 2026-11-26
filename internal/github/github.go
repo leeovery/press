@@ -15,3 +15,8 @@ type Run struct {
 	ID    int64
 	Title string
 }
+
+// gh is gh run with args in the repository.
+func (c Client) gh(args ...string) runner.Command {
+	return runner.Command{Name: "gh", Args: args, Dir: c.Dir}
+}
