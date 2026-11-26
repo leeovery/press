@@ -1462,3 +1462,11 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
     - `CheckItem.Run` returns `[]job.Finding`;
     - JSON uses `encoding/json/v2`.
 - **For slice B:** fakemac's `codesign -d --entitlements` must print the plist laid out differently from the source file, as the real tool does, so only a comparison through `plutil -convert xml1` on both sides passes.
+- **fakemac's codesign is bounded (26 Nov, after four rounds of review):**
+  - It never accepts what the real tool refuses on the shapes press ships, and it says "fakemac doesn't model …" for anything else.
+  - **Slice S's fixture must hold every shape press ships:**
+    - an app with a nested helper app in `Contents/Helpers`, as sitrep has;
+    - a helper CLI under `Contents/Resources`;
+    - a framework;
+    - a relative link to code.
+  - S signs that fixture with the checkout's press, then checks it with the real `codesign --verify --strict --deep`, `spctl` and notarisation. Any divergence the fake leaves is caught there before a release.
