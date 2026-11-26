@@ -1,0 +1,59 @@
+#!/bin/sh
+#
+# Lays out Smoke.app, unsigned, in the folder given, at the version given,
+# holding every shape press signs: a framework in its Versions layout, a
+# helper CLI under Resources, a nested helper app, and a relative link to
+# code. press signs it inside out, as .press.toml lists the parts.
+set -eu
+
+. "$(dirname "$0")/plist.sh"
+
+dir=$1
+version=$2
+# An app carries its version without a pre-release suffix.
+plain=${version%%-*}
+
+app=$dir/Smoke.app
+contents=$app/Contents
+
+rm -rf "$app"
+mkdir -p "$contents/MacOS" "$contents/Resources/bin" "$contents/Frameworks" "$contents/Helpers"
+
+part "$contents/MacOS/Smoke"
+plist "$contents/Info.plist" \
+	CFBundleIdentifier io.github.leeovery.press.smoke \
+	CFBundleExecutable Smoke \
+	CFBundleName Smoke \
+	CFBundlePackageType APPL \
+	CFBundleShortVersionString "$plain" \
+	CFBundleVersion "$plain"
+
+part "$contents/Resources/bin/smoke-cli"
+ln -s ../Resources/bin/smoke-cli "$contents/MacOS/smoke-cli"
+
+helper=$contents/Helpers/SmokeHelper.app/Contents
+mkdir -p "$helper/MacOS"
+part "$helper/MacOS/SmokeHelper"
+plist "$helper/Info.plist" \
+	CFBundleIdentifier io.github.leeovery.press.smoke.helper \
+	CFBundleExecutable SmokeHelper \
+	CFBundleName SmokeHelper \
+	CFBundlePackageType APPL \
+	CFBundleShortVersionString "$plain" \
+	CFBundleVersion "$plain"
+
+framework=$contents/Frameworks/SmokeKit.framework
+mkdir -p "$framework/Versions/A/Resources"
+xcrun clang -dynamiclib \
+	-install_name @rpath/SmokeKit.framework/Versions/A/SmokeKit \
+	-o "$framework/Versions/A/SmokeKit" framework/smokekit.c
+plist "$framework/Versions/A/Resources/Info.plist" \
+	CFBundleIdentifier io.github.leeovery.press.smoke.kit \
+	CFBundleExecutable SmokeKit \
+	CFBundleName SmokeKit \
+	CFBundlePackageType FMWK \
+	CFBundleShortVersionString "$plain" \
+	CFBundleVersion "$plain"
+ln -s A "$framework/Versions/Current"
+ln -s Versions/Current/SmokeKit "$framework/SmokeKit"
+ln -s Versions/Current/Resources "$framework/Resources"

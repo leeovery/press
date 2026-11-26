@@ -38,11 +38,13 @@ const (
 	smokeDir = "internal/smoke"
 )
 
-// testOnly are the packages only tests import: the fakes and stand-ins.
+// testOnly are the packages only tests import: the fakes and stand-ins, and
+// the smoke test's harness.
 var testOnly = []string{
 	module + "/internal/fakemac",
 	module + "/internal/runner/runnertest",
 	module + "/internal/asc/asctest",
+	module + "/internal/smoke",
 }
 
 // grabBags name no job, so any code fits under them.

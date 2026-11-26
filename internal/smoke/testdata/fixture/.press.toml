@@ -1,0 +1,54 @@
+# The smoke test's fixture: every shape press ships, built, signed inside
+# out, notarised, stapled and packaged by the checkout's press, then judged
+# by the real codesign, spctl and Apple.
+schema = 2
+name = "smoke"
+
+# Smoke.app, laid out unsigned by scripts/app. Contents/MacOS/smoke-cli is a
+# relative link to the helper CLI: a link is no part of its own, so it's
+# sealed with the app, never signed alone.
+[[app]]
+path = "Smoke.app"
+identifier = "io.github.leeovery.press.smoke"
+entitlements = "app/Smoke.entitlements"
+build = ["scripts/app {dir} {version}"]
+
+# A framework, in the real Versions/A and Versions/Current layout, its
+# top-level entries links into Versions/Current.
+[[app.inside]]
+path = "Contents/Frameworks/SmokeKit.framework"
+identifier = "io.github.leeovery.press.smoke.kit"
+
+# A helper CLI under Resources, with entitlements of its own, as sitrep's.
+[[app.inside]]
+path = "Contents/Resources/bin/smoke-cli"
+identifier = "io.github.leeovery.press.smoke.cli"
+entitlements = "app/cli.entitlements"
+
+# A nested helper app, as sitrep's notices app.
+[[app.inside]]
+path = "Contents/Helpers/SmokeHelper.app"
+identifier = "io.github.leeovery.press.smoke.helper"
+
+# The notifications' app, as switchboard's: signed as it's built, then zipped
+# into the tree, where the binary embeds it. Apple notarises it beside the
+# binaries, and nothing staples it.
+[[app]]
+path = "SmokeNotify.app"
+identifier = "io.github.leeovery.press.smoke.notify"
+build = ["scripts/notify-app {dir} {version}"]
+embed = "cmd/smoke/SmokeNotify.app.zip"
+
+[binary]
+kind = "go"
+identifier = "io.github.leeovery.press.smoke.binary"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -tags notifyapp -ldflags "-s -w -X main.version={version}" -o {out} ./cmd/smoke'
+tags = ["notifyapp"]
+version = "smoke version {version}"
+
+[package]
+name = "smoke_{version}_{os}_{arch}.tar.gz"
+checksums = "smoke_{version}_checksums.txt"
+
+[output.formula]

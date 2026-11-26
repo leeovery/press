@@ -1,0 +1,23 @@
+#!/bin/sh
+#
+# Lays out SmokeNotify.app, unsigned, in the folder given, at the version
+# given: the app the binary embeds, as switchboard's notifications' app.
+set -eu
+
+. "$(dirname "$0")/plist.sh"
+
+dir=$1
+version=$2
+plain=${version%%-*}
+
+app=$dir/SmokeNotify.app
+rm -rf "$app"
+mkdir -p "$app/Contents/MacOS"
+part "$app/Contents/MacOS/SmokeNotify"
+plist "$app/Contents/Info.plist" \
+	CFBundleIdentifier io.github.leeovery.press.smoke.notify \
+	CFBundleExecutable SmokeNotify \
+	CFBundleName SmokeNotify \
+	CFBundlePackageType APPL \
+	CFBundleShortVersionString "$plain" \
+	CFBundleVersion "$plain"

@@ -183,6 +183,11 @@ linters:
       # run whose tests passed (go-testing's isolation.md).
       - path: ^internal/testguard/
         linters: [forbidigo]
+      # The smoke test, built under its tag alone, reads the real process it
+      # runs in once, in its TestMain, as main does, and hands it down.
+      - path: ^internal/smoke/mac_test\.go$
+        text: 'os\.(Environ|Getenv|TempDir|Stderr)'
+        linters: [forbidigo]
       # An example prints to stdout for its // Output: line.
       - path: _test\.go$
         text: 'fmt\.Print'

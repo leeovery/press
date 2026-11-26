@@ -1,0 +1,446 @@
+//go:build smoke
+
+package smoke_test
+
+import (
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"maps"
+	"os"
+	"path/filepath"
+	"runtime"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/leeovery/press/internal/archive"
+	"github.com/leeovery/press/internal/codesign"
+	"github.com/leeovery/press/internal/config"
+	"github.com/leeovery/press/internal/gobuild"
+	"github.com/leeovery/press/internal/keychain"
+	"github.com/leeovery/press/internal/runner"
+	"github.com/leeovery/press/internal/smoke"
+)
+
+func TestSmoke_CheckPassesWithThePasswordInTheEnvironmentAlone(t *testing.T) {
+	m := realMac(t)
+	if m.getenv("SMOKE_SKIP_ENV_PASSWORD") != "" {
+		t.Skip("SMOKE_SKIP_ENV_PASSWORD is set, so nothing proves press opens the signing keychain with the environment's password")
+	}
+	if m.getenv(m.machine.PasswordVariable) == "" {
+		t.Fatalf("%s isn't set, so nothing proves press opens the signing keychain with it; export it, or set SMOKE_SKIP_ENV_PASSWORD=1 to go without", m.machine.PasswordVariable)
+	}
+	lock(t, m)
+
+	checkPasses(t, m, smoke.Env(m.environ, m.envConfig))
+}
+
+func TestSmoke_CheckPassesWithThePasswordFileAlone(t *testing.T) {
+	m := realMac(t)
+	if m.getenv("SMOKE_SKIP_PASSWORD_FILE") != "" {
+		t.Skip("SMOKE_SKIP_PASSWORD_FILE is set, so nothing proves press opens the signing keychain with the password file")
+	}
+	if m.machine.PasswordFile == "" {
+		t.Fatalf("%s names no password file, so nothing proves press opens the signing keychain with one; set SMOKE_SKIP_PASSWORD_FILE=1 to go without", m.machine.Path)
+	}
+	lock(t, m)
+
+	checkPasses(t, m, smoke.Env(m.environ, m.config, m.machine.PasswordVariable))
+}
+
+// lock locks the signing keychain. security unlock-keychain takes any
+// password for a keychain that's unlocked already, so only press opening a
+// locked one proves the password it gives. It never locks the login
+// keychain, which machine.toml could name by mistake.
+func lock(t *testing.T, m *mac) {
+	t.Helper()
+	keychain := m.machine.Keychain
+	login := strings.Trim(strings.TrimSpace(m.run(t, runner.Command{Name: "security", Args: []string{"login-keychain"}}).Stdout), `"`)
+	if base := filepath.Base(keychain); base == "login.keychain-db" || base == "login.keychain" || keychain == login {
+		t.Fatalf("%s names the login keychain, %s, as the signing keychain, and the smoke test never locks that", m.machine.Path, keychain)
+	}
+	m.run(t, runner.Command{Name: "security", Args: []string{"lock-keychain", keychain}})
+	t.Logf("locked the signing keychain, %s; the next press run unlocks it", keychain)
+}
+
+// checkPasses runs press check on the fixture in env, failing unless it
+// passes saying each thing it checked.
+func checkPasses(t *testing.T, m *mac, env []string) {
+	t.Helper()
+	res := m.pressIn(t, m.fixture, env, "check", version)
+
+	if !res.OK() {
+		t.Fatalf("press check %s exited %d, want 0", version, res.Code)
+	}
+	for _, label := range []string{"signing keychain", "Developer ID", "codesign", "notarytool", "config", "checkout", "tap"} {
+		if !strings.Contains(res.Both(), label) {
+			t.Errorf("press check %s says nothing of %s", version, label)
+		}
+	}
+}
+
+func TestSmoke_PrepareSignsNotarisesStaplesAndKeeps(t *testing.T) {
+	m := realMac(t)
+	kept := m.kept(t)
+
+	t.Run("keeps the commit it built", func(t *testing.T) {
+		head := strings.TrimSpace(m.run(t, runner.Command{Name: "git", Args: []string{"rev-parse", "HEAD"}, Dir: m.fixture}).Stdout)
+		if got := strings.TrimSpace(readFile(t, filepath.Join(kept, "commit"))); got != head {
+			t.Errorf("the kept release names commit %s, want the fixture's HEAD, %s", got, head)
+		}
+	})
+	t.Run("keeps Apple's notarisation", func(t *testing.T) {
+		if strings.TrimSpace(readFile(t, filepath.Join(kept, "notarised"))) == "" {
+			t.Error("the kept release names no notarisation")
+		}
+	})
+	t.Run("keeps a sum for each archive, which it matches", func(t *testing.T) {
+		keptSumsMatch(t, kept)
+	})
+	for _, name := range []string{armArchive, intelArchive} {
+		t.Run(name, func(t *testing.T) {
+			holdsExactly(t, filepath.Join(kept, name), appName, binaryName)
+			dir := m.unpack(t, name)
+			eachPartSigned(t, m, signedParts(m.project, dir, filepath.Join(dir, binaryName)), codesign.TimestampSecure)
+			app := filepath.Join(dir, appName)
+			stapled(t, m, app)
+			linkStays(t, app)
+			notarisedByApple(t, m, filepath.Join(dir, binaryName))
+		})
+	}
+}
+
+// keptSums are the kept release's sums, by archive.
+func keptSums(t *testing.T, kept string) map[string]string {
+	t.Helper()
+	sums, err := smoke.Sums(readFile(t, filepath.Join(kept, sumsFile)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return sums
+}
+
+// keptSumsMatch fails unless the kept sums name each archive the fixture
+// ships, and each archive is its sum.
+func keptSumsMatch(t *testing.T, kept string) {
+	t.Helper()
+	sums := keptSums(t, kept)
+	if got, want := slices.Sorted(maps.Keys(sums)), []string{intelArchive, armArchive}; !slices.Equal(got, want) {
+		t.Fatalf("the kept sums name %q, want %q", got, want)
+	}
+	for name, want := range sums {
+		if got := sha256Of(t, filepath.Join(kept, name)); got != want {
+			t.Errorf("%s's SHA-256 is %s, and the sums say %s", name, got, want)
+		}
+	}
+}
+
+// sha256Of is the SHA-256 of the file at path, in hex.
+func sha256Of(t *testing.T, path string) string {
+	t.Helper()
+	data, err := os.ReadFile(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+func TestSmoke_TheEmbeddedAppIsNotarisedInTheBinary(t *testing.T) {
+	m := realMac(t)
+	binary := filepath.Join(m.unpack(t, native), binaryName)
+	dir := m.scratch(t)
+	zipped := filepath.Join(dir, notifyName+".zip")
+	m.run(t, runner.Command{Name: binary, Args: []string{"--notify-app", zipped}})
+
+	holdsExactly(t, zipped, notifyName)
+	m.run(t, runner.Command{Name: "ditto", Args: []string{"-x", "-k", zipped, dir}})
+	app := filepath.Join(dir, notifyName)
+	eachPartSigned(t, m, []signed{embeddedPart(m.project, app)}, codesign.TimestampSecure)
+	notarisedByApple(t, m, app)
+}
+
+func TestSmoke_AZipOfTheAppVerifiesPartByPart(t *testing.T) {
+	m := realMac(t)
+	unpacked := m.unpack(t, native)
+	dir := m.scratch(t)
+	zipped := filepath.Join(dir, "Smoke.zip")
+	if err := archive.Zip(t.Context(), runner.Exec{Env: m.tools}, zipped, unpacked, []string{appName}); err != nil {
+		t.Fatal(err)
+	}
+
+	holdsExactly(t, zipped, appName)
+	into := filepath.Join(dir, "unzipped")
+	if err := archive.Unpack(t.Context(), runner.Exec{Env: m.tools}, zipped, into); err != nil {
+		t.Fatal(err)
+	}
+	eachPartSigned(t, m, appParts(m.project, into), codesign.TimestampSecure)
+	stapled(t, m, filepath.Join(into, appName))
+	linkStays(t, filepath.Join(into, appName))
+}
+
+func TestSmoke_TheKeptAppPassesGatekeeperQuarantined(t *testing.T) {
+	m := realMac(t)
+	app := filepath.Join(m.unpack(t, native), appName)
+	judged := filepath.Join(m.scratch(t), appName)
+	m.run(t, runner.Command{Name: "ditto", Args: []string{app, judged}})
+	quarantine := fmt.Sprintf("0081;%x;Safari;", time.Now().Unix())
+	m.run(t, runner.Command{Name: "xattr", Args: []string{"-w", "com.apple.quarantine", quarantine, judged}})
+
+	res := runner.Exec{Env: m.tools}.Run(t.Context(), runner.Command{Name: "spctl", Args: []string{"-a", "-vvv", "-t", "exec", judged}})
+
+	if err := smoke.Accepted(res.Both()); err != nil {
+		t.Errorf("spctl of a quarantined copy of the kept app (exit %d): %v", res.Code, err)
+	}
+}
+
+func TestSmoke_VerifyPassesTheShippedPartsReadFromTheRealTools(t *testing.T) {
+	m := realMac(t)
+	folder := filepath.Join(m.scratch(t), "release")
+	m.run(t, runner.Command{Name: "ditto", Args: []string{m.unpack(t, native), folder}})
+
+	m.pressOK(t, m.fixture, "verify", folder)
+}
+
+func TestSmoke_VerifyRefusesAnAdHocSignatureNamingItsAuthorityAndTeam(t *testing.T) {
+	m := realMac(t)
+	folder := filepath.Join(m.scratch(t), "release")
+	m.run(t, runner.Command{Name: "ditto", Args: []string{m.unpack(t, native), folder}})
+	parts := signedParts(m.project, folder, filepath.Join(folder, binaryName))
+	for _, s := range parts {
+		m.run(t, runner.Command{Name: "codesign", Args: []string{"--force", "--sign", "-", "--identifier", s.part.Identifier, s.path}})
+	}
+
+	res := m.pressIn(t, m.fixture, m.env, "verify", "--dev", folder)
+
+	if res.Code != 1 {
+		t.Fatalf("press verify --dev of an ad hoc signed release exited %d, want 1", res.Code)
+	}
+	first := strings.Replace(parts[0].path, folder, "<folder>", 1)
+	want := []string{fmt.Sprintf("press: %s isn't signed as .press.toml says: not signed by %s; not of team %s; no hardened runtime", first, developerID(t, m).Name, m.account.Team)}
+	if got := smoke.Said(res.Both(), folder); !slices.Equal(got, want) {
+		t.Errorf("press verify --dev of an ad hoc signed release says\n%q\nwant\n%q", got, want)
+	}
+}
+
+// developerID is the signing keychain's one Developer ID identity, as
+// security find-identity lists it.
+func developerID(t *testing.T, m *mac) smoke.Identity {
+	t.Helper()
+	return oneIdentity(t, m, m.account.DeveloperID)
+}
+
+// oneIdentity is the signing keychain's one identity of kind, as security
+// find-identity lists it, read by the smoke test alone.
+func oneIdentity(t *testing.T, m *mac, kind string) smoke.Identity {
+	t.Helper()
+	listed := m.run(t, runner.Command{Name: "security", Args: []string{"find-identity", "-v", "-p", "codesigning", m.machine.Keychain}}).Stdout
+	found := smoke.Identities(listed, kind)
+	if len(found) != 1 {
+		t.Fatalf("the signing keychain holds %d valid %s identities, want 1:\n%s", len(found), kind, listed)
+	}
+	return found[0]
+}
+
+func TestSmoke_RosettaRunsTheAmd64Binary(t *testing.T) {
+	m := realMac(t)
+	binary := filepath.Join(m.unpack(t, intelArchive), binaryName)
+
+	res := runner.Exec{}.Run(t.Context(), runner.Command{
+		Name:     "/usr/bin/arch",
+		Args:     []string{"-x86_64", binary, "--version"},
+		Env:      []string{"HOME=" + m.scratch(t), "PATH=/usr/bin:/bin"},
+		CleanEnv: true,
+	})
+
+	if got, want := strings.TrimSpace(res.Stdout), "smoke version "+version; !res.OK() || got != want {
+		t.Errorf("arch -x86_64 %s --version = %q (exit %d: %s), want %q; softwareupdate --install-rosetta puts Rosetta in", binary, got, res.Code, res.Stderr, want)
+	}
+}
+
+func TestSmoke_DevSigningWorksOfflineOnEveryPart(t *testing.T) {
+	m := realMac(t)
+	folder := m.scratch(t)
+	goEnv := []string{"GOFLAGS=", "GOWORK=off"}
+	for _, script := range []string{"scripts/app", "scripts/notify-app"} {
+		m.run(t, runner.Command{Name: script, Args: []string{folder, version}, Dir: m.fixture, Env: goEnv})
+	}
+	binary := filepath.Join(folder, "darwin_"+runtime.GOARCH, binaryName)
+	m.run(t, runner.Command{
+		Name: "go",
+		Args: []string{"build", "-trimpath", "-ldflags", "-X main.version=" + version, "-o", binary, "./cmd/smoke"},
+		Dir:  m.fixture,
+		Env:  goEnv,
+	})
+
+	m.pressOfflineOK(t, m.fixture, "sign", "--dev", folder)
+	m.pressOfflineOK(t, m.fixture, "verify", "--dev", folder)
+
+	parts := append(signedParts(m.project, folder, binary), embeddedPart(m.project, filepath.Join(folder, notifyName)))
+	eachPartSigned(t, m, parts, codesign.TimestampNone)
+}
+
+func TestSmoke_UploadDryRunRendersTheTapsFormula(t *testing.T) {
+	m := realMac(t)
+	kept := m.kept(t)
+	if m.account.Tap == nil {
+		t.Fatalf("%s has no [tap] for the formula", m.account.Path)
+	}
+
+	res := m.pressOK(t, m.fixture, "upload", version, "--dry-run")
+
+	for _, name := range []string{armArchive, intelArchive, sumsFile} {
+		if !strings.Contains(res.Both(), name) {
+			t.Errorf("press upload %s --dry-run says nothing of %s", version, name)
+		}
+	}
+	formula := shownFormula(t, m, res)
+	if want := filledFormula(t, m, kept); formula != want {
+		t.Errorf("press upload --dry-run shows the formula\n%s\nwant it filled from the kept sums, as\n%s", formula, want)
+	}
+	if _, err := os.Stat(filepath.Join(kept, "tap.json")); err == nil {
+		t.Error("press upload --dry-run wrote tap.json, and a dry run writes nothing")
+	}
+	rb := filepath.Join(m.scratch(t), "smoke.rb")
+	if err := os.WriteFile(rb, []byte(formula), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	m.run(t, runner.Command{Name: "ruby", Args: []string{"-c", rb}})
+}
+
+// shownFormula is the formula a dry run of press upload showed it would
+// send the tap.
+func shownFormula(t *testing.T, m *mac, res runner.Result) string {
+	t.Helper()
+	heading := fmt.Sprintf("Would send %s %s for %s, if v%s is the latest release, reading:", m.account.Tap.Repo, formulaFile, version, version)
+	formula, err := smoke.Shown(res.Both(), heading)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return formula
+}
+
+// filledFormula is the fixture's template filled by the smoke test itself
+// from the kept sums, each chip's by its archive's name.
+func filledFormula(t *testing.T, m *mac, kept string) string {
+	t.Helper()
+	sums := keptSums(t, kept)
+	return smoke.Fill(readFile(t, filepath.Join(m.fixture, "packaging", "homebrew", "smoke.rb")), map[string]string{
+		"version":             version,
+		"sha256_darwin_arm64": sums[armArchive],
+		"sha256_darwin_amd64": sums[intelArchive],
+	})
+}
+
+func TestSmoke_SignatureProblemsReadRealCodesign(t *testing.T) {
+	m := realMac(t)
+	s := releaseSigner(t, m)
+	dir := m.unpack(t, native)
+
+	for _, part := range signedParts(m.project, dir, filepath.Join(dir, binaryName)) {
+		t.Run(part.name, func(t *testing.T) {
+			problems, err := s.Problems(t.Context(), codeOf(m, part), codesign.TimestampSecure)
+			if err != nil || len(problems) > 0 {
+				t.Errorf("Problems(%s) = %q, %v, want none", part.name, problems, err)
+			}
+		})
+	}
+}
+
+func TestSmoke_SignatureProblemsNameAnAdHocSignaturesAuthorityTeamRuntimeAndTimestamp(t *testing.T) {
+	m := realMac(t)
+	s := releaseSigner(t, m)
+	binary := filepath.Join(m.scratch(t), binaryName)
+	m.run(t, runner.Command{Name: "ditto", Args: []string{filepath.Join(m.unpack(t, native), binaryName), binary}})
+	m.run(t, runner.Command{Name: "codesign", Args: []string{"--force", "--sign", "-", "--identifier", m.project.Binary.Identifier, binary}})
+
+	problems, err := s.Problems(t.Context(), codesign.Code{Path: binary, Identifier: m.project.Binary.Identifier}, codesign.TimestampSecure)
+
+	want := []string{"not signed by " + s.Identity.Name, "not of team " + m.account.Team, "no hardened runtime", "no secure timestamp"}
+	if err != nil || !slices.Equal(problems, want) {
+		t.Errorf("Problems(an ad hoc signed binary) = %q, %v, want %q", problems, err, want)
+	}
+}
+
+// releaseSigner is press's signer with the signing keychain's Developer ID
+// identity, as press finds it.
+func releaseSigner(t *testing.T, m *mac) codesign.Signer {
+	t.Helper()
+	machine, err := config.LoadMachine(m.config, m.home)
+	if err != nil {
+		t.Fatal(err)
+	}
+	k := keychain.New(runner.Exec{Env: m.tools}, m.getenv, machine, "/usr/bin/true")
+	id, err := k.One(t.Context(), m.account.DeveloperID, m.account.Team)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return codesign.Signer{R: runner.Exec{Env: m.tools}, Identity: id, Team: m.account.Team}
+}
+
+// codeOf is the part as press's codesign takes it, its entitlements in the
+// fixture.
+func codeOf(m *mac, s signed) codesign.Code {
+	c := codesign.Code{Path: s.path, Identifier: s.part.Identifier}
+	if s.part.Entitlements != "" {
+		c.Entitlements = filepath.Join(m.fixture, s.part.Entitlements)
+	}
+	return c
+}
+
+func TestSmoke_BuildInfoReadsARealRelease(t *testing.T) {
+	m := realMac(t)
+	head := strings.TrimSpace(m.run(t, runner.Command{Name: "git", Args: []string{"rev-parse", "HEAD"}, Dir: m.fixture}).Stdout)
+
+	for name, arch := range map[string]string{armArchive: "arm64", intelArchive: "amd64"} {
+		t.Run(name, func(t *testing.T) {
+			info, err := gobuild.ReadInfo(t.Context(), runner.Exec{Env: m.tools}, filepath.Join(m.unpack(t, name), binaryName))
+			if err != nil {
+				t.Fatal(err)
+			}
+			want := config.Target{OS: "darwin", Arch: arch}
+			if info.Target != want || !slices.Equal(info.Tags, []string{"notifyapp"}) || info.Revision != head || info.Modified || info.CGO != "0" {
+				t.Errorf("ReadInfo(%s) = %+v, want %v, tags notifyapp, revision %s, unmodified, CGO_ENABLED=0", name, info, want, head)
+			}
+		})
+	}
+}
+
+func TestSmoke_BuildInfoReadsARealBuildOfAModifiedCheckout(t *testing.T) {
+	m := realMac(t)
+	clone := filepath.Join(m.scratch(t), "clone")
+	m.run(t, runner.Command{Name: "git", Args: []string{"clone", "--quiet", m.fixture, clone}})
+	if err := os.WriteFile(filepath.Join(clone, "untracked.txt"), []byte("not committed\n"), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	binary := filepath.Join(clone, "smoke-built")
+	m.run(t, runner.Command{Name: "go", Args: []string{"build", "-o", binary, "./cmd/smoke"}, Dir: clone, Env: []string{"GOFLAGS=", "GOWORK=off"}})
+
+	info, err := gobuild.ReadInfo(t.Context(), runner.Exec{Env: m.tools}, binary)
+
+	if err != nil || !info.Modified {
+		t.Errorf("ReadInfo(a build beside an untracked file) = %+v, %v, want it modified", info, err)
+	}
+}
+
+func TestSmoke_TarIsReproducible(t *testing.T) {
+	m := realMac(t)
+	stage := m.unpack(t, native)
+	dir := m.scratch(t)
+	var sums []string
+
+	for _, name := range []string{"first.tar.gz", "second.tar.gz"} {
+		into := filepath.Join(dir, name)
+		if err := archive.Tar(t.Context(), runner.Exec{Env: m.tools}, into, stage, []string{binaryName, appName}); err != nil {
+			t.Fatal(err)
+		}
+		holdsExactly(t, into, binaryName, appName)
+		sums = append(sums, sha256Of(t, into))
+	}
+
+	if sums[0] != sums[1] {
+		t.Errorf("archive.Tar of one stage twice gave SHA-256s %s and %s, want one", sums[0], sums[1])
+	}
+}

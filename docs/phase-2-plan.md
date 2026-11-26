@@ -1496,3 +1496,13 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
   - A part that wasn't built (no regular file, or an app folder with no `Contents/Info.plist`) is refused before anything is signed. The key-dialog fix is given only for codesign's errSecInternalComponent, which also means the keychain locked again.
   - "Already signed" judges the identity by its certificate's name, as the Python press does. Notarising catches a revoked certificate. The App Store's leaf-SHA-1 reader moves into `codesign` once both are on main, for this to use.
   - `security unlock-keychain` accepts a wrong password on a keychain that's already unlocked (measured on the Mac mini). So `press check` can't prove `APPLE_SIGNING_PASSWORD` while the signing keychain is unlocked, and a wrong one shows only once it locks again. fakemac models this. kit's apple-signing step has the same gap, parked.
+- **Slice S, what the build settled (26 Nov):**
+  - The cleanup is bounded. Every run records `(repo, smoke folder)` in `<git common dir>/press/smoke-worktrees` before it runs press in a repo. Each run's start, and `scripts/smoke --clean`, clears what's recorded. So whatever an interrupted run's traps miss, the next run removes.
+  - The traps (EXIT, HUP, INT, TERM) do the following, in order:
+    1. stop the press runs built in the smoke folder (TERM, then KILL after 15 s);
+    2. remove the run's own worktrees, by path;
+    3. forget one whose folder has gone, by its own admin folder alone.
+
+    They never run a bare `git worktree prune` in another repo. Press's own `WorktreeRemove` still does: parked.
+  - The password tests lock the signing keychain first, refusing the login keychain, and say that they locked it. So no release should run beside the smoke test.
+  - The App Store test reads `work/dist/<name>.xcarchive` and the `.ipa` there, so it can pass only once the App Store slice is on main.

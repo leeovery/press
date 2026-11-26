@@ -66,6 +66,10 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - `internal/fakemac`: a stateful simulated Mac for the pipeline's tests, and for tests alone: a
   `runner.Withholder` and `runner.Finder` with a repository, a keychain and what codesign sealed,
   each program in a file of its own.
+- `internal/smoke`: the real-tools smoke test, built under the tag `smoke` and run by `scripts/smoke`:
+  it builds press, releases a fixture with the real tools, and checks what it made with Apple's
+  own. Its helpers are unit tested without the tag. `scripts/smoke --clean` clears what an
+  interrupted run left in other repositories.
 - `internal/testguard`: the test guard and the source guards (Test isolation).
 
 ## The seams

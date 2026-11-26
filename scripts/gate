@@ -2,7 +2,10 @@
 #
 # Runs every gate CLAUDE.md lists, in its order, stopping at the first that
 # fails: gofmt, go vet, scripts/test-isolated, golangci-lint, go build and
-# scripts/personal-data-scan.
+# scripts/personal-data-scan. go vet and golangci-lint also read the smoke
+# test's files, built under its tag alone, so a change can't break them
+# unseen; the smoke test itself runs real tools, so only scripts/smoke runs
+# it.
 # When every one passes on a checkout that was clean as they began and still
 # is, nothing changed and nothing untracked but what git ignores, the tree
 # they passed on is recorded in the git common directory, at press/gated,
@@ -55,8 +58,10 @@ if [ -n "$unformatted" ]; then
 	exit 1
 fi
 run go vet ./...
+run go vet -tags smoke ./internal/smoke/...
 run scripts/test-isolated
 run golangci-lint run ./...
+run golangci-lint run --build-tags smoke ./internal/smoke/...
 run go build ./...
 run scripts/personal-data-scan
 

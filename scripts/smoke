@@ -1,0 +1,220 @@
+#!/usr/bin/env bash
+#
+# The real-tools smoke test: builds this checkout's press, then has it
+# check, build, sign, notarise, staple and package a fixture holding every
+# shape press ships, judged by the real codesign, spctl and Apple. It signs
+# with the real signing keychain and notarises for real, with the real
+# account.toml, but keeps its releases and logs in a folder of its own, and
+# uploads nothing. It writes nothing into this checkout, as press prepare
+# runs straight after it in mint's pre_tag.
+#
+# It locks the signing keychain, to prove press opens it with each password,
+# so run no release beside it; the next press run unlocks it. Nor two smoke
+# runs at once: each one's start clears what an earlier one left.
+#
+# Arguments go on to the tests as go test takes them, as in:
+#   scripts/smoke -run TestSmoke_CheckPasses
+# scripts/smoke --clean only clears what earlier runs left, as below.
+# These run only when asked:
+#   SMOKE_REFUSAL=1        Apple refuses an unsigned build, and press shows why
+#   SMOKE_TAP=1            a dry-run dispatch to the tap's workflow, watched
+#   SMOKE_APPSTORE=<repo>  press check and press build of an App Store project
+#   SMOKE_SWEEP=1          press build of each project's latest tag, from the
+#                          checkouts in SMOKE_PROJECTS, by default ~/Code's;
+#                          the run may then take three hours, not one
+# And these go without a proof, said loudly:
+#   SMOKE_SKIP_ENV_PASSWORD=1   that press opens the keychain with the
+#                               environment's password alone
+#   SMOKE_SKIP_PASSWORD_FILE=1  that it opens it with the password file alone
+#
+# The smoke test records each repository it runs press in, beside the smoke
+# folder that run used, in press/smoke-worktrees in this checkout's git
+# folder. However a run ends, finished, failed, timed out, hung up or
+# interrupted, it stops the press runs it started, then removes, by path,
+# each worktree inside its folder from each repository recorded. Whatever
+# that misses, the next run's start, or scripts/smoke --clean, removes.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+record=$(git -C "$repo" rev-parse --path-format=absolute --git-common-dir)/press/smoke-worktrees
+root=
+status=1
+
+# say says a line on stderr, as scripts/smoke; a terminal that hung up can't
+# take it, and that stops nothing.
+say() {
+	echo "scripts/smoke: $*" >&2 || true
+}
+
+# forget drops git's note of the worktree tree from the repository project,
+# its folder gone: the one admin folder whose gitdir names it, and no other,
+# as a prune would forget every worktree whose folder is missing.
+forget() {
+	local project=$1 tree=$2 admin gitdir
+	admin=$(git -C "$project" rev-parse --path-format=absolute --git-common-dir)/worktrees
+	for gitdir in "$admin"/*/gitdir; do
+		if [ -f "$gitdir" ] && [ "$(cat "$gitdir")" = "$tree/.git" ]; then
+			rm -rf "$(dirname "$gitdir")"
+		fi
+	done
+}
+
+# clear_folder removes, by path, each worktree of the repository project
+# inside the folder folder; it fails where one couldn't be.
+clear_folder() {
+	local project=$1 folder=$2 tree failed=0
+	[ -d "$project" ] || return 0
+	while IFS= read -r tree; do
+		case $tree in
+		"$folder"/*) ;;
+		*) continue ;;
+		esac
+		if [ -d "$tree" ]; then
+			say "removing the worktree $tree from $project"
+			git -C "$project" worktree remove --force --force "$tree" || failed=1
+		else
+			say "forgetting the worktree $tree in $project, its folder gone"
+			forget "$project" "$tree" || failed=1
+		fi
+	done < <(git -C "$project" worktree list --porcelain | sed -n 's/^worktree //p')
+	return "$failed"
+}
+
+# clear_recorded clears each recorded repository's worktrees in the smoke
+# folder recorded beside it, then drops the record, keeping only what
+# couldn't be cleared.
+clear_recorded() {
+	local project folder failed=()
+	[ -f "$record" ] || return 0
+	while IFS=$'\t' read -r project folder; do
+		if [ -n "$project" ] && [ -n "$folder" ] && ! clear_folder "$project" "$folder"; then
+			failed+=("$project"$'\t'"$folder")
+		fi
+	done < <(sort -u "$record")
+	if [ ${#failed[@]} -gt 0 ]; then
+		printf '%s\n' "${failed[@]}" >"$record"
+		say "some worktrees couldn't be removed, so they stay in $record for the next run"
+	else
+		rm -f "$record"
+	fi
+}
+
+# pattern is the text given as an extended regular expression matching it.
+pattern() {
+	printf '%s' "$1" | sed 's/[][\.*^$+?(){}|/]/\\&/g'
+}
+
+# stop_runs stops what the run started in the smoke folder: its tests, and
+# each press run, which runs in a session of its own, so outlives them. TERM
+# has press stop its own commands; whatever's left after 15 seconds is
+# killed.
+stop_runs() {
+	local runs pids
+	[ -n "$root" ] || return 0
+	runs="^$(pattern "$root")/(bin/press|smoke\\.test)( |\$)"
+	pids=$(pgrep -f "$runs") || return 0
+	say "stopping what the smoke test left running: $(echo "$pids" | tr '\n' ' ')"
+	# shellcheck disable=SC2086 # one pid a word
+	kill -TERM $pids 2>/dev/null
+	for _ in 1 2 3 4 5 6 7 8 9 10 11 12 13 14 15; do
+		pgrep -f "$runs" >/dev/null || return 0
+		sleep 1
+	done
+	pids=$(pgrep -f "$runs") || return 0
+	# shellcheck disable=SC2086 # one pid a word
+	kill -KILL $pids 2>/dev/null
+}
+
+# finish stops what the run left running, clears its worktrees, says what
+# it skipped, and removes the smoke folder where every test passed, or keeps
+# it for a look. Nothing in it stops it: a write to a terminal that hung up
+# fails, and the worktrees must still go.
+finish() {
+	set +e
+	trap '' EXIT HUP INT TERM
+	stop_runs
+	clear_recorded
+	if [ -n "$root" ] && [ -f "$root/smoke.log" ] && grep -q -- '--- SKIP' "$root/smoke.log"; then
+		say "SKIPPED, so not proven by this run:"
+		grep -- '--- SKIP' "$root/smoke.log" | sed 's/^ *--- SKIP: /  /' >&2
+	fi
+	if [ "$status" = 0 ]; then
+		rm -rf "$root"
+	elif [ -n "$root" ]; then
+		say "the smoke test's folder is kept for a look: $root"
+	fi
+	exit "$status"
+}
+
+# stopped is the signal's exit status, the run ending on it.
+stopped() {
+	status=$1
+	finish
+}
+
+if [ "${1:-}" = --clean ]; then
+	clear_recorded
+	exit 0
+fi
+
+if [ "$(uname -s)" != Darwin ]; then
+	say "the smoke test signs and notarises with a Mac's own tools, so it runs on a Mac alone"
+	exit 1
+fi
+config=${PRESS_CONFIG_DIR:-$HOME/.config/press}
+# press reads the folder from ~/ where it says so.
+case $config in
+\~/*) config=$HOME/${config#\~/} ;;
+esac
+if [ ! -f "$config/account.toml" ]; then
+	say "there's no $config/account.toml, whose Apple account the smoke test signs and notarises for; kit apply writes it"
+	exit 1
+fi
+
+say "it locks the signing keychain, so run no release beside it"
+say "clearing what an earlier run left: whatever a run's own clearing misses, the next run's start removes"
+clear_recorded
+
+trap finish EXIT
+trap 'stopped 129' HUP
+trap 'stopped 130' INT
+trap 'stopped 143' TERM
+
+# The smoke folder, its links resolved as git writes a worktree's path, so
+# the worktrees in it are found by it. The harness builds press in it.
+root=$(cd "$(mktemp -d "${TMPDIR:-/tmp}/press-smoke.XXXXXX")" && pwd -P)
+export SMOKE_ROOT=$root SMOKE_RECORD=$record
+
+for skipped in SMOKE_SKIP_ENV_PASSWORD SMOKE_SKIP_PASSWORD_FILE; do
+	if [ -n "${!skipped:-}" ]; then
+		say "$skipped is set, so this run doesn't prove that password path"
+	fi
+done
+
+timeout=60m
+if [ -n "${SMOKE_SWEEP:-}" ]; then
+	timeout=180m
+fi
+
+# The tests run as a binary of their own, in the smoke folder, so the run
+# can stop them; the flags given are go test's, which the binary takes as
+# -test.<flag>.
+args=()
+for arg in "$@"; do
+	case $arg in
+	-test.* | --test.*) args+=("$arg") ;;
+	--*) args+=("-test.${arg#--}") ;;
+	-*) args+=("-test.${arg#-}") ;;
+	*) args+=("$arg") ;;
+	esac
+done
+cd "$repo/internal/smoke"
+go test -c -tags smoke -o "$root/smoke.test" .
+# In the background, so a signal is acted on at once, not once they end.
+"$root/smoke.test" -test.count=1 "-test.timeout=$timeout" -test.v ${args[@]+"${args[@]}"} > >(tee "$root/smoke.log") 2>&1 &
+tests=$!
+if wait "$tests"; then
+	status=0
+else
+	status=$?
+fi

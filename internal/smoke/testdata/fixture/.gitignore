@@ -1,0 +1,3 @@
+# press zips the notifications' app here as it builds. Ignored, so go
+# stamps the binary unmodified.
+/cmd/smoke/SmokeNotify.app.zip
