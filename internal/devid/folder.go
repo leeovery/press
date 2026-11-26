@@ -7,6 +7,7 @@ import (
 
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/job"
 )
 
@@ -58,7 +59,7 @@ func folderParts(j *job.Job) located {
 // t, else at folder's top.
 func binaryIn(folder string, t config.Target, name string) (string, bool) {
 	for _, at := range []string{filepath.Join(folder, t.Dir(), name), filepath.Join(folder, name)} {
-		if isRegularFile(at) {
+		if files.IsRegular(at) {
 			return at, true
 		}
 	}

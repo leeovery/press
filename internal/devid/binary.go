@@ -10,6 +10,7 @@ import (
 
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/gobuild"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/runner"
@@ -35,7 +36,7 @@ func buildBinary(ctx context.Context, j *job.Job, t config.Target) error {
 	if err := emptyTemp(j); err != nil {
 		return err
 	}
-	if info, err := os.Stat(out); err != nil || !info.Mode().IsRegular() {
+	if !files.IsRegular(out) {
 		return failure.Fail(fmt.Sprintf("the build for %s left no binary at %s", t, out), "the build writes the binary at {out}")
 	}
 	if err := checkBuilt(ctx, j, out, t); err != nil {

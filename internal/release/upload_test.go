@@ -511,3 +511,19 @@ func refused(t *testing.T, err error, what, fix string) {
 		t.Errorf("refused\n%q, fix %q\nwant\n%q, fix %q", e.What, e.Fix, what, fix)
 	}
 }
+
+func TestUpload_PassesTellsErrorThroughUnwrapped(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	keepRelease(t, j, fakemac.Commit, "built")
+	m.Releases.Make("v1.2.3")
+	still := &failure.Error{Kind: failure.KindWaiting, What: "the tap's run is still going; the release is uploaded", Fix: "gh run watch follows it"}
+	tell := func(context.Context, *job.Job, string) error { return still }
+
+	err := release.Upload(t.Context(), j, tell, (&rebuilder{t: t}).rebuild)
+
+	if e, ok := errors.AsType[*failure.Error](err); !ok || e != still || err.Error() != still.What {
+		t.Errorf("Upload() with tell failing = %#v, want tell's own error, %#v, unwrapped, so its kind and words reach the renderer", err, still)
+	}
+}

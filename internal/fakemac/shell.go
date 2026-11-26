@@ -40,8 +40,22 @@ type Builder func(c runner.Command, words []string) error
 func newBuilds() *Builds { return &Builds{GoEnv: map[string]string{}, builders: map[string]Builder{}} }
 
 // Register has the Mac run build for each build command whose program, its
-// first word, is program, ahead of its own go build.
+// first word, is program, ahead of its own go build. A program of two words,
+// as "go run", takes the commands beginning with both, ahead of one
+// registered for the first alone.
 func (b *Builds) Register(program string, build Builder) { b.builders[program] = build }
+
+// builder is the builder registered for the build command words, and
+// whether there's one.
+func (b *Builds) builder(words []string) (Builder, bool) {
+	if len(words) > 1 {
+		if build, registered := b.builders[words[0]+" "+words[1]]; registered {
+			return build, true
+		}
+	}
+	build, registered := b.builders[words[0]]
+	return build, registered
+}
 
 // App is what WriteApp lays an app out as.
 type App struct {
@@ -85,7 +99,7 @@ func (m *Mac) shell(c runner.Command) runner.Result {
 	if err != nil || len(words) == 0 {
 		return m.unexpected(c)
 	}
-	if build, registered := m.Builds.builders[words[0]]; registered {
+	if build, registered := m.Builds.builder(words); registered {
 		return done(build(c, words))
 	}
 	if len(words) > 1 && words[0] == "go" && words[1] == "build" {

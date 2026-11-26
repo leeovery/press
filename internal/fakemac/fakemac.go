@@ -39,9 +39,11 @@ const (
 	// Commit is the commit HEAD names in a new Mac's repository.
 	Commit = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
 	// DeveloperIDName and DeveloperIDSHA1 are the signing keychain's
-	// Developer ID identity.
+	// Developer ID identity. Its SHA-1 is its certificate's, which
+	// codesign_certs.go holds, as a part's signer is checked by the
+	// certificate its signature carries.
 	DeveloperIDName = "Developer ID Application: Example Ltd (ABCDE12345)"
-	DeveloperIDSHA1 = "1111111111111111111111111111111111111111"
+	DeveloperIDSHA1 = "592CE2BFDEEA7CA335E428B61C3519DACD8B4712"
 	// DevelopmentName and DevelopmentSHA1 are its Apple Development identity,
 	// named for the person, its team in its certificate. Its SHA-1 is its
 	// certificate's, which codesign_certs.go holds, as an archive's signer

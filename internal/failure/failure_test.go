@@ -124,3 +124,26 @@ func TestKind_NamesEachKind(t *testing.T) {
 		})
 	}
 }
+
+func TestJoinFixes_JoinsEachFixGivenAsSentences(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		fixes []string
+		want  string
+	}{
+		{name: "none", want: ""},
+		{name: "one", fixes: []string{"remove all but one from it"}, want: "remove all but one from it"},
+		{name: "two", fixes: []string{"remove all but one from it", "kit apply puts it right"}, want: "remove all but one from it. kit apply puts it right"},
+		{name: "an empty one left out", fixes: []string{"remove all but one from it", ""}, want: "remove all but one from it"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			if got := failure.JoinFixes(tt.fixes...); got != tt.want {
+				t.Errorf("JoinFixes(%q) = %q, want %q", tt.fixes, got, tt.want)
+			}
+		})
+	}
+}

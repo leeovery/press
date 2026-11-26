@@ -1,0 +1,4 @@
+Usage: press build [<version> [<ref>]]
+
+Builds HEAD, or the ref, in a worktree of its own. App Store projects
+archive and export an .ipa. A ref comes only after a version.

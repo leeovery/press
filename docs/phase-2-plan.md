@@ -1531,3 +1531,21 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
   - **The platform comes from the archived app's `DTPlatformName`,** since a kept archive has no build settings at upload. `xcode.Archive` still archives for iOS alone.
   - **A test build under a released version replaces that version's kept archive.** No lock is held while uploading.
   - **The leaf-SHA-1 reader** moves from the App Store code into `codesign`, for "already signed", in a later change.
+- **Slice H, what the build settled (26 Nov):**
+  - **git runs with `LC_ALL=C`,** and git alone. Homebrew's git speaks the user's language otherwise, which defeats every answer press reads in its words.
+  - **`Show` reads no words:**
+    1. it resolves the ref to a commit with the quiet verify;
+    2. it tests `<sha>:<path>` with `rev-parse -q --verify`, whose exit 1 means not held;
+    3. it shows the file.
+
+    A warning first, such as an ambiguous refname, can't break it. `ChangedBeyond` reads `diff -z`.
+  - **An outside failure is an answer only where named:**
+    - `codesign --verify` before signing;
+    - `gh run list` and `gh run view` after the dispatch;
+    - `git worktree remove`;
+    - `gh release view` (`ReleaseExists`, as the Python press did; a gh that isn't signed in reads as no release);
+    - the secret `unlock-keychain`.
+
+    Every other failure carries press's words, then the tool's own. The raw-errors test pins it, call by call.
+  - **"Already signed as asked" compares the leaf certificate's SHA-1 with the identity's.** A part signed by a renewed certificate is said apart, with both SHA-1s.
+  - **`WorktreeRemove` never runs `git worktree prune`.** It removes by path. Where git can't, it forgets only the note whose `gitdir`, relative or not and with links resolved, names its folder.

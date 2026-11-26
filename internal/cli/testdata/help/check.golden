@@ -1,0 +1,7 @@
+Usage: press check [<version>]
+
+Checks this Mac can sign and notarise. In a project, it also checks the
+config, the checkout, the files the worktree needs, the tap template and,
+for App Store projects, Xcode and App Store Connect. It changes nothing.
+
+mint runs it in preflight.

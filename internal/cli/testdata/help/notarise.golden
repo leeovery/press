@@ -1,0 +1,4 @@
+Usage: press notarise
+
+Sends what ships to Apple's notary service with the App Store Connect key,
+and waits for its verdict.

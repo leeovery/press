@@ -114,13 +114,12 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 		return "", err
 	}
 	stands := "clean at " + gitrepo.Short(head)
-	if j.Tag == "" {
-		return stands, nil
-	}
-	tagged, err := j.Repo.Tagged(ctx, j.Tag)
+	tagged, err := j.Tagged(ctx)
 	switch {
 	case err != nil:
 		return "", err
+	case j.Tag == "":
+		return stands, nil
 	case !tagged:
 		return stands + "; " + j.Tag + " is free", nil
 	case !appStore:

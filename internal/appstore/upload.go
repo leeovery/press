@@ -64,7 +64,7 @@ func Upload(ctx context.Context, j *job.Job, rebuild job.StepFunc) error {
 // says it would, and builds nothing. Only a schema 2 release whose tag is
 // made can be built again here.
 func buildAgain(ctx context.Context, j *job.Job, why string, rebuild job.StepFunc) (bool, error) {
-	tagged, err := isTagged(ctx, j)
+	tagged, err := j.Tagged(ctx)
 	switch {
 	case err != nil:
 		return false, err
@@ -199,7 +199,7 @@ func platformOf(ctx context.Context, j *job.Job, archive string, app xcode.App) 
 // as each build is numbered by when it began, then upload it: a release
 // tagged built again from its tag, a schema 1 one from a checkout of it.
 func renumbering(ctx context.Context, j *job.Job) (string, error) {
-	tagged, err := isTagged(ctx, j)
+	tagged, err := j.Tagged(ctx)
 	switch {
 	case err != nil:
 		return "", err
@@ -502,7 +502,7 @@ func (u *upload) refused(up asc.Upload, p progress) error {
 		}
 	}
 	if len(up.Errors) == 0 {
-		return failure.Fail(fmt.Sprintf("App Store Connect refused %s (%s) once it was uploaded, and its answer gives no reason", u.what, p), sentences("Apple's email to the team says why", u.renumber))
+		return failure.Fail(fmt.Sprintf("App Store Connect refused %s (%s) once it was uploaded, and its answer gives no reason", u.what, p), failure.JoinFixes("Apple's email to the team says why", u.renumber))
 	}
 	return failure.Fail(fmt.Sprintf("App Store Connect refused %s (%s) once it was uploaded, as Apple's errors above say", u.what, p), u.renumber)
 }

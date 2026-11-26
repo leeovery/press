@@ -6,18 +6,14 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
-	"regexp"
 	"strings"
 
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/version"
 	"github.com/leeovery/press/internal/xcode"
 )
-
-// commitRule is a commit's name, SHA-1 or SHA-256, as a kept release's
-// commit file holds it.
-var commitRule = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // Fits says why what's kept of j's version isn't its release's build, ""
 // where it is: an archive is kept with the commit it was built from, its app
@@ -27,7 +23,7 @@ func Fits(ctx context.Context, j *job.Job) (string, error) {
 	kept := j.Work.Kept(j.Version)
 	archive := archivePath(kept, j.Project)
 	name := filepath.Base(archive)
-	if !isFile(filepath.Join(archive, "Info.plist")) {
+	if !files.IsRegular(filepath.Join(archive, "Info.plist")) {
 		return kept + " has no " + name, nil
 	}
 	commit, found := keptCommit(kept)
@@ -44,7 +40,7 @@ func Fits(ctx context.Context, j *job.Job) (string, error) {
 	if want := version.Plain(j.Version); info.App.Version != want {
 		return fmt.Sprintf("%s holds version %s, not %s", name, cmp.Or(info.App.Version, "none"), want), nil
 	}
-	tagged, err := isTagged(ctx, j)
+	tagged, err := j.Tagged(ctx)
 	if err != nil || !tagged {
 		return "", err
 	}
@@ -67,20 +63,5 @@ func Fits(ctx context.Context, j *job.Job) (string, error) {
 func keptCommit(kept string) (string, bool) {
 	data, err := os.ReadFile(filepath.Join(kept, "commit"))
 	commit := strings.TrimSpace(string(data))
-	return commit, err == nil && commitRule.MatchString(commit)
-}
-
-// isFile reports whether path is a file, a link to one too.
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
-}
-
-// isTagged reports whether j's release has a tag, and the repository has
-// it.
-func isTagged(ctx context.Context, j *job.Job) (bool, error) {
-	if j.Tag == "" {
-		return false, nil
-	}
-	return j.Repo.Tagged(ctx, j.Tag)
+	return commit, err == nil && gitrepo.IsCommit(commit)
 }

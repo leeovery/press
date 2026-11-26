@@ -1,0 +1,108 @@
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+security unlock-keychain -p signing-pw ~/Library/Keychains/signing.keychain-db
+security list-keychains -d user
+security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
+security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (ABCDE12345)' ~/Library/Keychains/signing.keychain-db
+codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
+xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
+git status --porcelain --untracked-files=no
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/v1.2.3
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/sitrep.rb
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/sitrep.rb
+git status --porcelain --untracked-files=no
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/v1.2.3
+git rev-parse HEAD
+git status --porcelain --untracked-files=no
+git worktree remove -f -f ~/cache/sitrep/work/tree
+git rev-parse --path-format=absolute --git-common-dir
+git worktree add --quiet --detach ~/cache/sitrep/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sh -c 'app/bundle ~/cache/sitrep/work/out/apps 1.2.3'
+plutil -extract CFBundleShortVersionString raw -o - ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Info.plist
+plutil -extract CFBundleIdentifier raw -o - ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Info.plist
+git rev-parse HEAD
+git status --porcelain --untracked-files=no
+codesign --verify --strict ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.sitrep.cli --entitlements ~/cache/sitrep/work/tree/app/CLI.entitlements ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign --verify --strict ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -dvv ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -d --entitlements - --xml ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+plutil -convert xml1 -o - -
+plutil -convert xml1 -o - ~/cache/sitrep/work/tree/app/CLI.entitlements
+codesign --verify --strict --deep ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+plutil -extract CFBundleIdentifier raw -o - ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app/Contents/Info.plist
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign --verify --strict --deep ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -dvv ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -d --entitlements - --xml ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+plutil -extract CFBundleIdentifier raw -o - ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Info.plist
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --entitlements ~/cache/sitrep/work/tree/app/SitRep.entitlements ~/cache/sitrep/work/out/apps/SitRep.app
+codesign --verify --strict --deep ~/cache/sitrep/work/out/apps/SitRep.app
+codesign -dvv ~/cache/sitrep/work/out/apps/SitRep.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/out/apps/SitRep.app
+codesign -d --entitlements - --xml ~/cache/sitrep/work/out/apps/SitRep.app
+plutil -convert xml1 -o - -
+plutil -convert xml1 -o - ~/cache/sitrep/work/tree/app/SitRep.entitlements
+ditto ~/cache/sitrep/work/out/apps/SitRep.app ~/cache/sitrep/work/submit/SitRep.app
+ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent ~/cache/sitrep/work/submit ~/cache/sitrep/work/notarise.zip
+xcrun notarytool submit ~/cache/sitrep/work/notarise.zip --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000 --no-wait --output-format json
+xcrun notarytool wait 11111111-2222-3333-4444-000000000001 --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000 --timeout 900 --output-format json
+xcrun stapler staple ~/cache/sitrep/work/out/apps/SitRep.app
+codesign --verify --strict ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -dvv ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -d --entitlements - --xml ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+plutil -convert xml1 -o - -
+plutil -convert xml1 -o - ~/cache/sitrep/work/tree/app/CLI.entitlements
+codesign --verify --strict --deep ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -dvv ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -d --entitlements - --xml ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign --verify --strict --deep ~/cache/sitrep/work/out/apps/SitRep.app
+codesign -dvv ~/cache/sitrep/work/out/apps/SitRep.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/out/apps/SitRep.app
+codesign -d --entitlements - --xml ~/cache/sitrep/work/out/apps/SitRep.app
+plutil -convert xml1 -o - -
+plutil -convert xml1 -o - ~/cache/sitrep/work/tree/app/SitRep.entitlements
+plutil -extract CFBundleShortVersionString raw -o - ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Info.plist
+plutil -extract CFBundleIdentifier raw -o - ~/cache/sitrep/work/out/apps/SitRep.app/Contents/Info.plist
+xcrun stapler validate ~/cache/sitrep/work/out/apps/SitRep.app
+ditto ~/cache/sitrep/work/out/apps/SitRep.app $TMPDIR/press-gatekeeper-*/SitRep.app
+xattr -w com.apple.quarantine '0081;386d4380;Safari;' $TMPDIR/press-gatekeeper-*/SitRep.app
+spctl -a -vvv -t exec $TMPDIR/press-gatekeeper-*/SitRep.app
+ditto ~/cache/sitrep/work/out/apps/SitRep.app ~/cache/sitrep/work/stage/SitRep.app
+ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent ~/cache/sitrep/work/stage/SitRep.app ~/cache/sitrep/work/dist/SitRep-1.2.3.zip
+ditto -x -k ~/cache/sitrep/work/dist/SitRep-1.2.3.zip ~/cache/sitrep/work/unpacked
+codesign --verify --strict ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -dvv ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+codesign -d --entitlements - --xml ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Resources/Plugin/bin/sitrep
+plutil -convert xml1 -o - -
+plutil -convert xml1 -o - ~/cache/sitrep/work/tree/app/CLI.entitlements
+codesign --verify --strict --deep ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -dvv ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign -d --entitlements - --xml ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Helpers/SitRepNotices.app
+codesign --verify --strict --deep ~/cache/sitrep/work/unpacked/SitRep.app
+codesign -dvv ~/cache/sitrep/work/unpacked/SitRep.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/sitrep/work/unpacked/SitRep.app
+codesign -d --entitlements - --xml ~/cache/sitrep/work/unpacked/SitRep.app
+plutil -convert xml1 -o - -
+plutil -convert xml1 -o - ~/cache/sitrep/work/tree/app/SitRep.entitlements
+plutil -extract CFBundleShortVersionString raw -o - ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Info.plist
+plutil -extract CFBundleIdentifier raw -o - ~/cache/sitrep/work/unpacked/SitRep.app/Contents/Info.plist
+xcrun stapler validate ~/cache/sitrep/work/unpacked/SitRep.app
+ditto ~/cache/sitrep/work/unpacked/SitRep.app $TMPDIR/press-gatekeeper-*/SitRep.app
+xattr -w com.apple.quarantine '0081;386d4380;Safari;' $TMPDIR/press-gatekeeper-*/SitRep.app
+spctl -a -vvv -t exec $TMPDIR/press-gatekeeper-*/SitRep.app
+git rev-parse HEAD
+git status --porcelain --untracked-files=no
+git worktree remove -f -f ~/cache/sitrep/work/tree

@@ -10,12 +10,12 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"os"
 	"regexp"
 	"strings"
 
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/shell"
 )
@@ -74,7 +74,7 @@ func (k *Keychain) Unlock(ctx context.Context) error {
 	if k.unlocked {
 		return nil
 	}
-	if !isFile(k.Path) {
+	if !files.IsRegular(k.Path) {
 		return failure.Fail("there's no signing keychain at "+k.Path, k.Fix)
 	}
 	if err := k.open(ctx); err != nil {
@@ -133,7 +133,7 @@ func (k *Keychain) opens(ctx context.Context, password string) (bool, error) {
 // fromFile is the password the password file sets, "" where there's no file
 // or it sets none.
 func (k *Keychain) fromFile(ctx context.Context) (string, error) {
-	if k.PasswordFile == "" || !isFile(k.PasswordFile) {
+	if k.PasswordFile == "" || !files.IsRegular(k.PasswordFile) {
 		return "", nil
 	}
 	script := "source " + shell.Quote(k.PasswordFile) + ` && print -rn -- "${` + k.PasswordVariable + `-}"`
@@ -145,12 +145,6 @@ func (k *Keychain) fromFile(ctx context.Context) (string, error) {
 		return "", nil
 	}
 	return res.Stdout, nil
-}
-
-// isFile reports whether path is a file press can read as one.
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
 
 // firstOnSearchList is the keychain first on the user's search list.
@@ -210,7 +204,7 @@ func (k *Keychain) one(ctx context.Context, kind, team string) (Identity, error)
 		return Identity{}, failure.Fail(fmt.Sprintf("the signing keychain has no valid %s identity to sign with", kind), k.Fix)
 	case 1:
 	default:
-		return Identity{}, failure.Fail(fmt.Sprintf("the signing keychain has %d valid %s identities, and press signs with one", len(found), kind), fixes("remove all but one from it", k.Fix))
+		return Identity{}, failure.Fail(fmt.Sprintf("the signing keychain has %d valid %s identities, and press signs with one", len(found), kind), failure.JoinFixes("remove all but one from it", k.Fix))
 	}
 	id := found[0]
 	got, err := k.CertificateTeam(ctx, id)
@@ -231,15 +225,4 @@ func (k *Keychain) must(ctx context.Context, c runner.Command, why string) (runn
 		e.Fix = k.Fix
 	}
 	return res, err
-}
-
-// fixes is each fix given, as sentences of one fix.
-func fixes(each ...string) string {
-	var given []string
-	for _, f := range each {
-		if f != "" {
-			given = append(given, f)
-		}
-	}
-	return strings.Join(given, ". ")
 }

@@ -78,6 +78,14 @@ type Job struct {
 	UnderMint bool
 }
 
+// Tagged reports whether j's release has a tag, and the repository has it.
+func (j *Job) Tagged(ctx context.Context) (bool, error) {
+	if j.Tag == "" {
+		return false, nil
+	}
+	return j.Repo.Tagged(ctx, j.Tag)
+}
+
 // StepFunc is a step: what a verb does to a project.
 type StepFunc func(ctx context.Context, j *Job) error
 

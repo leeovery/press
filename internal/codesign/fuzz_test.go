@@ -11,7 +11,8 @@ import (
 
 // signedAsWanted are the lines codesign -dvv prints of a signature with
 // nothing for Problems to find: the identifier, identity and team its
-// fuzz target asks for, the hardened runtime and a secure timestamp.
+// fuzz target asks for, the hardened runtime and a secure timestamp. Which
+// identity signed it is read from its certificate, not these lines.
 const signedAsWanted = `Identifier=com.example.kit.cli
 CodeDirectory v=20500 size=1 flags=0x10000(runtime) hashes=1+7 location=embedded
 Authority=Developer ID Application: Example Ltd (ABCDE12345)
@@ -33,7 +34,6 @@ func wantedLines() []wantedLine {
 	}
 	return []wantedLine{
 		{says: holds("Identifier=com.example.kit.cli"), problem: "not signed as com.example.kit.cli"},
-		{says: holds("Authority=Developer ID Application: Example Ltd (ABCDE12345)"), problem: "not signed by Developer ID Application: Example Ltd (ABCDE12345)"},
 		{says: holds("TeamIdentifier=ABCDE12345"), problem: "not of team ABCDE12345"},
 		{says: holds("(runtime)"), problem: "no hardened runtime"},
 		{says: holds("Timestamp="), problem: "no secure timestamp"},
@@ -41,6 +41,7 @@ func wantedLines() []wantedLine {
 }
 
 func FuzzDetailProblems(f *testing.F) {
+	const leaf = "592CE2BFDEEA7CA335E428B61C3519DACD8B4712"
 	for _, seed := range []string{
 		"Executable=/Users/someone/kit\n" + signedAsWanted + "\nRuntime Version=15.0.0\nSealed Resources=none\nInternal requirements count=1 size=180\n",
 		"Executable=/Users/someone/kit\nIdentifier=com.example.kit.cli\nCodeDirectory v=20400 size=1 flags=0x0(none) hashes=1+2 location=embedded\nSignature=adhoc\nTeamIdentifier=not set\n",
@@ -49,14 +50,14 @@ func FuzzDetailProblems(f *testing.F) {
 	} {
 		f.Add(seed)
 	}
-	s := codesign.Signer{Identity: keychain.Identity{Name: "Developer ID Application: Example Ltd (ABCDE12345)"}, Team: "ABCDE12345"}
+	s := codesign.Signer{Identity: keychain.Identity{SHA1: leaf, Name: "Developer ID Application: Example Ltd (ABCDE12345)"}, Team: "ABCDE12345"}
 	c := codesign.Code{Path: "/Users/someone/kit", Identifier: "com.example.kit.cli"}
 	f.Fuzz(func(t *testing.T, shown string) {
-		codesign.DetailProblems(s, shown, c, codesign.TimestampSecure)
+		codesign.DetailProblems(s, shown, leaf, c, codesign.TimestampSecure)
 		lines := strings.Split(shown+"\n"+signedAsWanted, "\n")
 		for _, w := range wantedLines() {
 			without := strings.Join(slices.DeleteFunc(slices.Clone(lines), w.says), "\n")
-			if got := codesign.DetailProblems(s, without, c, codesign.TimestampSecure); !slices.Contains(got, w.problem) {
+			if got := codesign.DetailProblems(s, without, leaf, c, codesign.TimestampSecure); !slices.Contains(got, w.problem) {
 				t.Errorf("DetailProblems(%q) = %q, want %q among them: no line could say otherwise", without, got, w.problem)
 			}
 		}

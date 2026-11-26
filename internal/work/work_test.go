@@ -355,7 +355,6 @@ func TestDropBuilt_RemovesTheAppsAndTheWorktreeAndKeepsTheRest(t *testing.T) {
 	write(t, f.StateFile, "{}")
 	fake := runnertest.New(t,
 		runnertest.Answer{Argv: []string{"git", "worktree", "remove", "-f", "-f", f.Tree}},
-		runnertest.Answer{Argv: []string{"git", "worktree", "prune"}},
 	)
 
 	if err := f.DropBuilt(t.Context(), gitrepo.New(fake, "/Users/someone/Code/kit")); err != nil {
@@ -381,7 +380,7 @@ func TestClear_RemovesTheWorktreeAndTheWorkFolder(t *testing.T) {
 	write(t, f.Lock, "1")
 	fake := runnertest.New(t,
 		runnertest.Answer{Argv: []string{"git", "worktree", "remove", "-f", "-f", f.Tree}, Result: runner.Result{Code: 128}},
-		runnertest.Answer{Argv: []string{"git", "worktree", "prune"}},
+		runnertest.Answer{Argv: []string{"git", "rev-parse", "--path-format=absolute", "--git-common-dir"}, Result: runner.Result{Stdout: filepath.Join(t.TempDir(), ".git") + "\n"}},
 	)
 
 	if err := f.Clear(t.Context(), gitrepo.New(fake, "/Users/someone/Code/kit")); err != nil {

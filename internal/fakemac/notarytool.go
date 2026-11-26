@@ -7,13 +7,13 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
-	"os"
 	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
 	"time"
 
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/runner"
 )
 
@@ -163,7 +163,7 @@ func readNotary(args []string) (notaryCall, bool) {
 // its .p8 there, and its ID and issuer Apple's.
 func (n *Notary) signIn(flags map[string]string) *runner.Result {
 	key := flags["--key"]
-	if info, err := os.Stat(key); err != nil || !info.Mode().IsRegular() {
+	if !files.IsRegular(key) {
 		refused := failed(1, fmt.Sprintf("Error: The file “%s” couldn’t be opened because there is no such file.", filepath.Base(key)))
 		return &refused
 	}

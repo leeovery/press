@@ -377,7 +377,7 @@ func releaseSigner(t *testing.T, m *mac) codesign.Signer {
 	if err != nil {
 		t.Fatal(err)
 	}
-	return codesign.Signer{R: runner.Exec{Env: m.tools}, Identity: id, Team: m.account.Team}
+	return codesign.Signer{R: runner.Exec{Env: m.tools}, Identity: id, Team: m.account.Team, Temp: t.TempDir()}
 }
 
 // codeOf is the part as press's codesign takes it, its entitlements in the

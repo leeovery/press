@@ -316,7 +316,7 @@ func useTagConfig(ctx context.Context, j *job.Job) error {
 // tagConfig is the commit j.Tag names, resolved once, and the .press.toml
 // it holds: no commit where there's no tag, or it holds none.
 func tagConfig(ctx context.Context, j *job.Job) (commit, text string, err error) {
-	tagged, err := isTagged(ctx, j)
+	tagged, err := j.Tagged(ctx)
 	if err != nil || !tagged {
 		return "", "", err
 	}
@@ -328,14 +328,6 @@ func tagConfig(ctx context.Context, j *job.Job) (commit, text string, err error)
 		return "", "", err
 	}
 	return commit, text, nil
-}
-
-// isTagged reports whether j has a tag, and the repository has it.
-func isTagged(ctx context.Context, j *job.Job) (bool, error) {
-	if j.Tag == "" {
-		return false, nil
-	}
-	return j.Repo.Tagged(ctx, j.Tag)
 }
 
 // rebuild builds j's tag again, from j.Commit, the tag's commit whose config
@@ -355,7 +347,7 @@ func (t tables) rebuild(ctx context.Context, j *job.Job) error {
 // cantRebuild says why j's release, with no tag's commit, can't be built
 // again.
 func cantRebuild(ctx context.Context, j *job.Job) error {
-	tagged, err := isTagged(ctx, j)
+	tagged, err := j.Tagged(ctx)
 	switch {
 	case err != nil:
 		return err

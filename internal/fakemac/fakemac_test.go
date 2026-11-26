@@ -144,6 +144,7 @@ func TestGit_AnswersFromTheRepository(t *testing.T) {
 	m := fakemac.New(t, t.TempDir())
 	m.Repo.Track(".press.toml", "name = \"kit\"\n")
 	m.Repo.Track("cmd/kit/main.go", "package main\n")
+	m.Repo.Track("Résumé/café.txt", "crème\n")
 	m.Repo.Untracked("Config/Local.xcconfig", "TEAM = x\n")
 	m.Repo.Ignore("Config/Local.xcconfig")
 	m.Repo.Tags["v1.2.3"] = fakemac.Commit
@@ -162,6 +163,12 @@ func TestGit_AnswersFromTheRepository(t *testing.T) {
 		{argv: []string{"rev-parse", "-q", "--verify", "refs/tags/v1.2.3"}, wantStdout: fakemac.Commit + "\n"},
 		{argv: []string{"show", "v1.2.3:.press.toml"}, wantStdout: "name = \"kit\"\n"},
 		{argv: []string{"show", "HEAD:.mint.toml"}, wantCode: 128},
+		{argv: []string{"show", "HEAD:Résumé/café.txt"}, wantStdout: "crème\n"},
+		{argv: []string{"rev-parse", "-q", "--verify", fakemac.Commit + ":.press.toml"}, wantStdout: strings.Repeat("1", 40) + "\n"},
+		{argv: []string{"rev-parse", "-q", "--verify", fakemac.Commit + ":cmd"}, wantStdout: strings.Repeat("2", 40) + "\n"},
+		{argv: []string{"rev-parse", "-q", "--verify", fakemac.Commit + ":.mint.toml"}, wantCode: 1},
+		{argv: []string{"rev-parse", "-q", "--verify", "v9.9.9:.press.toml"}, wantCode: 1},
+		{argv: []string{"ls-tree", "HEAD", "--", "Résumé/café.txt"}, wantStdout: "100644 blob " + strings.Repeat("1", 40) + "\t\"R\\303\\251sum\\303\\251/caf\\303\\251.txt\"\n"},
 		{argv: []string{"ls-files", "--error-unmatch", "--", ".press.toml"}, wantStdout: ".press.toml\n"},
 		{argv: []string{"ls-files", "--error-unmatch", "--", "cmd"}, wantStdout: "cmd/kit/main.go\n"},
 		{argv: []string{"ls-files", "--error-unmatch", "--", "cm"}, wantCode: 1},
@@ -179,10 +186,12 @@ func TestGit_AnswersFromTheRepository(t *testing.T) {
 		{argv: []string{"merge-base", "--is-ancestor", child, fakemac.Commit}, wantCode: 1},
 		{argv: []string{"merge-base", "--is-ancestor", unrelated, child}, wantCode: 1},
 		{argv: []string{"merge-base", "--is-ancestor", unknown, child}, wantCode: 128},
-		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", "."}, wantStdout: "VERSION\ncmd/kit/main.go\ndocs/notes.md\n"},
-		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", ".", ":(top,exclude)VERSION", ":(top,exclude)docs"}, wantStdout: "cmd/kit/main.go\n"},
+		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", "."}, wantStdout: "\"R\\303\\251sum\\303\\251/caf\\303\\251.txt\"\nVERSION\ncmd/kit/main.go\ndocs/notes.md\n"},
+		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", ".", ":(top,exclude)VERSION", ":(top,exclude)docs", ":(top,exclude)Résumé"}, wantStdout: "cmd/kit/main.go\n"},
 		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", "cmd"}, wantStdout: "cmd/kit/main.go\n"},
 		{argv: []string{"diff", "--name-only", fakemac.Commit, fakemac.Commit, "--", "."}},
+		{argv: []string{"diff", "--name-only", "-z", fakemac.Commit, child, "--", "."}, wantStdout: "Résumé/café.txt\x00VERSION\x00cmd/kit/main.go\x00docs/notes.md\x00"},
+		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", "Résumé"}, wantStdout: "\"R\\303\\251sum\\303\\251/caf\\303\\251.txt\"\n"},
 		{argv: []string{"check-ignore", "-q", "--", "Config/Local.xcconfig"}},
 		{argv: []string{"check-ignore", "-q", "--", ".press.toml"}, wantCode: 1},
 	}

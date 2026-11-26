@@ -31,7 +31,7 @@ func (m *Mac) codesignSign(c runner.Command) runner.Result {
 	if before.Signature != nil && !s.force {
 		return failed(1, s.path+": is already signed")
 	}
-	sig := Signature{Authority: id.Name, Team: id.Team, Runtime: s.runtime, Timestamp: s.timestamp}
+	sig := Signature{Authority: id.Name, Team: id.Team, SHA1: id.SHA1, Runtime: s.runtime, Timestamp: s.timestamp}
 	if sig.Identifier, err = identifierFor(s); err != nil {
 		return failed(1, err.Error())
 	}

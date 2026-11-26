@@ -167,6 +167,27 @@ func TestShell_RunsTheBuilderRegisteredForTheProgram(t *testing.T) {
 	}
 }
 
+func TestShell_ABuilderOfTwoWordsTakesOnlyTheCommandsBeginningWithBoth(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	var ran [][]string
+	m.Builds.Register("go run", func(_ runner.Command, w []string) error {
+		ran = append(ran, w)
+		return nil
+	})
+	out := filepath.Join(t.TempDir(), "kit")
+
+	laid := m.Run(t.Context(), runner.Command{Name: "sh", Args: []string{"-c", "go run ./cmd/kitapp /out/kit.app 1.2.3"}, Dir: t.TempDir()})
+	built := goBuild(t, m, runner.Command{Name: "sh", Dir: t.TempDir(), Args: []string{"-c", "go build -o " + out + " ."}}, out)
+
+	if !laid.OK() || len(ran) != 1 || !slices.Equal(ran[0], []string{"go", "run", "./cmd/kitapp", "/out/kit.app", "1.2.3"}) {
+		t.Errorf("sh -c go run = %+v, the builder given %q, want it given go run's words alone", laid, ran)
+	}
+	if built.Go["GOOS"] != "darwin" {
+		t.Errorf("go build beside a go run builder built %v, want the Mac's own go build", built.Go)
+	}
+}
+
 func TestGo_VersionMListsTheBuildAsGoDoes(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())

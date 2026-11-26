@@ -2,6 +2,7 @@ package codesign_test
 
 import (
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -34,6 +35,7 @@ func signer(m *fakemac.Mac) codesign.Signer {
 		R:        m,
 		Identity: keychain.Identity{SHA1: fakemac.DeveloperIDSHA1, Name: fakemac.DeveloperIDName, Keychain: m.Keychain.Path},
 		Team:     fakemac.Team,
+		Temp:     m.Home,
 	}
 }
 
@@ -235,7 +237,7 @@ func TestProblems_EntitlementsThatArentThereAreRefused(t *testing.T) {
 	m := unlocked(t)
 	bin, file := filepath.Join(m.Home, "kit"), filepath.Join(m.Home, "kit.entitlements")
 	binary(t, bin)
-	if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.kit.cli", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, Runtime: true, Timestamp: true}); err != nil {
+	if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.kit.cli", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, SHA1: fakemac.DeveloperIDSHA1, Runtime: true, Timestamp: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -249,7 +251,7 @@ func TestProblems_EntitlementsThatArentThereAreRefused(t *testing.T) {
 
 func TestProblems_EachProblemASignatureCheckFinds(t *testing.T) {
 	t.Parallel()
-	release := fakemac.Signature{Identifier: "com.example.kit.cli", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, Runtime: true, Timestamp: true}
+	release := fakemac.Signature{Identifier: "com.example.kit.cli", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, SHA1: fakemac.DeveloperIDSHA1, Runtime: true, Timestamp: true}
 	without := func(change func(*fakemac.Signature)) *fakemac.Signature {
 		sig := release
 		change(&sig)
@@ -321,7 +323,7 @@ func TestProblems_AuthorityTeamAndRuntimeAreRead(t *testing.T) {
 	m := fakemac.New(t, t.TempDir())
 	bin := filepath.Join(m.Home, "kit")
 	binary(t, bin)
-	if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.kit.cli", Authority: "Developer ID Application: Other Ltd (ZZZZZZZZZZ)", Team: "ZZZZZZZZZZ", Timestamp: true}); err != nil {
+	if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.kit.cli", Authority: "Developer ID Application: Other Ltd (ZZZZZZZZZZ)", Team: "ZZZZZZZZZZ", SHA1: fakemac.OtherDeveloperIDSHA1, Timestamp: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -421,7 +423,7 @@ func TestCheck_SaysWhatDiffers(t *testing.T) {
 	m := fakemac.New(t, t.TempDir())
 	bin := filepath.Join(m.Home, "kit")
 	binary(t, bin)
-	if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.other", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, Runtime: true}); err != nil {
+	if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.other", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, SHA1: fakemac.DeveloperIDSHA1, Runtime: true}); err != nil {
 		t.Fatal(err)
 	}
 
@@ -430,5 +432,109 @@ func TestCheck_SaysWhatDiffers(t *testing.T) {
 	e, ok := errors.AsType[*failure.Error](err)
 	if want := bin + " isn't signed as .press.toml says: not signed as com.example.kit.cli; no secure timestamp"; !ok || e.What != want {
 		t.Errorf("Check() = %v, want %q", err, want)
+	}
+}
+
+func TestProblems_ACertificateOfTheIdentitysNameButNotItsIsAProblem(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	bin := filepath.Join(m.Home, "kit")
+	binary(t, bin)
+	renewed := fakemac.Signature{Identifier: "com.example.kit.cli", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, SHA1: fakemac.OtherDeveloperIDSHA1, Runtime: true, Timestamp: true}
+	if err := fakemac.Sign(bin, renewed); err != nil {
+		t.Fatal(err)
+	}
+
+	got, err := signer(m).Problems(t.Context(), codesign.Code{Path: bin, Identifier: "com.example.kit.cli"}, codesign.TimestampSecure)
+
+	want := []string{"signed by another certificate named " + fakemac.DeveloperIDName + ": its SHA-1 is " + fakemac.OtherDeveloperIDSHA1 + ", not " + fakemac.DeveloperIDSHA1}
+	if err != nil || !slices.Equal(got, want) {
+		t.Errorf("Problems() of a binary signed by another certificate of %s = %q, %v, want %q", fakemac.DeveloperIDName, got, err, want)
+	}
+}
+
+func TestProblems_ASignatureCarryingNoCertificateIsntTheIdentitys(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	bin := filepath.Join(m.Home, "kit")
+	binary(t, bin)
+	if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.kit.cli", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, SHA1: fakemac.DeveloperIDSHA1, Runtime: true, Timestamp: true}); err != nil {
+		t.Fatal(err)
+	}
+	// An ad hoc signature, as codesign extracts it: nothing written, exit 0.
+	m.On(fakemac.Argv("codesign", "-d"), func(c runner.Command) runner.Result {
+		if strings.HasPrefix(c.Args[1], "--extract-certificates=") {
+			return runner.Result{Stderr: "Executable=" + bin + "\n"}
+		}
+		return m.Simulate(c)
+	})
+
+	got, err := signer(m).Problems(t.Context(), codesign.Code{Path: bin, Identifier: "com.example.kit.cli"}, codesign.TimestampSecure)
+
+	if want := []string{"not signed by " + fakemac.DeveloperIDName}; err != nil || !slices.Equal(got, want) {
+		t.Errorf("Problems() of a binary whose signature carries no certificate = %q, %v, want %q", got, err, want)
+	}
+}
+
+func TestLeafSHA1_IsTheSHA1OfTheCertificateItWasSignedWith(t *testing.T) {
+	t.Parallel()
+	m := unlocked(t)
+	bin := filepath.Join(m.Home, "kit")
+	binary(t, bin)
+	if err := signer(m).Sign(t.Context(), codesign.Code{Path: bin, Identifier: "com.example.kit.cli"}, codesign.TimestampSecure); err != nil {
+		t.Fatal(err)
+	}
+	scratch := t.TempDir()
+
+	got, err := codesign.LeafSHA1(t.Context(), m, bin, scratch)
+
+	if err != nil || got != fakemac.DeveloperIDSHA1 {
+		t.Errorf("LeafSHA1(a binary press signed) = %q, %v, want the identity's, %s", got, err, fakemac.DeveloperIDSHA1)
+	}
+	if left, err := os.ReadDir(scratch); err != nil || len(left) != 0 {
+		t.Errorf("LeafSHA1() left %v in its scratch folder, %v, want nothing", left, err)
+	}
+}
+
+func TestLeafSHA1_CodesignFailingIsSaidInPresssWords(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	bin := filepath.Join(m.Home, "kit")
+	binary(t, bin)
+
+	_, err := codesign.LeafSHA1(t.Context(), m, bin, t.TempDir())
+
+	if want := "codesign can't read the certificates " + bin + " is signed with: " + bin + ": code object is not signed at all"; err == nil || err.Error() != want {
+		t.Errorf("LeafSHA1(an unsigned binary) = %v, want %q", err, want)
+	}
+}
+
+func TestProblems_CodesignFailingToShowASignatureIsAFailureNotAProblem(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		argv  []string
+		wantf string
+	}{
+		{name: "its details", argv: []string{"codesign", "-dvv"}, wantf: "codesign can't show how %s is signed: codesign broke"},
+		{name: "its entitlements", argv: []string{"codesign", "-d", "--entitlements"}, wantf: "codesign can't read the entitlements %s is signed with: codesign broke"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			bin := filepath.Join(m.Home, "kit")
+			binary(t, bin)
+			if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.kit.cli", Authority: fakemac.DeveloperIDName, Team: fakemac.Team, SHA1: fakemac.DeveloperIDSHA1, Runtime: true, Timestamp: true}); err != nil {
+				t.Fatal(err)
+			}
+			m.On(fakemac.Argv(tt.argv...), fakemac.Gives(runner.Result{Code: 1, Stderr: "codesign broke"}))
+
+			got, err := signer(m).Problems(t.Context(), codesign.Code{Path: bin, Identifier: "com.example.kit.cli"}, codesign.TimestampSecure)
+
+			if want := fmt.Sprintf(tt.wantf, bin); err == nil || err.Error() != want || got != nil {
+				t.Errorf("Problems() with codesign failing to read %s = %q, %v, want the failure %q", tt.name, got, err, want)
+			}
+		})
 	}
 }

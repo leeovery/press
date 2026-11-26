@@ -1,0 +1,4 @@
+Usage: press keep
+
+Keeps the release with its commit, and prunes kept releases over 30 days
+old.

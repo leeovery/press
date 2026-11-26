@@ -5,7 +5,12 @@ package gitrepo
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
 	"strings"
 
 	"github.com/leeovery/press/internal/failure"
@@ -22,21 +27,38 @@ type Repo struct {
 // New is the repository whose checkout's top is root, its commands run by r.
 func New(r runner.Runner, root string) *Repo { return &Repo{Root: root, r: r} }
 
-// Find finds the repository dir is in, and whether there is one.
+// command is git run with args in dir, in the C locale: press reads git's
+// words, which a git built with gettext otherwise says in the user's
+// language. LC_ALL wins over LANG, LC_MESSAGES and LANGUAGE alike.
+func command(dir string, args ...string) runner.Command {
+	return runner.Command{Name: "git", Args: args, Dir: dir, Env: []string{"LC_ALL=C"}}
+}
+
+// noRepository is git saying a folder is in no checkout: in no repository,
+// or in a repository's own .git or a bare one. A warning may come first.
+var noRepository = regexp.MustCompile(`(?m)^fatal: (not a git repository|this operation must be run in a work tree)`)
+
+// Find finds the repository dir is in, and whether there is one: none
+// where git says dir is in no checkout, or there's no git, which press check
+// then says. git failing any other way, as on a repository it won't trust,
+// fails.
 func Find(ctx context.Context, r runner.Runner, dir string) (*Repo, bool, error) {
-	res := r.Run(ctx, runner.Command{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Dir: dir})
+	res := r.Run(ctx, command(dir, "rev-parse", "--show-toplevel"))
 	if err := ctx.Err(); err != nil {
 		return nil, false, fmt.Errorf("find the git repository: %w", err)
 	}
-	if !res.OK() {
+	switch {
+	case res.OK():
+		return New(r, strings.TrimSpace(res.Stdout)), true, nil
+	case res.Code == runner.CodeNotFound, res.Code == 128 && noRepository.MatchString(res.Stderr):
 		return nil, false, nil
 	}
-	return New(r, strings.TrimSpace(res.Stdout)), true, nil
+	return nil, false, failed(res, "git can't say which repository "+dir+" is in")
 }
 
 // git runs git with args in the root, and what it came to.
 func (g *Repo) git(ctx context.Context, args ...string) (runner.Result, error) {
-	res := g.r.Run(ctx, runner.Command{Name: "git", Args: args, Dir: g.Root})
+	res := g.r.Run(ctx, command(g.Root, args...))
 	if err := ctx.Err(); err != nil {
 		return res, fmt.Errorf("git %s: %w", args[0], err)
 	}
@@ -45,7 +67,7 @@ func (g *Repo) git(ctx context.Context, args ...string) (runner.Result, error) {
 
 // must runs git with args in the root, failing with why where it fails.
 func (g *Repo) must(ctx context.Context, why string, args ...string) (string, error) {
-	res, err := runner.Must(ctx, g.r, runner.Command{Name: "git", Args: args, Dir: g.Root}, why)
+	res, err := runner.Must(ctx, g.r, command(g.Root, args...), why)
 	return strings.TrimSpace(res.Stdout), err
 }
 
@@ -67,16 +89,36 @@ func yesOrNo(res runner.Result, why string) (bool, error) {
 	case 1:
 		return false, nil
 	}
-	if said := res.Both(); said != "" {
-		return false, failure.Failf("%s: %s", why, said)
-	}
-	return false, failure.Fail(why, "")
+	return false, failed(res, why)
 }
 
-// Show is the text of path at ref, and whether ref holds it.
+// failed is git's run res, failing, said as why, then what git said.
+func failed(res runner.Result, why string) error {
+	if said := res.Both(); said != "" {
+		return failure.Failf("%s: %s", why, said)
+	}
+	return failure.Fail(why, "")
+}
+
+// Show is the text of path at ref, and whether ref holds it. ref is read as
+// the commit it names first, so a branch of a tag's name can't make it
+// ambiguous, then whether that commit holds path, as git's quiet verify says
+// by exiting 1 in any language.
 func (g *Repo) Show(ctx context.Context, ref, path string) (text string, found bool, err error) {
-	res, err := g.git(ctx, "show", ref+":"+path)
-	if err != nil || !res.OK() {
+	why := "git can't show " + path + " at " + ref
+	commit, named, err := g.commitOf(ctx, ref, why)
+	switch {
+	case err != nil:
+		return "", false, err
+	case !named:
+		return "", false, failure.Failf("%s: %s names no commit", why, ref)
+	}
+	held, err := g.answer(ctx, why, "rev-parse", "-q", "--verify", commit+":"+path)
+	if err != nil || !held {
+		return "", false, err
+	}
+	res, err := runner.Must(ctx, g.r, command(g.Root, "show", commit+":"+path), why)
+	if err != nil {
 		return "", false, err
 	}
 	return res.Stdout, true, nil
@@ -84,14 +126,25 @@ func (g *Repo) Show(ctx context.Context, ref, path string) (text string, found b
 
 // Commit is the commit ref names, refused where it names none.
 func (g *Repo) Commit(ctx context.Context, ref string) (string, error) {
-	res, err := g.git(ctx, "rev-parse", "-q", "--verify", ref+"^{commit}")
-	if err != nil {
+	commit, named, err := g.commitOf(ctx, ref, "git can't say which commit "+ref+" names")
+	switch {
+	case err != nil:
 		return "", err
-	}
-	if !res.OK() {
+	case !named:
 		return "", failure.Failf("%s names no commit to build", ref)
 	}
-	return strings.TrimSpace(res.Stdout), nil
+	return commit, nil
+}
+
+// commitOf is the commit ref names, and whether it names one, as git's quiet
+// verify says by exiting 1: git failing any other way fails with why.
+func (g *Repo) commitOf(ctx context.Context, ref, why string) (commit string, named bool, err error) {
+	res, err := g.git(ctx, "rev-parse", "-q", "--verify", ref+"^{commit}")
+	if err != nil {
+		return "", false, err
+	}
+	named, err = yesOrNo(res, why)
+	return strings.TrimSpace(res.Stdout), named, err
 }
 
 // Head is the commit HEAD names.
@@ -121,17 +174,19 @@ func (g *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 }
 
 // ChangedBeyond are the files that differ between a and b, but those in
-// exclude, each a path from the repository's top.
+// exclude, each a path from the repository's top, as named: git quotes a
+// name not in ASCII, and trims none, but where it lists them each ending in
+// NUL.
 func (g *Repo) ChangedBeyond(ctx context.Context, a, b string, exclude []string) ([]string, error) {
-	args := []string{"diff", "--name-only", a, b, "--", "."}
+	args := []string{"diff", "--name-only", "-z", a, b, "--", "."}
 	for _, p := range exclude {
 		args = append(args, ":(top,exclude)"+p)
 	}
-	out, err := g.must(ctx, "git couldn't compare "+b+" with "+a, args...)
-	if err != nil || out == "" {
+	res, err := runner.Must(ctx, g.r, command(g.Root, args...), "git couldn't compare "+b+" with "+a)
+	if err != nil || res.Stdout == "" {
 		return nil, err
 	}
-	return strings.Split(out, "\n"), nil
+	return strings.Split(strings.TrimSuffix(res.Stdout, "\x00"), "\x00"), nil
 }
 
 // WorktreeAdd checks commit out, detached, into a worktree at dir.
@@ -141,13 +196,72 @@ func (g *Repo) WorktreeAdd(ctx context.Context, dir, commit string) error {
 }
 
 // WorktreeRemove removes the worktree at dir, changed or not, and git's note
-// of it, where git has one: a folder git never made is left for its caller.
+// of it, by its path: a folder git never made is left for its caller. Where
+// git can't, as an older git can't once the folder has gone, git's one note
+// of it is forgotten by hand. No other worktree's note is touched, nor
+// pruned, though its folder be missing, as one on a volume not mounted is.
 func (g *Repo) WorktreeRemove(ctx context.Context, dir string) error {
-	if _, err := g.git(ctx, "worktree", "remove", "-f", "-f", dir); err != nil {
+	res, err := g.git(ctx, "worktree", "remove", "-f", "-f", dir)
+	if err != nil || res.OK() {
 		return err
 	}
-	_, err := g.git(ctx, "worktree", "prune")
-	return err
+	return g.forgetWorktree(ctx, dir)
+}
+
+// forgetWorktree drops git's note of the worktree at dir: the folder in the
+// common git folder's worktrees whose gitdir names dir's .git, and no other.
+// The two are compared as resolved, as git writes a gitdir with its links
+// resolved, or relative to its note's folder where worktree.useRelativePaths
+// is set.
+func (g *Repo) forgetWorktree(ctx context.Context, dir string) error {
+	common, err := g.must(ctx, "git can't say where it notes its worktrees", "rev-parse", "--path-format=absolute", "--git-common-dir")
+	if err != nil {
+		return err
+	}
+	noted := filepath.Join(common, "worktrees")
+	entries, err := os.ReadDir(noted)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil
+	}
+	if err != nil {
+		return fmt.Errorf("read git's notes of its worktrees: %w", err)
+	}
+	want := resolved(filepath.Join(dir, ".git"))
+	for _, e := range entries {
+		note := filepath.Join(noted, e.Name())
+		gitdir, err := os.ReadFile(filepath.Join(note, "gitdir"))
+		if err != nil {
+			continue
+		}
+		named := strings.TrimSuffix(string(gitdir), "\n")
+		if !filepath.IsAbs(named) {
+			named = filepath.Join(note, named)
+		}
+		if resolved(named) != want {
+			continue
+		}
+		if err := os.RemoveAll(note); err != nil {
+			return fmt.Errorf("forget the worktree %s: %w", dir, err)
+		}
+	}
+	return nil
+}
+
+// resolved is path, cleaned, its links resolved as far as it's there: the
+// rest, gone, is joined on as named.
+func resolved(path string) string {
+	there, gone := filepath.Clean(path), ""
+	for {
+		if real, err := filepath.EvalSymlinks(there); err == nil {
+			return filepath.Join(real, gone)
+		}
+		up := filepath.Dir(there)
+		if up == there {
+			return filepath.Clean(path)
+		}
+		gone = filepath.Join(filepath.Base(there), gone)
+		there = up
+	}
 }
 
 // Tracked reports whether git tracks path.

@@ -52,12 +52,12 @@ func (k *Keychain) trialFailure(id Identity, res runner.Result) error {
 	case res.Code == runner.CodeTimedOut:
 		return failure.Fail(
 			fmt.Sprintf("codesign didn't sign a trial copy with %s within %d seconds: macOS is likely asking on the Mac's screen to let codesign use the signing keychain's key", id.Name, int(trialWait.Seconds())),
-			fixes("security set-key-partition-list lets it, with no dialog", k.Fix),
+			failure.JoinFixes("security set-key-partition-list lets it, with no dialog", k.Fix),
 		)
 	case strings.Contains(said, LockedKey):
 		return failure.Fail(
 			fmt.Sprintf("codesign can't use the %s key in the signing keychain (%s): its partition list likely doesn't let codesign use it with no dialog, which a session over SSH can't show", id.Name, LockedKey),
-			fixes("security set-key-partition-list lets it", k.Fix),
+			failure.JoinFixes("security set-key-partition-list lets it", k.Fix),
 		)
 	case said != "":
 		return failure.Fail(fmt.Sprintf("codesign can't sign with %s: %s", id.Name, said), k.Fix)

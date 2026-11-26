@@ -1,0 +1,82 @@
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+security unlock-keychain -p signing-pw ~/Library/Keychains/signing.keychain-db
+security list-keychains -d user
+security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
+security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (ABCDE12345)' ~/Library/Keychains/signing.keychain-db
+codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
+xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
+go env GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 GOFIPS140
+git status --porcelain --untracked-files=no
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/v1.2.3
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/press.rb
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/press.rb
+git status --porcelain --untracked-files=no
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/v1.2.3
+git rev-parse HEAD
+git status --porcelain --untracked-files=no
+git worktree remove -f -f ~/cache/press/work/tree
+git rev-parse --path-format=absolute --git-common-dir
+git worktree add --quiet --detach ~/cache/press/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sh -c 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/press/internal/buildinfo.Version=1.2.3" -o ~/cache/press/work/out/darwin_arm64/press ./cmd/press'
+go version -m ~/cache/press/work/out/darwin_arm64/press
+arch -arm64 ~/cache/press/work/out/darwin_arm64/press --version
+sh -c 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/press/internal/buildinfo.Version=1.2.3" -o ~/cache/press/work/out/darwin_amd64/press ./cmd/press'
+go version -m ~/cache/press/work/out/darwin_amd64/press
+arch -x86_64 ~/cache/press/work/out/darwin_amd64/press --version
+git rev-parse HEAD
+git status --porcelain --untracked-files=no
+codesign --verify --strict ~/cache/press/work/out/darwin_arm64/press
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.press ~/cache/press/work/out/darwin_arm64/press
+codesign --verify --strict ~/cache/press/work/out/darwin_arm64/press
+codesign -dvv ~/cache/press/work/out/darwin_arm64/press
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/out/darwin_arm64/press
+codesign -d --entitlements - --xml ~/cache/press/work/out/darwin_arm64/press
+codesign --verify --strict ~/cache/press/work/out/darwin_amd64/press
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.press ~/cache/press/work/out/darwin_amd64/press
+codesign --verify --strict ~/cache/press/work/out/darwin_amd64/press
+codesign -dvv ~/cache/press/work/out/darwin_amd64/press
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/out/darwin_amd64/press
+codesign -d --entitlements - --xml ~/cache/press/work/out/darwin_amd64/press
+ditto ~/cache/press/work/out/darwin_arm64/press ~/cache/press/work/submit/darwin_arm64/press
+ditto ~/cache/press/work/out/darwin_amd64/press ~/cache/press/work/submit/darwin_amd64/press
+ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent ~/cache/press/work/submit ~/cache/press/work/notarise.zip
+xcrun notarytool submit ~/cache/press/work/notarise.zip --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000 --no-wait --output-format json
+xcrun notarytool wait 11111111-2222-3333-4444-000000000001 --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000 --timeout 900 --output-format json
+codesign --verify --strict ~/cache/press/work/out/darwin_arm64/press
+codesign -dvv ~/cache/press/work/out/darwin_arm64/press
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/out/darwin_arm64/press
+codesign -d --entitlements - --xml ~/cache/press/work/out/darwin_arm64/press
+go version -m ~/cache/press/work/out/darwin_arm64/press
+arch -arm64 ~/cache/press/work/out/darwin_arm64/press --version
+codesign --verify --strict ~/cache/press/work/out/darwin_amd64/press
+codesign -dvv ~/cache/press/work/out/darwin_amd64/press
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/out/darwin_amd64/press
+codesign -d --entitlements - --xml ~/cache/press/work/out/darwin_amd64/press
+go version -m ~/cache/press/work/out/darwin_amd64/press
+arch -x86_64 ~/cache/press/work/out/darwin_amd64/press --version
+tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/press/work/dist/press_1.2.3_darwin_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/press/work/stage press
+tar -xzf ~/cache/press/work/dist/press_1.2.3_darwin_arm64.tar.gz -C ~/cache/press/work/unpacked
+codesign --verify --strict ~/cache/press/work/unpacked/press
+codesign -dvv ~/cache/press/work/unpacked/press
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/unpacked/press
+codesign -d --entitlements - --xml ~/cache/press/work/unpacked/press
+go version -m ~/cache/press/work/unpacked/press
+arch -arm64 ~/cache/press/work/unpacked/press --version
+tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/press/work/dist/press_1.2.3_darwin_amd64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/press/work/stage press
+tar -xzf ~/cache/press/work/dist/press_1.2.3_darwin_amd64.tar.gz -C ~/cache/press/work/unpacked
+codesign --verify --strict ~/cache/press/work/unpacked/press
+codesign -dvv ~/cache/press/work/unpacked/press
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/unpacked/press
+codesign -d --entitlements - --xml ~/cache/press/work/unpacked/press
+go version -m ~/cache/press/work/unpacked/press
+arch -x86_64 ~/cache/press/work/unpacked/press --version
+git rev-parse HEAD
+git status --porcelain --untracked-files=no
+git worktree remove -f -f ~/cache/press/work/tree

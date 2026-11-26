@@ -6,11 +6,11 @@ package bundle
 import (
 	"context"
 	"fmt"
-	"os"
 	"path/filepath"
 	"strings"
 
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/version"
 )
@@ -18,8 +18,7 @@ import (
 // IsBundle reports whether path is a bundle: a folder with an Info.plist in
 // its Contents.
 func IsBundle(path string) bool {
-	info, err := os.Stat(InfoPlist(path))
-	return err == nil && info.Mode().IsRegular()
+	return files.IsRegular(InfoPlist(path))
 }
 
 // InfoPlist is the Info.plist of the bundle at path.

@@ -1,0 +1,7 @@
+Usage: press sign [--dev] [<folder>]
+
+Signs what was built, inside out. With a folder, it signs the parts
+.press.toml lists found there.
+
+Flags:
+  --dev   sign with no secure timestamp, for builds that never leave the Mac

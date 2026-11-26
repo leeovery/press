@@ -1,0 +1,11 @@
+Usage: press upload [<version>] [--dry-run]
+
+Uploads the kept release, building the tag again if what's kept doesn't fit
+it. Developer ID projects then tell the tap. App Store projects upload to
+TestFlight and wait on Apple's processing.
+
+Flags:
+  --dry-run   say what would go up, be built again or be sent to the tap,
+              and send nothing
+
+mint runs it in post_release, after the tag.

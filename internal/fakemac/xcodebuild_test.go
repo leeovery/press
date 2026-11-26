@@ -204,3 +204,41 @@ func TestXcodebuild_AnExportFindingAnotherRsyncFails(t *testing.T) {
 		t.Errorf("an export finding Homebrew's rsync = %+v, want exit 70, Copy failed", res)
 	}
 }
+
+func TestCodesign_ExtractsTheCertificateAMacPartWasSignedWith(t *testing.T) {
+	t.Parallel()
+	m, _ := ferry(t)
+	if res := m.Run(t.Context(), runner.Command{Name: "security", Args: []string{"unlock-keychain", "-p", fakemac.Password, m.Keychain.Path}}); !res.OK() {
+		t.Fatalf("security unlock-keychain = %+v", res)
+	}
+	app := filepath.Join(m.Home, "kit.app")
+	if err := fakemac.WriteApp(app, fakemac.App{Identifier: "com.example.kit", Version: "1.2.3"}); err != nil {
+		t.Fatal(err)
+	}
+	sign := []string{"--force", "--options", "runtime", "--timestamp", "--keychain", m.Keychain.Path, "--sign", fakemac.DeveloperIDSHA1, app}
+	if res := m.Run(t.Context(), runner.Command{Name: "codesign", Args: sign}); !res.OK() {
+		t.Fatalf("codesign --sign = %+v", res)
+	}
+
+	if got := leafSHA1(t, m, app); got != fakemac.DeveloperIDSHA1 {
+		t.Errorf("the certificate kit.app was signed with has SHA-1 %s, want the Developer ID identity's, %s", got, fakemac.DeveloperIDSHA1)
+	}
+}
+
+func TestCodesign_SaysItDoesntModelTheCertificatesOfASignatureSealedWithNone(t *testing.T) {
+	t.Parallel()
+	m, _ := ferry(t)
+	bin := filepath.Join(m.Home, "kit")
+	if err := fakemac.WriteBuilt(bin, fakemac.Built{Archs: []string{"arm64"}}); err != nil {
+		t.Fatal(err)
+	}
+	if err := fakemac.Sign(bin, fakemac.Signature{Identifier: "com.example.kit", Authority: fakemac.DeveloperIDName, Team: fakemac.Team}); err != nil {
+		t.Fatal(err)
+	}
+
+	res := m.Run(t.Context(), runner.Command{Name: "codesign", Args: []string{"-d", "--extract-certificates=" + filepath.Join(t.TempDir(), "cert"), bin}})
+
+	if want := "fakemac doesn't model " + bin + ": a signature sealed with no certificate's SHA-1 carries no certificates it knows"; res.Code != 1 || res.Stderr != want {
+		t.Errorf("codesign --extract-certificates of a signature sealed with no SHA-1 = %+v, want exit 1 saying %q", res, want)
+	}
+}

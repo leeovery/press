@@ -30,9 +30,12 @@ type Built struct {
 // shows it.
 type Signature struct {
 	Identifier string `json:"identifier"`
-	// Authority is the identity's name; Team its team.
+	// Authority is the identity's name; Team its team; SHA1 its
+	// certificate's SHA-1, by which codesign --extract-certificates writes
+	// the certificate, "" where a test sealed it with none.
 	Authority string `json:"authority"`
 	Team      string `json:"team"`
+	SHA1      string `json:"sha1,omitempty"`
 	// Runtime is the hardened runtime; Timestamp a secure timestamp.
 	Runtime   bool `json:"runtime"`
 	Timestamp bool `json:"timestamp"`

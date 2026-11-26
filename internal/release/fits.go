@@ -8,17 +8,14 @@ import (
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 
 	"github.com/leeovery/press/internal/archive"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 )
-
-// commitRule is a kept release's commit: a SHA-1 or SHA-256 commit.
-var commitRule = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?$`)
 
 // Fits says why the release kept for j's version isn't its tag's, or ""
 // where it is: what's kept is whole (keptWhole), and its commit is under
@@ -52,7 +49,7 @@ func keptWhole(j *job.Job) (commit, why string, err error) {
 	archives := archiveNames(j)
 	listing := sumsFiles(j, archives)
 	for _, name := range slices.Concat([]string{"commit"}, listing, archives) {
-		if !isFile(filepath.Join(kept, name)) {
+		if !files.IsRegular(filepath.Join(kept, name)) {
 			return "", kept + " has no " + name, nil
 		}
 	}
@@ -66,7 +63,7 @@ func keptWhole(j *job.Job) (commit, why string, err error) {
 	if err != nil {
 		return "", "", err
 	}
-	if !commitRule.MatchString(commit) {
+	if !gitrepo.IsCommit(commit) {
 		return "", kept + "/commit holds no commit", nil
 	}
 	return commit, "", nil
@@ -145,10 +142,4 @@ func readRecord(kept, name string) (string, error) {
 		return "", fmt.Errorf("read what's kept: %w", err)
 	}
 	return strings.TrimSpace(string(data)), nil
-}
-
-// isFile reports whether path is a file.
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }

@@ -92,10 +92,7 @@ const (
 
 // standing is how far the release has come.
 func (u uploader) standing(ctx context.Context) (standing, error) {
-	if u.j.Tag == "" {
-		return standingUntagged, nil
-	}
-	tagged, err := u.j.Repo.Tagged(ctx, u.j.Tag)
+	tagged, err := u.j.Tagged(ctx)
 	if err != nil || !tagged {
 		return standingUntagged, err
 	}

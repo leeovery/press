@@ -31,6 +31,7 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - `internal/logs`: the run's transcript, every line said to stderr and the run's log; pruning.
 - `internal/runner`: the one place a process starts (`Command`, `Result`, `Runner`, `Withholder`,
   `Exec`, `WithLog`, `Must`); `internal/runner/runnertest` is its scripted fake for unit tests.
+- `internal/files`: what a path on disk is, for code that looks before it reads.
 - `internal/format` words values (durations, times); `internal/shell` quotes a command line as a
   shell reads it, and splits one as Python's `shlex` does. Each is the one owner of its words.
 - `internal/buildinfo`: the version, stamped with `-ldflags "-X …/internal/buildinfo.Version=…"`.
@@ -41,7 +42,8 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - `internal/mintcfg`: `.mint.toml`'s `version_file` and `version_pattern`; `Unversioned`, which
   tells mint's bookkeeping from a change.
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
-  ignored paths, diffs.
+  ignored paths, diffs. Every git command runs with `LC_ALL=C`, so press reads git's words
+  in English whatever the user's language; no other tool gets it.
 - `internal/work`: a project's work folder, its lock and `state.json`, written byte for byte as
   the Python press wrote it; keeping and pruning.
 - `internal/keychain`: the signing keychain: unlocking it, the search list, the one identity of a

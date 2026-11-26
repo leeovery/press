@@ -10,6 +10,7 @@ import (
 
 	"github.com/leeovery/press/internal/buildinfo"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/work"
 )
@@ -30,7 +31,7 @@ func Keep(ctx context.Context, j *job.Job) error {
 			return err
 		}
 	}
-	if archive := archivePath(w.Dist, j.Project); !isFile(filepath.Join(archive, "Info.plist")) {
+	if archive := archivePath(w.Dist, j.Project); !files.IsRegular(filepath.Join(archive, "Info.plist")) {
 		return failure.Fail(w.Dist+" holds no "+filepath.Base(archive)+" to keep", "press build archives it")
 	}
 	records := []struct{ name, text string }{

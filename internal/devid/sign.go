@@ -10,6 +10,7 @@ import (
 	"github.com/leeovery/press/internal/codesign"
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/job"
 )
 
@@ -80,7 +81,7 @@ func (l located) built() error {
 		}
 	}
 	for _, b := range l.binaries {
-		if !isRegularFile(b.at) {
+		if !files.IsRegular(b.at) {
 			return wasntBuilt(b.at)
 		}
 	}
@@ -89,12 +90,6 @@ func (l located) built() error {
 
 func wasntBuilt(path string) error {
 	return failure.Fail(path+" wasn't built", "press build <version> builds it")
-}
-
-// isRegularFile reports whether path is a regular file, or a link to one.
-func isRegularFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
 
 // forgetNotarisation empties the state's notarised: a signature made now
@@ -169,7 +164,7 @@ func signer(ctx context.Context, j *job.Job) (codesign.Signer, error) {
 	if err != nil {
 		return codesign.Signer{}, err
 	}
-	return codesign.Signer{R: j.Runner, Identity: id, Team: j.Account.Team}, nil
+	return codesign.Signer{R: j.Runner, Identity: id, Team: j.Account.Team, Temp: j.Temp}, nil
 }
 
 // codeOf is part found at at, its entitlements in base.

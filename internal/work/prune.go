@@ -6,17 +6,15 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
-	"regexp"
+	"strings"
 	"time"
 
+	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/version"
 )
 
 // keepFor is how long a kept release is kept, as its logs are.
 const keepFor = 30 * 24 * time.Hour
-
-// commitRecord is a kept release's commit file: a SHA-1 or SHA-256 commit.
-var commitRecord = regexp.MustCompile(`^[0-9a-f]{40}([0-9a-f]{24})?\n?$`)
 
 // PruneKept removes the releases kept in home more than 30 days before now,
 // but keep's, saying each through say. Only a folder named as a release that
@@ -59,5 +57,5 @@ func PruneKept(home, keep string, now time.Time, say func(string)) error {
 // from.
 func namesACommit(kept string) bool {
 	data, err := os.ReadFile(filepath.Join(kept, "commit"))
-	return err == nil && commitRecord.Match(data)
+	return err == nil && gitrepo.IsCommit(strings.TrimSuffix(string(data), "\n"))
 }

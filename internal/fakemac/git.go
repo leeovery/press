@@ -1,14 +1,15 @@
 package fakemac
 
 import (
+	"fmt"
 	"maps"
 	"os"
 	"path/filepath"
-	"regexp"
 	"slices"
 	"strings"
 	"testing"
 
+	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/runner"
 )
 
@@ -35,9 +36,6 @@ type Repo struct {
 	// commit it builds from.
 	Worktrees map[string]string
 }
-
-// commitRule is a commit's name.
-var commitRule = regexp.MustCompile(`^[0-9a-f]{40}$`)
 
 func newRepo(tb testing.TB, root string) *Repo {
 	tb.Helper()
@@ -99,7 +97,7 @@ func (r *Repo) resolve(ref string) (string, bool) {
 		return r.Head, true
 	case r.Tags[ref] != "":
 		return r.Tags[ref], true
-	case commitRule.MatchString(ref):
+	case gitrepo.IsCommit(ref):
 		_, ok := r.Commits[ref]
 		return ref, ok
 	}
@@ -123,16 +121,18 @@ func (m *Mac) git(c runner.Command) runner.Result {
 		return r.status()
 	case len(args) == 4 && slices.Equal(args[:2], []string{"merge-base", "--is-ancestor"}):
 		return r.ancestor(args[2], args[3])
+	case len(args) >= 6 && slices.Equal(args[:3], []string{"diff", "--name-only", "-z"}) && args[5] == "--":
+		return r.diff(args[3], args[4], args[6:], "\x00")
 	case len(args) >= 5 && slices.Equal(args[:2], []string{"diff", "--name-only"}) && args[4] == "--":
-		return r.diff(args[2], args[3], args[5:])
+		return r.diff(args[2], args[3], args[5:], "\n")
 	case len(args) == 4 && args[0] == "ls-tree" && args[2] == "--":
 		return r.lsTree(args[1], args[3])
 	case len(args) == 6 && slices.Equal(args[:4], []string{"worktree", "add", "--quiet", "--detach"}):
 		return r.worktreeAdd(args[4], args[5])
 	case len(args) == 5 && slices.Equal(args[:4], []string{"worktree", "remove", "-f", "-f"}):
 		return r.worktreeRemove(args[4])
-	case slices.Equal(args, []string{"worktree", "prune"}):
-		return ok("")
+	case slices.Equal(args, []string{"rev-parse", "--path-format=absolute", "--git-common-dir"}):
+		return ok(filepath.Join(r.Root, ".git") + "\n")
 	case len(args) == 4 && slices.Equal(args[:3], []string{"ls-files", "--error-unmatch", "--"}):
 		return r.tracked(args[3])
 	case len(args) == 4 && slices.Equal(args[:3], []string{"check-ignore", "-q", "--"}):
@@ -148,6 +148,9 @@ func (r *Repo) topLevel(dir string) runner.Result {
 	return failed(128, "fatal: not a git repository (or any of the parent directories): .git")
 }
 
+// verify answers git's quiet verify of spec: a tag, a ref's commit, or a
+// path at a ref, the object's name where there's one, else 1, saying
+// nothing, as git does in any language.
 func (r *Repo) verify(spec string) runner.Result {
 	if tag, isTag := strings.CutPrefix(spec, "refs/tags/"); isTag {
 		if c := r.Tags[tag]; c != "" {
@@ -155,8 +158,30 @@ func (r *Repo) verify(spec string) runner.Result {
 		}
 		return failed(1, "")
 	}
+	if ref, path, isPath := strings.Cut(spec, ":"); isPath {
+		return r.verifyPath(ref, path)
+	}
 	if c, found := r.resolve(strings.TrimSuffix(spec, "^{commit}")); found {
 		return ok(c + "\n")
+	}
+	return failed(1, "")
+}
+
+// verifyPath answers git's quiet verify of path at ref: a file's blob, or
+// a folder's tree, as ls-tree names them.
+func (r *Repo) verifyPath(ref, path string) runner.Result {
+	c, found := r.resolve(ref)
+	if !found {
+		return failed(1, "")
+	}
+	files := r.Commits[c]
+	if _, isFile := files[path]; isFile {
+		return ok(strings.Repeat("1", 40) + "\n")
+	}
+	for tracked := range files {
+		if under(tracked, path) {
+			return ok(strings.Repeat("2", 40) + "\n")
+		}
 	}
 	return failed(1, "")
 }
@@ -209,8 +234,10 @@ func (r *Repo) ancestor(a, b string) runner.Result {
 
 // diff names the files that differ between a and b that specs match: "." or
 // a path matching a path or a folder holding it, and :(exclude), :(top,
-// exclude), :! or :^ taking such a path away.
-func (r *Repo) diff(a, b string, specs []string) runner.Result {
+// exclude), :! or :^ taking such a path away. Each name ends in end: a NUL,
+// the name as it is, as with -z, or a newline, the name quoted as git
+// quotes one.
+func (r *Repo) diff(a, b string, specs []string, end string) runner.Result {
 	from, foundA := r.resolve(a)
 	to, foundB := r.resolve(b)
 	if !foundA || !foundB {
@@ -237,10 +264,40 @@ func (r *Repo) diff(a, b string, specs []string) runner.Result {
 			changed = append(changed, path)
 		}
 	}
-	if len(changed) == 0 {
-		return ok("")
+	var out strings.Builder
+	for _, path := range changed {
+		if end == "\n" {
+			path = quoted(path)
+		}
+		out.WriteString(path + end)
 	}
-	return ok(strings.Join(changed, "\n") + "\n")
+	return ok(out.String())
+}
+
+// quoted is path as git lists it but with -z: in double quotes, with C's
+// escapes, where it holds a control character, a quote, a backslash or a
+// byte not in ASCII, as core.quotePath has it by default; else as it is.
+func quoted(path string) string {
+	escapes := map[byte]string{'\a': `\a`, '\b': `\b`, '\t': `\t`, '\n': `\n`, '\v': `\v`, '\f': `\f`, '\r': `\r`, '"': `\"`, '\\': `\\`}
+	var b strings.Builder
+	plain := true
+	for i := range len(path) {
+		c := path[i]
+		switch escape, named := escapes[c]; {
+		case named:
+			b.WriteString(escape)
+		case c < 0x20 || c >= 0x7f:
+			fmt.Fprintf(&b, `\%03o`, c)
+		default:
+			b.WriteByte(c)
+			continue
+		}
+		plain = false
+	}
+	if plain {
+		return path
+	}
+	return `"` + b.String() + `"`
 }
 
 // excludedPath is the path an excluding pathspec takes away, and whether
@@ -312,12 +369,12 @@ func entriesIn(files map[string]string, dir string) string {
 
 // fileEntry is ls-tree's line of the file path.
 func fileEntry(path string) string {
-	return "100644 blob " + strings.Repeat("1", 40) + "\t" + path + "\n"
+	return "100644 blob " + strings.Repeat("1", 40) + "\t" + quoted(path) + "\n"
 }
 
 // folderEntry is ls-tree's line of the folder path.
 func folderEntry(path string) string {
-	return "040000 tree " + strings.Repeat("2", 40) + "\t" + path + "\n"
+	return "040000 tree " + strings.Repeat("2", 40) + "\t" + quoted(path) + "\n"
 }
 
 // worktreeAdd checks commit out into dir: every file it holds.
@@ -345,8 +402,10 @@ func (r *Repo) worktreeAdd(dir, commit string) runner.Result {
 	return ok("")
 }
 
+// worktreeRemove removes the worktree at dir and git's note of it, or the
+// note alone where its folder has gone, as git 2.56 does.
 func (r *Repo) worktreeRemove(dir string) runner.Result {
-	if !exists(dir) {
+	if _, noted := r.Worktrees[dir]; !noted {
 		return failed(128, "fatal: '"+dir+"' is not a working tree")
 	}
 	if err := os.RemoveAll(dir); err != nil {

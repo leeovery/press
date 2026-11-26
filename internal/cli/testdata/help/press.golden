@@ -1,0 +1,29 @@
+press builds, signs, notarises and ships a project's release on this Mac.
+
+Usage:
+  press check [<version>]          check the Mac can sign and notarise, and,
+                                   in a project, that it's ready to release
+  press build [<version> [<ref>]]  build HEAD, or the ref, in a worktree
+  press sign [--dev] [<folder>]    sign what was built, or what's in a folder
+  press notarise                   send it to Apple and wait for its verdict
+  press staple                     staple the ticket to each app that ships
+  press verify [--dev] [<folder>]  check signatures, versions and Gatekeeper
+  press package                    make the archives, and check them unpacked
+  press sum                        write the SHA-256 sums
+  press keep                       keep the release, pruning old ones
+  press prepare [<version> [<ref>]]
+                                   all of the above, in order: pre_tag's
+  press upload [<version>] [--dry-run]
+                                   upload the kept release, tell the tap
+  press version                    print press's version
+  press help [<verb>]              this help, or a verb's
+
+The version is MINT_NEW_VERSION's where none is given, its tag
+MINT_VERSION_TAG's, else v<version>. A project says what press builds in
+.press.toml. account.toml and machine.toml, in ~/.config/press or the folder
+PRESS_CONFIG_DIR names, say whose accounts press releases for and how this
+Mac signs.
+
+An App Store project archives with Xcode and exports an .ipa: prepare builds
+and keeps it, and upload sends it to TestFlight. sign, notarise, staple,
+verify, package and sum don't apply to it.

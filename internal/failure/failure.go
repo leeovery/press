@@ -66,6 +66,18 @@ func Fail(what, fix string) error {
 	return &Error{Kind: KindFailed, What: what, Fix: fix}
 }
 
+// JoinFixes is each fix given, as sentences of one fix: an empty one, as a
+// Mac's machine.toml may leave a fix, is left out.
+func JoinFixes(fixes ...string) string {
+	var given []string
+	for _, f := range fixes {
+		if f != "" {
+			given = append(given, f)
+		}
+	}
+	return strings.Join(given, ". ")
+}
+
 // Failf is a failure worded as fmt.Errorf words it, wrapping what its %w
 // verbs name.
 func Failf(format string, args ...any) error {

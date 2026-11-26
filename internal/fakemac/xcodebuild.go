@@ -11,6 +11,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/shell"
 )
@@ -261,7 +262,7 @@ func (inv invocation) signsIn() error {
 	if !slices.Contains(inv.switches, "-allowProvisioningUpdates") || inv.flags["-authenticationKeyID"] == "" || inv.flags["-authenticationKeyIssuerID"] == "" {
 		return &xcodeError{65, "fakemac: xcodebuild signs in to App Store Connect with a key press gives it, -allowProvisioningUpdates and -authenticationKey*, which it wasn't given"}
 	}
-	if !isFile(path) {
+	if !files.IsRegular(path) {
 		return &xcodeError{65, "xcodebuild: error: Unable to read the authentication key at " + path}
 	}
 	return nil
@@ -551,10 +552,4 @@ func dictOf(v any) map[string]any {
 func textOf(v any) string {
 	s, _ := v.(string)
 	return s
-}
-
-// isFile reports whether path is a file.
-func isFile(path string) bool {
-	info, err := os.Stat(path)
-	return err == nil && info.Mode().IsRegular()
 }
