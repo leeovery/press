@@ -82,6 +82,30 @@ func TestMust_ReturnsWhatASuccessSaid(t *testing.T) {
 	}
 }
 
+func TestTry_LeavesHowACommandExitedToTheCaller(t *testing.T) {
+	t.Parallel()
+	fake := runnertest.New(t, runnertest.Answer{Argv: []string{"git", "diff", "--quiet"}, Result: runner.Result{Code: 1, Stdout: "a change\n"}})
+
+	res, err := runner.Try(t.Context(), fake, runner.Command{Name: "git", Args: []string{"diff", "--quiet"}}, "can't diff the checkout")
+
+	if err != nil || res.Code != 1 || res.Stdout != "a change\n" {
+		t.Errorf("Try(git diff --quiet) = %+v, %v, want its exit 1 and output, and no error", res, err)
+	}
+}
+
+func TestTry_ACancelledRunIsAnInterrupt(t *testing.T) {
+	t.Parallel()
+	ctx, cancel := context.WithCancel(t.Context())
+	cancel()
+	fake := runnertest.New(t)
+
+	_, err := runner.Try(ctx, fake, runner.Command{Name: "xcodebuild", Args: []string{"archive"}}, "archive the app")
+
+	if !errors.Is(err, context.Canceled) || failure.ExitCode(err) != 130 || err.Error() != "archive the app: context canceled" {
+		t.Errorf("Try(xcodebuild archive), cancelled, = %v, exit %d, want context.Canceled wrapped in why, exit 130", err, failure.ExitCode(err))
+	}
+}
+
 func TestCommand_PrintsAsTheLogWritesIt(t *testing.T) {
 	t.Parallel()
 	plain := runner.Command{Name: "codesign", Args: []string{"--sign", "1111111111111111111111111111111111111111", "/Users/someone/a folder/kit.app"}, Input: "test-input", Env: []string{"APPLE_SIGNING_PASSWORD=test-password"}}

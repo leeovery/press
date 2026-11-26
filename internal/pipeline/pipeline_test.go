@@ -460,7 +460,8 @@ func TestAlone_AFolderIsSignedInPlaceWithALogOfItsOwn(t *testing.T) {
 
 	err := pipeline.Alone(t.Context(), j, pipeline.VerbSign)
 
-	if err == nil || err.Error() != "devid.SignFolder isn't built yet" || j.Folder != filepath.Join(m.Repo.Root, "build") {
+	folder := filepath.Join(m.Repo.Root, "build")
+	if err == nil || err.Error() != "nothing .press.toml signs is in "+folder || j.Folder != folder {
 		t.Errorf("Alone(sign --dev build) = %v, on %s, want devid.SignFolder on the folder's path", err, j.Folder)
 	}
 	if want := filepath.Join(j.Machine.Logs, "kit-sign-20261126-093000.log"); !strings.HasSuffix(said.lines()[0], "logged to "+want) {

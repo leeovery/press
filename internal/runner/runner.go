@@ -119,15 +119,23 @@ type Finder interface {
 // command said, which the log would then hold. A run ended with ctx fails with
 // ctx's error, which reads as an interrupt.
 func Must(ctx context.Context, r Runner, c Command, why string) (Result, error) {
-	res := r.Run(ctx, c)
-	if err := ctx.Err(); err != nil {
-		return res, fmt.Errorf("%s: %w", why, err)
-	}
-	if res.OK() {
-		return res, nil
+	res, err := Try(ctx, r, c, why)
+	if err != nil || res.OK() {
+		return res, err
 	}
 	if said := res.Both(); said != "" && !c.Secret {
 		return res, failure.Failf("%s: %s", why, said)
 	}
 	return res, failure.Fail(why, "")
+}
+
+// Try runs c, failing only where the run ended with ctx, with ctx's error
+// wrapped in why, which reads as an interrupt: how c exited is the caller's
+// to read.
+func Try(ctx context.Context, r Runner, c Command, why string) (Result, error) {
+	res := r.Run(ctx, c)
+	if err := ctx.Err(); err != nil {
+		return res, fmt.Errorf("%s: %w", why, err)
+	}
+	return res, nil
 }

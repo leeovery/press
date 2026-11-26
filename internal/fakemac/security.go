@@ -13,6 +13,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -30,8 +31,11 @@ type Keychain struct {
 	// Identities are its valid codesigning identities.
 	Identities []Identity
 
-	once sync.Once
-	key  *ecdsa.PrivateKey
+	// unlocked is whether security unlock-keychain has unlocked it: until
+	// it has, codesign can't sign with its key.
+	unlocked atomic.Bool
+	once     sync.Once
+	key      *ecdsa.PrivateKey
 }
 
 // Identity is a codesigning identity: its certificate's SHA-1, its name, and
@@ -82,9 +86,13 @@ func (k *Keychain) unlock(password, path string) runner.Result {
 	if path != k.Path || !exists(path) {
 		return failed(50, "security: SecKeychainOpen "+path+": The specified keychain could not be found.")
 	}
-	if password != k.Password {
+	switch {
+	case k.unlocked.Load():
+		return ok("")
+	case password != k.Password:
 		return failed(51, "security: SecKeychainUnlock "+path+": The user name or passphrase you entered is not correct.")
 	}
+	k.unlocked.Store(true)
 	return ok("")
 }
 

@@ -16,9 +16,11 @@ import (
 // asking on the screen.
 const trialWait = 30 * time.Second
 
-// lockedKey is what codesign says where the key's partition list keeps it
-// from codesign without a dialog.
-const lockedKey = "errSecInternalComponent"
+// LockedKey is what codesign says where it can't use the signing keychain's
+// key: the keychain has locked again, or macOS is asking on the Mac's screen
+// to let codesign use the key, as its partition list doesn't let it without
+// a dialog.
+const LockedKey = "errSecInternalComponent"
 
 // TrySigning signs a copy of TrialProgram, a small binary, in scratch with
 // id, within 30 seconds, so a dialog asking to use the key fails a check
@@ -52,9 +54,9 @@ func (k *Keychain) trialFailure(id Identity, res runner.Result) error {
 			fmt.Sprintf("codesign didn't sign a trial copy with %s within %d seconds: macOS is likely asking on the Mac's screen to let codesign use the signing keychain's key", id.Name, int(trialWait.Seconds())),
 			fixes("security set-key-partition-list lets it, with no dialog", k.Fix),
 		)
-	case strings.Contains(said, lockedKey):
+	case strings.Contains(said, LockedKey):
 		return failure.Fail(
-			fmt.Sprintf("codesign can't use the %s key in the signing keychain (%s): its partition list likely doesn't let codesign use it with no dialog, which a session over SSH can't show", id.Name, lockedKey),
+			fmt.Sprintf("codesign can't use the %s key in the signing keychain (%s): its partition list likely doesn't let codesign use it with no dialog, which a session over SSH can't show", id.Name, LockedKey),
 			fixes("security set-key-partition-list lets it", k.Fix),
 		)
 	case said != "":

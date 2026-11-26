@@ -28,6 +28,7 @@ func TestRun_CheckRunsTheChecksOnTheMac(t *testing.T) {
 	env := map[string]string{"APPLE_SIGNING_PASSWORD": fakemac.Password, "PATH": "/usr/bin"}
 	trial := filepath.Join(t.TempDir(), "true")
 	writeFile(t, trial, "a small binary\n")
+	writeFile(t, filepath.Join(home, ".appstoreconnect", "private_keys", "AuthKey_KEY1234567.p8"), "a made-up key\n")
 	var out, errOut bytes.Buffer
 
 	code := cli.Run(t.Context(), cli.Process{
@@ -50,10 +51,10 @@ func TestRun_CheckRunsTheChecksOnTheMac(t *testing.T) {
 		"  signing keychain  opens, first on the search list",
 		"  Developer ID      Example Ltd (ABCDE12345)",
 		"  codesign          signs with it, asking nothing",
-		"press: devid.CheckNotary isn't built yet",
+		"  notarytool        signs in with App Store Connect key KEY1234567",
 	}
-	if got := strings.Split(strings.TrimRight(errOut.String(), "\n"), "\n"); code != 1 || !slices.Equal(got, want) {
-		t.Errorf("press check = %d, saying\n%s\nwant 1, saying\n%s", code, strings.Join(got, "\n"), strings.Join(want, "\n"))
+	if got := strings.Split(strings.TrimRight(errOut.String(), "\n"), "\n"); code != 0 || !slices.Equal(got, want) {
+		t.Errorf("press check = %d, saying\n%s\nwant 0, saying\n%s", code, strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 	logs, err := filepath.Glob(filepath.Join(home, "logs", "press-check-*.log"))
 	if err != nil || len(logs) != 1 {

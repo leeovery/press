@@ -51,7 +51,7 @@ func developerIDSteps() []Step {
 		{Verb: VerbSign, Does: "sign each app inside out, then each Mac binary", NeedsPreflight: never, Run: devid.Sign},
 		{Verb: VerbNotarise, Does: "send what ships to Apple's notary service and wait for its verdict", NeedsPreflight: never, Run: devid.Notarise},
 		{Verb: VerbStaple, Does: "staple Apple's ticket to each app that ships", NeedsPreflight: never, Run: devid.Staple},
-		{Verb: VerbVerify, Does: "check signatures, versions, tickets and Gatekeeper", NeedsPreflight: never, Run: devid.Verify},
+		{Verb: VerbVerify, Does: "check signatures, versions, tickets and Gatekeeper", NeedsPreflight: never, Run: verifyBuilt},
 		{Verb: VerbPackage, Does: "make the archives and check them unpacked", NeedsPreflight: never, Run: packageArchives},
 		{Verb: VerbSum, Does: "write the SHA-256 sums", NeedsPreflight: never, Run: devid.Sum},
 		{Verb: VerbKeep, Does: "keep the release with its commit, pruning old ones", NeedsPreflight: never, Run: devid.Keep},
@@ -75,8 +75,16 @@ func buildDeveloperID(ctx context.Context, j *job.Job) error {
 	return devid.Build(ctx, j, devid.Embed)
 }
 
+func verifyBuilt(ctx context.Context, j *job.Job) error {
+	return devid.Verify(ctx, j, devid.CheckBinary)
+}
+
 func packageArchives(ctx context.Context, j *job.Job) error {
-	return devid.Package(ctx, j, devid.VerifyArchive)
+	return devid.Package(ctx, j, verifyArchive)
+}
+
+func verifyArchive(ctx context.Context, j *job.Job, unpacked string, a config.Archive) error {
+	return devid.VerifyArchive(ctx, j, unpacked, a, devid.CheckBinary)
 }
 
 // hasEmbedded is a project with an app that ships in its binaries, which

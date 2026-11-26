@@ -71,7 +71,7 @@ func TestMac_ACommandItDoesntSimulateFailsTheTest(t *testing.T) {
 	}{
 		{name: "an unknown program", argv: []string{"curl", "https://example.com"}, want: "fakemac: unexpected command curl https://example.com"},
 		{name: "an unknown subcommand", argv: []string{"git", "push"}, want: "fakemac: unexpected command git push"},
-		{name: "a later slice's", argv: []string{"xcrun", "stapler", "staple", "kit.app"}, want: "fakemac: xcrun stapler staple kit.app isn't simulated yet (slice B)"},
+		{name: "a later slice's", argv: []string{"xcodebuild", "-version"}, want: "fakemac: xcodebuild -version isn't simulated yet (slice E)"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -209,7 +209,6 @@ func TestSecurity_TheSigningKeychain(t *testing.T) {
 		wantStdout string
 	}{
 		{name: "unlocked", argv: []string{"unlock-keychain", "-p", fakemac.Password, k}},
-		{name: "a wrong password", argv: []string{"unlock-keychain", "-p", "nope", k}, wantCode: 51},
 		{name: "the search list", argv: []string{"list-keychains", "-d", "user"}, wantStdout: "    \"" + k + "\"\n    \"" + filepath.Join(filepath.Dir(k), "login.keychain-db") + "\"\n"},
 		{
 			name: "its identities",
@@ -228,6 +227,22 @@ func TestSecurity_TheSigningKeychain(t *testing.T) {
 				t.Errorf("security %s = %d, %q, want %d, %q", tt.argv[0], res.Code, res.Stdout, tt.wantCode, tt.wantStdout)
 			}
 		})
+	}
+}
+
+func TestSecurity_AWrongPasswordFailsOnlyWhileTheKeychainIsLocked(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	unlock := func(password string) runner.Result {
+		return run(t, m, "security", "unlock-keychain", "-p", password, m.Keychain.Path)
+	}
+
+	locked := unlock("nope")
+	opened := unlock(fakemac.Password)
+	again := unlock("nope")
+
+	if locked.Code != 51 || !opened.OK() || !again.OK() {
+		t.Errorf("security unlock-keychain with a wrong password = %+v, the right one = %+v, then a wrong one = %+v, want 51, then 0 twice: an unlocked keychain takes any", locked, opened, again)
 	}
 }
 
