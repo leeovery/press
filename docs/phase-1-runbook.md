@@ -420,7 +420,7 @@ kit status
 
 Each once its proof has passed.
 
-- [ ] **Blocked: the old notary profiles** (2.2.2). These wait until rootshell's `scripts/deploy-vpn-host.sh` no longer notarises with `--keychain-profile "$NOTARY_PROFILE"` (its line 129). Changing that is rootshell's work, outside phase 1. Once it's done, and step 7's `press prepare` has notarised with the key, delete them. notarytool keeps a profile as a password item: service `com.apple.gke.notary.tool`, account `com.apple.gke.notary.tool.saved-creds.<profile>`.
+- [ ] **The old notary profiles** (2.2.2). Only `notarytool` is left, in the signing keychain. Nothing needs it: rootshell's script is upstream's and signs with its author's team.
 
 ```zsh
 for kc in ~/Library/Keychains/login.keychain-db ~/Library/Keychains/signing.keychain-db; do
@@ -453,7 +453,7 @@ comm -23 \
 ```
 
   It prints one SHA-1, the spare: `security delete-certificate -Z <that SHA-1> ~/Library/Keychains/login.keychain-db`.
-- [ ] **Blocked: the app-specific password** (1.2.7, 4.3.5). It waits on rootshell too, as the keychain profile `deploy-vpn-host.sh` notarises with signs in with it. Then revoke it at appleid.apple.com (Sign-In and Security, App-Specific Passwords), and delete its field:
+- [ ] **The app-specific password** (1.2.7, 4.3.5). Nothing needs it: revoke it at account.apple.com, Sign-In and Security, App-Specific Passwords.
 
 ```zsh
 op item edit 'Example Secrets' --vault vault 'Apple.notarytool-password[delete]'

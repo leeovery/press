@@ -11,8 +11,8 @@ Lee, 26 Nov: "let's do cleanup where appropriate. I don't want a load of old shi
 | Distribution Managed (cloud, made by an API key) | Kept: Xcode's cloud signing uses it for TestFlight. | — |
 | App Store Connect key "Old Key (Admin)" OTHER12345 | Revoke once Ferry's 0.3.0 is on TestFlight with the new key (spec 4.3.2). | done, 26 Nov: revoked after Ferry 0.3.0 reached TestFlight on key KEY1234567; local .p8 trashed |
 | The App Manager key THIRD12345 | Already revoked by Lee on 25 Nov. | 25 Nov |
-| The app-specific password for notarytool | Notarising with the key works (Switchboard, 26 Nov). **Blocked:** rootshell's `scripts/deploy-vpn-host.sh:129` still notarises with `--keychain-profile`; revoke once it moves to the key. | blocked |
-| The old notary profiles `sitrep` and `notarytool` in the keychains | Delete (spec 2.2.2). **Blocked** on rootshell, as above. | blocked |
+| The app-specific password for notarytool | Notarising with the key works (Switchboard, 26 Nov). Nothing of Lee's needs it: rootshell's `deploy-vpn-host.sh` is upstream's (Kit Knox's), signs with its author's team, and reads its profile from `NOTARY_PROFILE`, which nothing sets. Revoke at account.apple.com. | waiting on Lee |
+| The old notary profiles `sitrep` and `notarytool` in the keychains | Delete (spec 2.2.2). `sitrep` is already gone; `notarytool` is left in the signing keychain, and deleting it needs Lee's approval. | waiting on Lee |
 | The old steps' notes in the signing keychain | Deleted ("kit developer-id: codesign's partition list"). | 26 Nov |
 | `DEVELOPER_ID_P12_PASSWORD`, `NOTARYTOOL_PASSWORD`, `COMPOSER_PAT`, `RESEND_API_KEY_*` in `~/.secrets.zsh` | Removed with `kit reconcile … --remove` after each proof. | 26 Nov |
 | Homelab's `Mini/harvest` field and `~/.config/homelab/creds/harvest.json` | Deleted and trashed; Harvest reads Example Secrets' copy. | 26 Nov |
