@@ -148,10 +148,12 @@ scripts/personal-data-scan  # no personal data in the files or the history
   `00000000-0000-0000-0000-000000000000`, `Example Ltd`, `Someone`, `com.example.*` and
   `/Users/someone`. Real values live in kit-config alone. `DESIGN.md`, `docs/phase-1*.md`,
   `docs/secrets-rename.md` and `tools/` hold real values on purpose and are removed before the
-  repository goes public; `scripts/personal-data-scan` skips them and nothing else. The history
-  before the Go press's first commit (the first to add `.agntc/manifest.json` or `go.mod`) is
-  scrubbed then too, so the scan reads the history from that commit on, every commit message
-  among it.
+  repository goes public; `scripts/personal-data-scan` skips them and nothing else. The Python
+  press's history, before the first commit whose tree holds `go.mod` or `.agntc/manifest.json`,
+  is scrubbed then too. So the scan reads the commits that HEAD, a tag or a remote-tracking ref
+  reaches, from the Go press's first on, every commit message among them: what the checked-out
+  branch and its tags carry, and what GitHub held at the last fetch, but not another local
+  branch, so push from the branch scanned. It refuses a shallow repository.
 
 ## Test isolation
 
