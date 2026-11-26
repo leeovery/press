@@ -1,0 +1,182 @@
+# CLAUDE.md
+
+Guidance for Claude Code working in this repository.
+
+press builds, signs, notarises and ships a project's release on a Mac. A project says what it
+builds and ships in `.press.toml`; `account.toml` and `machine.toml`, in `~/.config/press` or the
+folder `PRESS_CONFIG_DIR` names, say whose Apple and GitHub accounts it releases for and how this
+Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in pre_tag and
+`press upload` in post_release.
+
+- `DESIGN.md` holds the decisions; `docs/phase-2-plan.md` is the build plan the Go press follows,
+  slice by slice. Where this file and the plan differ, this file says why.
+- Go style is the go-* skills in `.claude/skills` (go-architecture, go-actions, go-errors,
+  go-types, go-interfaces, go-concurrency, go-testing, go-quality), installed with agntc
+  (`.agntc/manifest.json`). Follow them in every change. Where the plan disagrees with a skill,
+  the skill wins, and the change says so.
+
+## Layout
+
+`cmd/press` holds `main`. Everything else lives under `internal/`, one package per job.
+
+- `cmd/press/main.go` reads the process once, its arguments, environment, folders, streams,
+  zone and pid, builds the real runner and HTTP client, and exits with `cli.Run`'s code. Nothing
+  else reads the process. A first SIGINT, SIGTERM or SIGHUP ends the run, which stops its
+  commands and says so. A second Ctrl-C ends press at once; a further SIGHUP or SIGTERM, as a
+  closing terminal sends SIGHUP twice, stays caught, so press finishes stopping its commands.
+- `internal/cli`: the cobra commands, their flags and arguments, each calling `cli.Verbs`; the
+  one renderer of errors (`Show`); the help, written by hand to fit 80 columns.
+- `internal/failure`: typed errors (`failure.Error{Kind, What, Fix, Err}`) and `ExitCode`, the one
+  table of exit codes: 0 done, 1 failed, 2 usage, 3 config, 4 waiting, 130 interrupted.
+- `internal/logs`: the run's transcript, every line said to stderr and the run's log; pruning.
+- `internal/runner`: the one place a process starts (`Command`, `Result`, `Runner`, `Exec`,
+  `WithLog`, `Must`); `internal/runner/runnertest` is its scripted fake for unit tests.
+- `internal/format` words values (durations, times); `internal/shell` quotes a command line as a
+  shell reads it. Each is the one owner of its words.
+- `internal/buildinfo`: the version, stamped with `-ldflags "-X …/internal/buildinfo.Version=…"`.
+- `internal/testguard`: the test guard and the source guards (Test isolation).
+
+## The seams
+
+- **Only `internal/runner` starts a process.** It alone imports `os/exec`; `os.StartProcess` and
+  `syscall.Exec` are its too. testguard's source guard pins it.
+- **Every command is logged through `runner.WithLog`:** `$ <argv>`, then its output, then
+  `(exit <code>)`. A secret command (`security unlock-keychain -p …`, and the `zsh -fc` that
+  reads the password file) is logged as `$ <name> … (secret)` and its code, nothing else, and
+  fails `Must` with press's words alone. A command's `Input` is never logged. `Command` prints
+  as the log writes it, under `%v`, `%#v`, slog and `encoding/json` alike, so a command logged,
+  printed or marshalled whole can't leak a secret argument, its `Input` or its `Env`.
+- **`Exec` runs each command in a session of its own,** so in a process group of its own away from
+  press's terminal: a program opening `/dev/tty`, as ssh asking for a passphrase does, fails at
+  once rather than stopping for good. Stdin is `Input` or `/dev/null`; the environment is
+  `Exec.Env` plus `Command.Env`, or `Command.Env` alone with `CleanEnv`; the program is found on
+  that environment's `PATH`, or, named by a relative path, in `Dir`.
+- **How a command ended is read from its process first,** whatever os/exec's error, in one
+  place (`outcome`):
+  - exited on its own: its exit code, even where what it started held its output past a
+    deadline;
+  - killed by SIGKILL once press killed its group for its timeout: code 124, "<name> didn't
+    finish within N seconds";
+  - killed by press as ctx ended: -1, saying ctx's error, which callers turn into an interrupt, as
+    is a run whose ctx had ended before it began, which runs nothing;
+  - killed by any other signal, its own SIGSEGV racing a timeout among them: -1, saying which;
+  - no process: it couldn't start, code 126, saying why. A missing program is 127.
+
+  The reason is the last line of its stderr, and reaches the log, streamed or not.
+- **What a command leaves behind:** output is copied over press's own pipes, both streams at
+  once. What holds it more than 5 seconds past the program's end, or past a timeout or cancel, is
+  killed with the group, and the copies get a second to drain what was written before the kill;
+  a daemon that let the output go, as git's credential cache does, is left to run. Accepted: an
+  orphan in a session or group of its own that holds the output escapes the kill (its reads are
+  closed all the same), and with `Input` the hold can run to two waits.
+- **The signing keychain's password reaches no command:** once F2 has read `password_variable`,
+  the runner is `Exec.Withhold(name)`, so no child, nor the build scripts Xcode logs, inherits it.
+- **A wait with an exit kind of its own** (Apple's notarising or processing, the tap's run: exit 4)
+  counts its own time and fails with `failure.Waitingf`. It is never a context deadline passed
+  through `Must`: that reads as the run's interrupt, or the command's failure, and loses exit 4.
+- **HTTP is in-process,** through the `*http.Client` main builds from a clone of
+  `http.DefaultTransport`. The App Store Connect token lives in a request header, never in a
+  log, an error or a command.
+
+## Gates
+
+While working, run these with the tests of what you changed alone, as
+`scripts/test-isolated ./internal/runner/...`. Once a change is finished, before its PR is marked
+ready and before merging, run them all on the whole, each passing clean. `scripts/gate` does, in
+this order, and records a clean tree that passes, so a release finds the record and doesn't run
+them again (`scripts/gated`, mint's pre_tag). In an orchestrated change that whole run is the
+orchestrator's, on the merged whole; its implementers run what they changed.
+
+```bash
+gofmt -l .                  # must print nothing
+go vet ./...
+scripts/test-isolated       # every test, race detector on, isolated: see Test isolation
+golangci-lint run           # go-quality's drop-in (.golangci.yml)
+go build ./...
+scripts/personal-data-scan  # no personal data in the files or the history
+```
+
+`.golangci.yml` is go-quality's drop-in. Its depguard domain is `internal/config`,
+`internal/version`, `internal/mintcfg` and `internal/tap`, which never import `os/exec`,
+`net/http`, cobra, `internal/runner` or `internal/logs`. forbidigo lets `cmd/press/main.go` and
+`internal/testguard` read and exit the process, and nothing else.
+
+## House rules
+
+- **Go 1.27, standard library first.** The dependencies are `spf13/cobra` and
+  `BurntSushi/toml`, nothing else. No helper or utility libraries: no `testify`, no `lo`.
+- **Errors say what's wrong and how to put it right.** `What` in press's words for what it was
+  doing, lower case, no closing punctuation; the fix rides on the error (`failure.Fail(what,
+  fix)`), and the renderer shows it on a line of its own: `press: <what>`, then `fix: <fix>`.
+  The fix is apart, as go-errors prescribes, because it's the error's, its layout the renderer's:
+  a message stays one fact a caller can wrap or match, a fix can be read and tested on its own,
+  and a renderer that isn't text shows it its own way.
+  An outside tool's failure is said inside press's words (`runner.Must`). Wrap with `%w`, handle
+  an error once, and pin whole messages in tests.
+- **Schema 1 is frozen.** Code that reads it changes only to fix a bug proven against a real old
+  tag. Schema 2 keys are only ever added, never renamed.
+- **Comments are rare and earned:** only what the code can't say, such as a non-obvious
+  constraint, or something that looks wrong but was proven right (say so). Never narration.
+- **Nothing personal, ever,** in code, tests, fixtures, docs or commit messages: the repository
+  goes public with its history. Use team `ABCDE12345`, App Store Connect key `KEY1234567`, issuer
+  `00000000-0000-0000-0000-000000000000`, `Example Ltd`, `Someone`, `com.example.*` and
+  `/Users/someone`. Real values live in kit-config alone. `DESIGN.md`, `docs/phase-1*.md`,
+  `docs/secrets-rename.md` and `tools/` hold real values on purpose and are removed before the
+  repository goes public; `scripts/personal-data-scan` skips them and nothing else. The history
+  before the Go press's first commit (the first to add `.agntc/manifest.json` or `go.mod`) is
+  scrubbed then too, so the scan reads the history from that commit on, every commit message
+  among it.
+
+## Test isolation
+
+No test touches the real network, environment, home folder, config, keychains, keys or programs.
+Ever. Only the smoke test, build tag `smoke`, runs real tools.
+
+- **Inject** what a test needs: a runner (`runnertest`), clocks, a `getenv`, a home folder and a
+  `PATH` of its own. Write files under `t.TempDir()`; set variables with `t.Setenv`.
+- **Every package with tests** runs them through `internal/testguard`, in a `TestMain` of that one
+  statement: `func TestMain(m *testing.M) { testguard.Main(m) }`. Before the tests, it:
+  - points `HOME` and XDG's folders into a throwaway root;
+  - clears `PRESS_*`, `MINT_*`, `APPLE_*`, `GH_*`, `GITHUB_*`, `GIT_*`, `HOMEBREW_*`, `TMUX*` and
+    `*_PROXY`;
+  - puts only stubs on `PATH` (`stubbed`, in `internal/testguard/stubs.go`);
+  - lets `http.DefaultTransport`, and transports cloned from it, dial loopback, and unix sockets
+    in the temporary folder, alone.
+- **testguard fails the run, even when every test passed,** when a stub ran, a dial was blocked,
+  the real `account.toml` or `machine.toml` changed, anything in `~/.appstoreconnect/private_keys`
+  changed, or the real signing keychain's size or modification time did. It doesn't watch the
+  cache and logs folders, which a real release beside the tests writes; the sandbox denies the
+  tests any write there.
+- **testguard's source guards** (`source_test.go`) fail on: a package with tests without that
+  `TestMain`, but the smoke test's files built under its tag; `os/exec` or another way to start a
+  process outside `internal/runner`; the process read outside `cmd/press` and `testguard`; the
+  environment changed outside `testguard`, or read as a package initialises; `fakemac`,
+  `runnertest` or `asctest` imported outside tests; an `http.Transport` made from scratch;
+  `os/user`; a grab-bag package name; and a table's rows run outside `t.Run`.
+- **`scripts/test-isolated` is the test gate:** every test, race detector on, inside a macOS
+  sandbox (`scripts/isolation.sb`) that denies the network beyond loopback, unix sockets outside
+  the temporary folder, writes into the home but Go's caches, into press's real config, cache and
+  logs folders, the keychains and the App Store Connect keys, and into the folders on `PATH`, and
+  running the real codesign, security, xcrun, xcodebuild, spctl, xattr, ditto, plutil, lipo, gh
+  and git, and xcodebuild, notarytool and stapler where xcrun and the shims lead, in Xcode and
+  the Command Line Tools. It unsets the variables testguard clears before anything starts, and fetches modules
+  outside the sandbox first. Each run first proves the sandbox holds (`--self-check` does only
+  that). On macOS without `sandbox-exec`, the tests don't run.
+- **A real process's test waits on the real clock,** since a synctest bubble can't host one:
+  `Exec`'s tests run the test binary again as their helper, and wait on a handshake, bounded by a
+  deadline only a broken runner reaches. Every other wait is in a bubble. The test that a command
+  has no terminal gives its helper a pseudo-terminal of its own, so it proves it with or without
+  one around the tests.
+- **The scripts run under macOS's own bash 3.2** as well as a newer one: an array is expanded as
+  `${a[@]+"${a[@]}"}`, as 3.2 calls an empty one unbound under `set -u`.
+- **Never loosen a guard to make a test pass.** A test that needs what a guard blocks is a
+  finding: inject it instead.
+
+## Releasing
+
+Releases are the maintainer's alone: never tag or release. Today's Python press releases the first Go press
+(0.1.0); from then on the installed Go press releases the next, through mint (`./release`), its
+pre_tag running `scripts/gated` before `press prepare`. `docs/phase-2-plan.md` §6 holds the
+bootstrap and its recovery: for one verb, `go run ./cmd/press <verb> [<args>]` from a checkout at
+the fix; for a whole release, the checkout's press built into a folder put first on `PATH` before
+`./release`.

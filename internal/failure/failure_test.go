@@ -1,0 +1,126 @@
+package failure_test
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"testing"
+
+	"github.com/leeovery/press/internal/failure"
+)
+
+func TestExitCode_MapsEachKind(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		err  error
+		want int
+	}{
+		{name: "no error", err: nil, want: 0},
+		{name: "a failure", err: failure.Fail("the signing keychain won't open", ""), want: 1},
+		{name: "a usage error", err: failure.Usagef("a ref comes after a version"), want: 2},
+		{name: "a config error", err: failure.Configf(".press.toml", "schema 3 is newer than this press reads (1 and 2)"), want: 3},
+		{name: "a wait run out", err: failure.Waitingf("Apple hasn't finished notarising"), want: 4},
+		{name: "an interrupt", err: failure.Interrupted(errors.New("signal: killed")), want: 130},
+		{name: "a wrapped cancel", err: fmt.Errorf("can't archive the app: %w", context.Canceled), want: 130},
+		{name: "a cancel wrapped in a failure", err: failure.Failf("can't sign kit: %w", context.Canceled), want: 130},
+		{name: "a wrapped config error", err: fmt.Errorf("load: %w", failure.Configf("account.toml", "apple.team is missing")), want: 3},
+		{name: "an error press didn't make", err: errors.New("disk full"), want: 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := failure.ExitCode(tt.err); got != tt.want {
+				t.Errorf("ExitCode(%v) = %d, want %d", tt.err, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestError_SaysWhatAndCarriesTheFixApart(t *testing.T) {
+	t.Parallel()
+	err := failure.Fail(
+		"the signing keychain isn't first on the keychain search list, where codesign finds its key whatever --keychain names",
+		"kit status apple-signing says what's wrong, and kit apply puts it right.",
+	)
+
+	e, ok := errors.AsType[*failure.Error](err)
+	if !ok {
+		t.Fatalf("Fail() = %T, want a *failure.Error", err)
+	}
+	if want := "the signing keychain isn't first on the keychain search list, where codesign finds its key whatever --keychain names"; err.Error() != want {
+		t.Errorf("Fail().Error() = %q, want %q", err.Error(), want)
+	}
+	if want := "kit status apple-signing says what's wrong, and kit apply puts it right."; e.Fix != want {
+		t.Errorf("Fail().Fix = %q, want %q", e.Fix, want)
+	}
+}
+
+func TestFailf_WrapsWhatItsWVerbNames(t *testing.T) {
+	t.Parallel()
+	cause := fmt.Errorf("open /Users/someone/.secrets.zsh: %w", fs.ErrPermission)
+
+	err := failure.Failf("can't read the password file: %w", cause)
+
+	if !errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Failf(%%w) = %v, want it to wrap fs.ErrPermission", err)
+	}
+	if want := "can't read the password file: open /Users/someone/.secrets.zsh: permission denied"; err.Error() != want {
+		t.Errorf("Failf(%%w).Error() = %q, want %q", err.Error(), want)
+	}
+}
+
+func TestFailf_WithoutWWrapsNothing(t *testing.T) {
+	t.Parallel()
+
+	err := failure.Failf("can't read the password file: %v", fs.ErrPermission)
+
+	if errors.Is(err, fs.ErrPermission) {
+		t.Errorf("Failf(%%v) = %v, want it to wrap nothing", err)
+	}
+}
+
+func TestInterrupted_SaysInterruptedAndKeepsWhatTheStopLeft(t *testing.T) {
+	t.Parallel()
+	cause := fmt.Errorf("can't archive the app: %w", context.Canceled)
+
+	err := failure.Interrupted(cause)
+
+	if err.Error() != "interrupted" || !errors.Is(err, context.Canceled) {
+		t.Errorf("Interrupted(%v) = %q, wrapping the cancel %v, want %q wrapping it", cause, err.Error(), errors.Is(err, context.Canceled), "interrupted")
+	}
+}
+
+func TestConfigf_NamesTheFileFirst(t *testing.T) {
+	t.Parallel()
+
+	err := failure.Configf("/Users/someone/.config/press/account.toml", "apple.team %q isn't ten capitals and digits", "abc")
+
+	if want := `/Users/someone/.config/press/account.toml: apple.team "abc" isn't ten capitals and digits`; err.Error() != want {
+		t.Errorf("Configf().Error() = %q, want %q", err.Error(), want)
+	}
+}
+
+func TestKind_NamesEachKind(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		kind failure.Kind
+		want string
+	}{
+		{kind: failure.KindFailed, want: "failed"},
+		{kind: failure.KindUsage, want: "usage"},
+		{kind: failure.KindConfig, want: "config"},
+		{kind: failure.KindWaiting, want: "waiting"},
+		{kind: failure.KindInterrupted, want: "interrupted"},
+		{kind: failure.Kind(9), want: "Kind(9)"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.kind.String(); got != tt.want {
+				t.Errorf("Kind(%d).String() = %q, want %q", int(tt.kind), got, tt.want)
+			}
+		})
+	}
+}

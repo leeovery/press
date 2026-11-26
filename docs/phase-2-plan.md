@@ -1,0 +1,1439 @@
+# press phase 2: the build plan
+
+Phase 2 rebuilds press as a Go CLI in this repository, `leeovery/press`, which stays private until the README slice. The decisions are in `DESIGN.md`, decisions 6 to 10, and this plan builds them. Phase 1's names (`docs/phase-1.md`) are used exactly as they are:
+- `APPLE_SIGNING_PASSWORD`;
+- the signing keychain, `~/Library/Keychains/signing.keychain-db`;
+- kit's `apple-signing` step;
+- the App Store Connect key, which notarises too, in `[app_store_connect]` (`key_id`, `issuer`, `key`);
+- no notary profile.
+
+Implementer agents build from this plan, slice by slice, some in parallel, without asking. Each slice says:
+- what to build;
+- the files it may touch;
+- what it depends on;
+- the tests it must have;
+- the calls already made.
+
+Where the design left a choice open, this plan makes it in one line marked **Call**, with its reason.
+
+What it was written from:
+- the Python press: kit-config's `macbook/home/bin/press`, 2,481 lines, and `macbook/home/.local/share/press/press_test.py`, 2,248 lines;
+- phase 1's change to it, kit-config branch `phase-1-signing`, commit 3ffd6ca;
+- the machine config, before and after phase 1;
+- every project's `.press.toml` and `.mint.toml`;
+- tick's GoReleaser workflow and portal's `scripts/release-*`;
+- the tap, `leeovery/homebrew-tools`;
+- switchboard's, kit's and stitch's conventions, and the house Go skills in `~/Code/agentic-skills/go/skills/`.
+
+## 0. Rules for every slice
+
+- **Go 1.27** (`go 1.27`, as kit, stitch and switchboard have it). The module is `github.com/leeovery/press`. `cmd/press` holds `main`, and everything else lives under `internal/`, one package per job.
+- **Dependencies:** `github.com/spf13/cobra` and `github.com/BurntSushi/toml`, nothing else outside the standard library.
+  - **Call:** cobra and BurntSushi/toml, as kit and switchboard use them. Stitch's pflag and go-toml/v2 are the other house pair. The cobra pair is used by two of the three Go CLIs press releases, and `MetaData.Undecoded` gives the strict refusal of unknown keys that press needs.
+- **Gates**, which CLAUDE.md lists and `scripts/gate` runs: `gofmt -l .` prints nothing, `go vet ./...`, `scripts/test-isolated`, `golangci-lint run`, `go build ./...` and `scripts/personal-data-scan`. `.golangci.yml` is go-quality's drop-in (`go-quality/references/golangci.yml`), as stitch's is, with depguard's domain named in §3.4.
+- **Test isolation** as switchboard does it (§3.3):
+  - `testguard.Main` in every package with tests;
+  - the sandbox;
+  - no real tool ever runs in the default suite.
+
+  Only the smoke test, build tag `smoke`, touches real tools.
+- **Nothing personal** in code, tests, fixtures, docs or commit messages, because the repo goes public with its history. Use:
+  - team `ABCDE12345`;
+  - App Store Connect key `KEY1234567`;
+  - issuer `00000000-0000-0000-0000-000000000000`;
+  - `Example Ltd`, `Someone`, `com.example.*`, `/Users/someone`.
+
+  Real values live only in kit-config.
+- **Errors say what's wrong and how to put it right,** in one message, as today's press does: "The signing keychain isn't first on the keychain search list, where codesign finds its key whatever --keychain names. kit status apple-signing says what's wrong, and kit apply puts it right."
+  - Tests pin whole messages.
+  - Wrap with `%w`, and handle an error once.
+  - An outside tool's failure is always said inside press's words for what it was doing.
+- **Tests:**
+  - the standard `testing` package;
+  - tables where the rows differ only by data;
+  - names of the form `TestSubject_Behaviour`;
+  - `t.Parallel()` except where a test changes the process;
+  - every wait in a `testing/synctest` bubble.
+- **One slice, one branch, one PR** into main in its own repo, marked ready, with the gates passing.
+- **Schema 1 is frozen.** Code that reads it changes only to fix a bug proven against a real old tag. Schema 2 keys are only ever added, never renamed.
+
+## 1. The CLI
+
+### 1.1 Verbs
+
+Today's names are kept. Mint runs `check` in preflight, `prepare` in pre_tag and `upload` in post_release.
+
+| Verb | Arguments | Does |
+|---|---|---|
+| `press check` | `[<version>]` | Checks this Mac can sign and notarise. In a project, it also checks the config, the checkout, the files the worktree needs, the tap template and, for App Store projects, Xcode and App Store Connect. It changes nothing. |
+| `press build` | `[<version> [<ref>]]` | Builds HEAD, or the ref, in a worktree of its own. App Store projects archive and export an .ipa. |
+| `press sign` | `[--dev] [<folder>]` | Signs what was built, inside out. With a folder, it signs the parts `.press.toml` lists found there. `--dev` signs with no timestamp, for everyday builds. |
+| `press notarise` | | Sends what ships to Apple's notary service with the App Store Connect key, and waits for its verdict. |
+| `press staple` | | Staples the ticket to each app that ships. |
+| `press verify` | `[--dev] [<folder>]` | Checks signatures, versions, tickets and Gatekeeper. `--dev` skips the ticket and Gatekeeper. |
+| `press package` | | Makes the archives, then unpacks each and checks it. |
+| `press sum` | | Writes the SHA-256 sums. |
+| `press keep` | | Keeps the release with its commit, and prunes kept releases over 30 days old. |
+| `press prepare` | `[<version> [<ref>]]` | Runs check (quiet), build, then every step of the project's pipeline, then keep. This is mint's pre_tag. |
+| `press upload` | `[<version>] [--dry-run]` | Uploads the kept release, building the tag again if what's kept doesn't fit it. Developer ID projects then tell the tap. App Store projects upload to TestFlight and wait on Apple's processing. |
+| `press version` | | Prints `press version <version>`, as `press --version` does. |
+| `press help` | `[<verb>]` | Shows help, or one verb's help. Bare `press`, `--help` and `-h` do the same. |
+
+- The steps `sign`, `notarise`, `staple`, `verify`, `package` and `sum` apply only to Developer ID projects. On an App Store project each fails with exit 1, as today: "press sign doesn't apply to an App Store project: Xcode signs the app as it archives it, and App Store Connect checks it once it's uploaded. press prepare archives and keeps it; press upload sends it."
+- A step run alone reads the project config from the worktree built (`<work>/tree/.press.toml`), so it uses the config of the commit built.
+
+### 1.2 Flags
+
+| Flag | Verbs | Meaning |
+|---|---|---|
+| `--dev` | sign, verify | No secure timestamp, no ticket, no Gatekeeper: for builds that never leave the Mac. sitrep's `app/build` and spaceman's `scripts/build` run `press sign --dev <folder>`, and that keeps working unchanged. |
+| `--dry-run` | upload | Says what would go up, be built again or be sent to the tap, and sends nothing. |
+| `--help`, `-h` | all | The verb's help, on stdout, exit 0. |
+| `--version` | root | Same as `press version`. |
+
+- A ref comes only after a version (`press build 1.2.3 v1.2.3`). A ref alone is a usage error, "a ref comes after a version".
+- Cobra settings: `SilenceErrors`, `SilenceUsage`, and `CompletionOptions.DisableDefaultCmd = true`.
+- Help texts fit 80 columns.
+
+### 1.3 Environment
+
+| Variable | Read for |
+|---|---|
+| `MINT_NEW_VERSION` | The version when none is given. Its presence also means press runs under mint, so the latest-release check is asked 5 times, 3 seconds apart, as today. |
+| `MINT_VERSION_TAG` | The tag. Without it, the tag is `v<version>`. |
+| `MINT_PREVIOUS_VERSION`, `MINT_BUMP`, `MINT_DRY_RUN` | Not read. Mint runs no hooks on a dry run. |
+| `PRESS_CONFIG_DIR` | The folder holding `account.toml` and `machine.toml`. Default `~/.config/press`. |
+| the machine's `password_variable` (`APPLE_SIGNING_PASSWORD`) | The signing keychain's password, tried before the password file. |
+| `HOME` | Expands `~` in config paths. |
+| `PATH` | Where tools are found. Xcode runs with Apple's folders first. |
+
+Only `cmd/press/main.go` reads the process. Everything below it is handed `Getenv`, the home folder, the temp folder and the streams.
+
+### 1.4 Exit codes
+
+| Code | Meaning |
+|---|---|
+| 0 | Done. |
+| 1 | Failed: the message says what's wrong and the fix. |
+| 2 | Usage: a command line press can't read. Help follows on stderr. |
+| 3 | Config: `.press.toml`, `account.toml` or `machine.toml` is missing, unreadable or invalid. The message names the file and the key. |
+| 4 | Waiting: Apple hasn't finished notarising or processing, or the tap's run is still going, within press's wait. Running the same command again picks it up. |
+| 130 | Interrupted: Ctrl-C or SIGTERM, wherever it lands. |
+
+`failure.ExitCode(err)` is the one table. Nothing else picks a code.
+
+### 1.5 What it says, and its logs
+
+These carry over from today's press:
+- **Every line goes to stderr and to the run's log.** Mint shows the stderr of a hook that fails.
+- **Where the log is:**
+  - A release's log is `<logs>/<name>-<version>.log`, shared by every verb of that release.
+  - Any other run, such as `sign --dev`, logs to `<logs>/<name>-<verb>-<yyyymmdd-hhmmss>.log`.
+  - Logs are pruned at 30 days, and only this project's.
+- **Privacy:** the folder is 0700 and each file 0600.
+- **The header line:** `== press <args>, <time>, logged to <path>`, said on stderr except by `check`.
+- **Commands in the log:** each command is logged as `$ <argv>`, followed by its output.
+  - A secret command is logged as `$ <name> … (secret)`, with no output.
+  - A command's standard input is never logged.
+  - The App Store Connect token never passes through a command.
+- **Failures:** the last line is `press: <message>`.
+- **Help** goes to stdout.
+- **Same folders as before:** press keeps today's cache and log layout. So Go press finds a release the Python press kept, and the reverse.
+
+## 2. Config, schema 2
+
+### 2.1 The files, and where they live
+
+| File | Where | Holds |
+|---|---|---|
+| `.press.toml` | each project's root, committed | What the project builds and ships: its builds and its outputs. |
+| `account.toml` | `~/.config/press/` (or `$PRESS_CONFIG_DIR`) | Facts about Lee's Apple and GitHub accounts, the same on every Mac: the team, the identity kinds, the App Store Connect key, the tap. |
+| `machine.toml` | `~/.config/press/` (or `$PRESS_CONFIG_DIR`) | What can differ between Macs: the keychain path, the password's variable and file, the folders, and how this Mac puts things right. Optional: without it, every key takes its default. |
+
+- **Call:** two files in one folder, not one file with sections.
+  - The account file holds only shared facts. So it is identical on every Mac and can be copied or shared whole.
+  - The machine file holds per-Mac paths and kit's fix hints, so editing it never touches the shared facts.
+  - Each file fails with its own name.
+- In kit-config both live in `macbook/home/.config/press/`. Phase 1 (1.3.4) declares signing for the MacBook only, and the Studio is made from the MacBook's declarations.
+- **Call:** every file press reads carries `schema = 2`. A `.press.toml` without `schema` is schema 1. `account.toml` and `machine.toml` must say `schema = 2`.
+  - Reason: one number names one generation of press's files, so nobody has to remember which file is on which count.
+- Go press never reads the old `~/.config/press/config.toml`. Finding it without `account.toml`, press fails with exit 3: "~/.config/press has config.toml, the Python press's config, and no account.toml: press 2 reads account.toml and machine.toml (docs/phase-2-plan.md §2.2, §2.3)."
+
+### 2.2 account.toml
+
+```toml
+# press's account config: the Apple and GitHub accounts press releases for.
+# The same on every Mac. machine.toml says what is this Mac's.
+schema = 2
+
+[apple]
+# Every signature is checked to be of this team, and Xcode archives for it.
+team = "ABCDE12345"
+# The kind of identity Mac software shipped outside the App Store is signed
+# with: the signing keychain holds one valid identity of it.
+developer_id = "Developer ID Application"
+# The kind Xcode archives App Store builds with, from the same keychain.
+development = "Apple Development"
+
+[app_store_connect]
+# The team key, "press", with Admin access. Mac projects notarise with it,
+# Xcode signs and uploads App Store builds with it, and press asks Apple's
+# API with it. Admin, because with App Manager, Xcode's cloud signing can't
+# make the distribution certificate.
+key_id = "KEY1234567"
+issuer = "00000000-0000-0000-0000-000000000000"
+# Where the .p8 is: Apple's own path unless given.
+# key = "~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8"
+
+[tap]
+# The Homebrew tap a formula or cask output is written to, and the workflow
+# that writes it, started by a repository_dispatch of this event.
+repo = "leeovery/homebrew-tools"
+workflow = "write-formula.yml"
+event = "write-formula"
+```
+
+| Key | Type | Default | Rule |
+|---|---|---|---|
+| `schema` | integer | required | `2` |
+| `apple.team` | string | required | `^[A-Z0-9]{10}$` |
+| `apple.developer_id` | string | `"Developer ID Application"` | not empty |
+| `apple.development` | string | `"Apple Development"` | not empty |
+| `app_store_connect.key_id` | string | required | `^[A-Z0-9]{10}$`. This refuses phase 1's placeholder `NEWKEYID`, as phase 1 intends. |
+| `app_store_connect.issuer` | string | required | lower-case UUID |
+| `app_store_connect.key` | path | `~/.appstoreconnect/private_keys/AuthKey_<key_id>.p8` | absolute or from `~/` |
+| `tap.repo` | string | required if `[tap]` is there | `owner/name` |
+| `tap.workflow` | string | `"write-formula.yml"` | ends `.yml` or `.yaml` |
+| `tap.event` | string | `"write-formula"` | not empty |
+
+- `[tap]` is optional. A project with a formula or cask output fails `check` and `upload` without it, saying what to add.
+- Unknown keys are refused, naming the file and the key.
+- In kit-config, slice R writes the real file. It copies `team` and `issuer` from kit-config's current `macbook/home/.config/press/config.toml`, and takes `key_id` from phase 1's hands-on session (the value that replaces `NEWKEYID`).
+
+### 2.3 machine.toml
+
+```toml
+# press's machine config: what is this Mac's. Every key has a default.
+schema = 2
+
+[signing]
+# kit's apple-signing step makes the keychain, holding the Developer ID and
+# Apple Development identities, never locking, first on the search list.
+# press unlocks it with the password in this variable, else the one the
+# file sets, which kit secret sync writes.
+keychain = "~/Library/Keychains/signing.keychain-db"
+password_variable = "APPLE_SIGNING_PASSWORD"
+password_file = "~/.secrets.zsh"
+
+[folders]
+# Kept releases, a folder a project, pruned at 30 days; and the logs.
+cache = "~/Library/Caches/press"
+logs = "~/Library/Logs/press"
+
+[fixes]
+# Said after what's wrong, so each failure names how this Mac puts it right.
+signing = "kit status apple-signing says what's wrong, and kit apply puts it right."
+app_store_connect = "kit secret sync writes it from 1Password."
+```
+
+| Key | Default | Rule |
+|---|---|---|
+| `signing.keychain` | `~/Library/Keychains/signing.keychain-db` | absolute or from `~/` |
+| `signing.password_variable` | `APPLE_SIGNING_PASSWORD` | `^[A-Za-z_][A-Za-z0-9_]*$` |
+| `signing.password_file` | none | absolute or from `~/` |
+| `folders.cache` | `~/Library/Caches/press` | absolute or from `~/` |
+| `folders.logs` | `~/Library/Logs/press` | absolute or from `~/` |
+| `fixes.signing` | none | Said after any failure about the keychain or either identity. |
+| `fixes.app_store_connect` | none | Said after any failure reading or signing in with the key. |
+
+### 2.4 .press.toml, schema 2
+
+A project is a set of outputs, built by declared builds, in one worktree model.
+
+**Top-level keys:**
+
+| Key | Type | Default | Rule |
+|---|---|---|---|
+| `schema` | integer | required | `2` |
+| `name` | string | required | `^[A-Za-z0-9][A-Za-z0-9._-]*$`. Names the cache folder and the logs. |
+| `worktree_include` | list of paths | `[]` | Untracked files the build needs, copied from the checkout into the worktree before it builds. See the rules below. |
+
+**Builds:**
+
+| Table | Key | Type | Default | Rule |
+|---|---|---|---|---|
+| `[[app]]` | `path` | string | required | ends `.app`, no `/` |
+| | `identifier` | string | required | the bundle's `CFBundleIdentifier` |
+| | `entitlements` | path in repo | none | |
+| | `build` | list of commands | required | `sh -c` in the worktree; templates `{version} {out} {dir} {temp} {team}`, each shell-quoted |
+| | `embed` | path in repo | none | Signed as built, then zipped into the tree at this path before the binaries build (switchboard). |
+| `[[app.inside]]` | `path`, `identifier`, `entitlements` | | | Signed before their app, in order. The path is inside the app. |
+| `[binary]` | `kind` | `"go"` or `"other"` | required | `go`: built with Go's settings cleared and its build info checked. `other`: the command alone, with its Mach-O architecture checked by `lipo -archs`. |
+| | `identifier` | string | required | codesign's identifier for a bare binary |
+| | `targets` | list | required | distinct, among `darwin/arm64`, `darwin/amd64`, `linux/arm64`, `linux/amd64` |
+| | `build` | command | required | templates as `[[app]]`, plus `{os} {arch}` |
+| | `version` | string | required | what `<binary> <version_flags>` prints; template `{version}` |
+| | `version_flags` | string | `"--version"` | split as a shell would |
+| | `tags` | list | `[]` | go only: exactly the build tags the build info must show |
+| | `cgo` | bool | `false` | go only: `CGO_ENABLED=1` where true |
+| `[xcode]` | `project` | path | required | an `.xcodeproj` in the repo |
+| | `scheme` | string | required | |
+| | `platform` | string | `"iOS"` | only `"iOS"` for now |
+| `[package]` | `name` | string | required with apps or a binary | ends `.tar.gz` or `.zip`. Templates `{version}`, and `{os}` with `{arch}` together for one archive per target. |
+| | `checksums` | string | none | one sums file, `{version}`. Without it, each archive gets a `.sha256`, kept but never uploaded. |
+
+**Outputs:**
+
+| Table | Key | Default | Rule |
+|---|---|---|---|
+| `[output.formula]` | `token` | `name` | `^[a-z0-9][a-z0-9-]*$`. The tap file is `Formula/<token>.rb`. |
+| | `template` | `packaging/homebrew/<token>.rb` | the formula, with placeholders (§2.6), read from the commit built |
+| | `repo` | `account.tap.repo` | another tap |
+| `[output.cask]` | same three | | The tap file is `Casks/<token>.rb`. |
+| `[output.testflight]` | `internal_only` | `false` | ExportOptions' `testFlightInternalTestingOnly` |
+| `[output.mac_app_store]` | | | Reserved, refused for now: "press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)." Exit 3. |
+
+**Rules,** each refused with exit 3 and its file and key named:
+- **Something to build:** a project builds something. Either apps or a binary with a `[package]`, which puts its archives on the GitHub release even with no tap output, or `[xcode]` with `[output.testflight]`.
+- **One route per project.** Developer ID builds and outputs (`[[app]]`, `[binary]`, `[package]`, formula, cask) don't mix with App Store ones (`[xcode]`, testflight).
+  - **Call:** no project needs both. A step run alone would be ambiguous between two builds. The Mac App Store output, when it comes, decides how they combine.
+- **A formula** needs a binary with both `darwin/arm64` and `darwin/amd64`, and a per-target package name.
+- **A cask** needs one archive (no `{os}`/`{arch}`) holding at least one shipped app.
+- **`[xcode]` and testflight** need each other.
+- **`worktree_include` paths:**
+  - **When config loads:** each path is relative, inside the repo, free of `..` and globs, and listed once.
+  - **At check and build:** each exists in the checkout, isn't tracked (`git ls-files --error-unmatch` fails) and is ignored by git (`git check-ignore -q`).
+  - **Why ignored:** Go stamps `vcs.modified=true` for any untracked file git doesn't ignore, and press refuses a binary so stamped (§4.3).
+- **Templates:**
+  - A `{name}` a template doesn't allow is refused, naming the ones it does.
+  - One archive can't hold a binary for each of several targets.
+  - `{os}` and `{arch}` come together.
+
+### 2.5 How schema 1 files are read, so old tags rebuild
+
+`config.LoadProject` first decodes `schema` alone:
+- no `schema` key: schema 1;
+- `schema = 2`: schema 2;
+- any other value: exit 3, "<file>: schema 3 is newer than this press reads (1 and 2): brew upgrade leeovery/tools/press".
+
+Schema 1 is decoded strictly against today's keys, with today's checks and messages. It is then translated into the same `config.Project` that schema 2 gives:
+
+| Schema 1 | Becomes |
+|---|---|
+| `name` | `Name` |
+| `[[app]]` with `path`, `identifier`, `entitlements`, `build`, `embed`, `[[app.inside]]` | `Apps`, unchanged |
+| `[binary]` with `identifier`, `targets`, `build`, `tags`, `version`, `version_flags` | `Binary{Kind: go, …}`, unchanged |
+| `[package]` with `name`, `checksums` | `Package`, unchanged |
+| `[tap] kind = "formula"`, `repo` | `Outputs.Formula{Token: name, Template: "", Repo: repo}`. An empty template means **patch mode**: press reads the tap's current `Formula/<name>.rb`, changes its version and two sha256 lines, and sends the whole file (§4.6). |
+| `[tap] kind = "cask"`, `repo` | `Outputs.Cask{Token: name, Template: "", Repo: repo}`, patch mode likewise |
+| `[appstore]` with `project`, `scheme`, `internal_only` | `Xcode{Project, Scheme, Platform: iOS}`, `Outputs.TestFlight{InternalOnly}` and `BuildInCheckout: true`, which archives in the checkout and refuses a ref, exactly as today |
+| (nothing) | `WorktreeInclude: nil` |
+
+- Every project's schema 1 file keeps working for new releases too, until its own migration PR (slice M). So this path is in daily use for weeks, not only for old tags.
+- `press check` on a schema 1 file adds one line, `config  schema 1: press reads it as before; schema 2 is in docs/phase-2-plan.md §2.4`, and doesn't fail.
+
+### 2.6 Tap templates
+
+A formula or cask output's template is the tap file as it should read, kept in the project's repo and read from the commit built. A rebuild of an old tag therefore renders that tag's template.
+
+Placeholders use double braces, so Ruby's `#{version}` passes through untouched:
+
+| Placeholder | Filled with |
+|---|---|
+| `{{version}}` | the version, required |
+| `{{sha256}}` | the sha256 of the one archive (casks) |
+| `{{sha256_<os>_<arch>}}` | the sha256 of that target's archive, as `{{sha256_darwin_arm64}}` |
+
+Rules:
+- An unknown placeholder, or one the package can't fill, is refused at `check`.
+- The rendered file must contain `version "<version>"` on a line of its own.
+- The rendered file must be at most 48 KB, because GitHub caps a dispatch's `client_payload` at 65,535 characters and base64 adds a third.
+
+Example, `packaging/homebrew/kit.rb`: today's `Formula/kit.rb` with three placeholders.
+
+```ruby
+class Kit < Formula
+  desc "Set up a Mac from a config repository, and keep it that way"
+  homepage "https://github.com/leeovery/kit"
+  version "{{version}}"
+  license "MIT"
+
+  depends_on :macos
+
+  on_arm do
+    url "https://github.com/leeovery/kit/releases/download/v#{version}/kit_#{version}_darwin_arm64.tar.gz"
+    sha256 "{{sha256_darwin_arm64}}"
+  end
+  on_intel do
+    url "https://github.com/leeovery/kit/releases/download/v#{version}/kit_#{version}_darwin_amd64.tar.gz"
+    sha256 "{{sha256_darwin_amd64}}"
+  end
+
+  def install
+    bin.install "kit"
+    libexec.install "kit.app"
+  end
+
+  test do
+    assert_match "kit version", shell_output("#{bin}/kit --version")
+  end
+end
+```
+
+- **Call:** press sends the whole rendered file, not the values.
+  - The workflow then holds no knowledge of any one tool.
+  - A formula's description, caveats or download strategy changes in the project's repo and ships with the release that needs it.
+  - A first release needs no placeholder file committed to the tap.
+
+### 2.7 Schema 2 files for every project
+
+Each is a translation of today's file. Slice M commits them, one PR per repo, with each template copied from the tap's current file.
+
+**kit**
+```toml
+# How press builds, signs and ships kit: mint runs press check, press
+# prepare before the tag and press upload after it (.mint.toml).
+schema = 2
+name = "kit"
+
+# kit.app posts kit's notifications and holds its Full Disk Access: laid out
+# by cmd/kitapp, its executable built for both chips and joined. It ships in
+# each archive beside kit, for the formula to put in libexec.
+[[app]]
+path = "kit.app"
+identifier = "com.leeovery.kit"
+build = [
+  "go run ./cmd/kitapp {out} {version} {team}",
+  "swiftc -O -target arm64-apple-macos12 -o {temp}/kit-arm64 internal/macapp/kit.swift",
+  "swiftc -O -target x86_64-apple-macos12 -o {temp}/kit-x86_64 internal/macapp/kit.swift",
+  "lipo -create -output {out}/Contents/MacOS/kit {temp}/kit-arm64 {temp}/kit-x86_64",
+]
+
+[binary]
+kind = "go"
+identifier = "com.leeovery.kit.cli"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X main.version={version}" -o {out} ./cmd/kit'
+version = "kit version {version}"
+
+[package]
+name = "kit_{version}_{os}_{arch}.tar.gz"
+checksums = "kit_{version}_checksums.txt"
+
+# Formula/kit.rb in the tap, written whole from packaging/homebrew/kit.rb on
+# each release that is the latest and no pre-release.
+[output.formula]
+```
+
+**mint**
+```toml
+schema = 2
+name = "mint"
+
+# darwin and linux, each archived; the darwin binaries are signed and
+# notarised, and the formula installs them.
+[binary]
+kind = "go"
+identifier = "io.github.leeovery.mint"
+targets = ["darwin/arm64", "darwin/amd64", "linux/arm64", "linux/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X mint/internal/buildinfo.Version={version}" -o {out} ./cmd/mint'
+version = "{version}"
+version_flags = "--version --plain"
+
+[package]
+name = "mint_{version}_{os}_{arch}.tar.gz"
+checksums = "mint_{version}_checksums.txt"
+
+[output.formula]
+```
+
+**sitrep**
+```toml
+schema = 2
+name = "sitrep"
+
+# SitRep.app, laid out unsigned by app/bundle, then signed inside out,
+# notarised and stapled. It may send Apple Events (Ghostty).
+[[app]]
+path = "SitRep.app"
+identifier = "com.leeovery.sitrep"
+entitlements = "app/SitRep.entitlements"
+build = ["app/bundle {dir} {version}"]
+
+# The CLI, compiled by Bun, maps memory for its JIT.
+[[app.inside]]
+path = "Contents/Resources/Plugin/bin/sitrep"
+identifier = "com.leeovery.sitrep.cli"
+entitlements = "app/CLI.entitlements"
+
+[[app.inside]]
+path = "Contents/Helpers/SitRepNotices.app"
+identifier = "com.leeovery.sitrep.notices"
+
+# The zip the cask downloads; its .sha256 stays in the kept folder.
+[package]
+name = "SitRep-{version}.zip"
+
+[output.cask]
+```
+
+**spaceman**
+```toml
+schema = 2
+name = "spaceman"
+
+[[app]]
+path = "Spaceman.app"
+identifier = "com.leeovery.Spaceman"
+entitlements = "Spaceman/Spaceman.entitlements"
+build = ["scripts/bundle {dir} {version} {temp}"]
+
+[package]
+name = "Spaceman-{version}.zip"
+
+[output.cask]
+```
+
+**stitch**
+```toml
+schema = 2
+name = "stitch"
+
+# The production build, no build tag, so no demo world is linked.
+[binary]
+kind = "go"
+identifier = "io.github.leeovery.stitch"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/stitch/internal/buildinfo.Stamp={version}" -o {out} ./cmd/stitch'
+version = "{version}"
+
+[package]
+name = "stitch_{version}_{os}_{arch}.tar.gz"
+checksums = "stitch_{version}_checksums.txt"
+
+# packaging/homebrew/stitch.rb carries the private-release download
+# strategy and version_scheme 1, as the tap's file does today.
+[output.formula]
+```
+
+**switchboard**
+```toml
+schema = 2
+name = "switchboard"
+
+# The notifications' app, signed as it's built, then zipped into the tree
+# before the binaries build; Apple notarises it beside them.
+[[app]]
+path = "Switchboard.app"
+identifier = "io.github.leeovery.switchboard.notify"
+build = ["scripts/notify-app {dir} {version} --release"]
+embed = "internal/notify/app/Switchboard.app.zip"
+
+[binary]
+kind = "go"
+identifier = "io.github.leeovery.switchboard"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -tags notifyapp -ldflags "-s -w -X main.version={version}" -o {out} ./cmd/switchboard'
+tags = ["notifyapp"]
+version = "switchboard version {version}"
+
+[package]
+name = "switchboard_{version}_{os}_{arch}.tar.gz"
+checksums = "switchboard_{version}_checksums.txt"
+
+[output.formula]
+```
+
+**ferry**
+```toml
+# How press ships Ferry: archived with Xcode's cloud signing in a worktree
+# of the commit, and uploaded to TestFlight for internal testing.
+schema = 2
+name = "Ferry"
+
+# The team and bundle prefix, gitignored: copied into the worktree.
+worktree_include = ["Config/Local.xcconfig"]
+
+[xcode]
+project = "Ferry.xcodeproj"
+scheme = "Ferry"
+platform = "iOS"
+
+[output.testflight]
+internal_only = true
+```
+
+**press itself, from 0.2.0** (slice L)
+```toml
+schema = 2
+name = "press"
+
+[binary]
+kind = "go"
+identifier = "io.github.leeovery.press"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/press/internal/buildinfo.Version={version}" -o {out} ./cmd/press'
+version = "press version {version}"
+
+[package]
+name = "press_{version}_{os}_{arch}.tar.gz"
+checksums = "press_{version}_checksums.txt"
+
+# packaging/homebrew/press.rb: stitch's private-release download strategy
+# while the repo is private.
+[output.formula]
+```
+
+**press for its bootstrap release, 0.1.0** (slice R): schema 1, because the Python press reads it.
+```toml
+name = "press"
+
+[binary]
+identifier = "io.github.leeovery.press"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/press/internal/buildinfo.Version={version}" -o {out} ./cmd/press'
+version = "press version {version}"
+
+[package]
+name = "press_{version}_{os}_{arch}.tar.gz"
+checksums = "press_{version}_checksums.txt"
+
+[tap]
+kind = "formula"
+```
+
+**tick and portal** (slice N):
+```toml
+# tick
+schema = 2
+name = "tick"
+[binary]
+kind = "go"
+identifier = "io.github.leeovery.tick"
+targets = ["darwin/arm64", "darwin/amd64", "linux/arm64", "linux/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/tick/internal/cli.Version={version}" -o {out} ./cmd/tick'
+version = "tick version {version}"
+[package]
+name = "tick_{version}_{os}_{arch}.tar.gz"
+checksums = "tick_{version}_checksums.txt"
+[output.formula]
+
+# portal: main at the module's root; `portal version` prints its version.
+schema = 2
+name = "portal"
+[binary]
+kind = "go"
+identifier = "io.github.leeovery.portal"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/portal/cmd.version={version}" -o {out} .'
+version = "portal version {version}"
+version_flags = "version"
+[package]
+name = "portal_{version}_{os}_{arch}.tar.gz"
+checksums = "portal_{version}_checksums.txt"
+[output.formula]
+```
+
+## 3. The Go package layout
+
+```
+cmd/press/main.go          reads the process once; builds the real runner; cli.Run; exits
+internal/buildinfo         Version, stamped by -ldflags; "dev" otherwise
+internal/failure           typed errors and the one exit-code table
+internal/logs              the run's transcript: stderr and the log file; pruning
+internal/runner            the one place a process starts: Command, Result, Runner, Exec, WithLog
+internal/runner/runnertest scripted fake runner for unit tests
+internal/fakemac           a stateful simulated Mac for pipeline tests (tests only)
+internal/testguard         TestMain guard and the source guards
+internal/cli               cobra commands, flags, wiring; renders failures
+internal/config            .press.toml (schemas 1 and 2), account.toml, machine.toml
+internal/version           versions, tags, plain and marketing versions, build numbers
+internal/mintcfg           .mint.toml's version_file and version_pattern; Unversioned
+internal/gitrepo           git: show, commits, cleanliness, tags, worktrees, ignore, diffs
+internal/work              the work folder, its lock and state; keeping and pruning
+internal/keychain          the signing keychain: unlock, search list, identities, trial signing
+internal/bundle            app bundles: Info.plist values, identifier and version checks
+internal/job               Job: everything a step is handed
+internal/pipeline          the step tables, check items, prepare, a step alone, upload
+internal/gobuild           Go build env, GOFLAGS check, build info, version runs
+internal/codesign          signing a part; what differs from the signature .press.toml says
+internal/notary            notarytool with the App Store Connect key
+internal/gatekeeper        stapler, quarantined-copy Gatekeeper verdict
+internal/archive           tar and zip as they ship, unpacking, sums files
+internal/devid             the Developer ID steps
+internal/github            gh: releases, assets, latest, dispatches, runs, repo contents
+internal/tap               rendering templates, patching schema 1 tap files, the payload
+internal/release           Developer ID upload: fits, rebuild, upload, telling the tap
+internal/xcode             xcodebuild: settings, schemes, archive, export, Xcode's PATH
+internal/asc               App Store Connect API: ES256 token, apps, uploads, builds
+internal/asc/asctest       httptest App Store Connect for tests
+internal/appstore          the App Store steps and upload
+internal/smoke             the real-tools smoke test (build tag smoke)
+```
+
+### 3.1 Main types
+
+| Package | Types and functions |
+|---|---|
+| `runner` | `Command{Name string; Args []string; Dir string; Env []string; CleanEnv bool; Input string; Timeout time.Duration; Secret bool; Stream bool}`, `Result{Code int; Stdout, Stderr string}` with `Both()` and `OK()`, `interface Runner{ Run(ctx, Command) Result }`, `interface Finder{ Find(name, path string) (string, bool) }`, `Exec{Env []string}` (implements both), `WithLog(Runner, *logs.Log) Runner`, `Must(ctx, Runner, Command, why string) (Result, error)`, `CodeNotFound = 127`, `CodeTimedOut = 124` |
+| `logs` | `Log`: `New(stderr io.Writer, local *time.Location)`, `Open(path string, announce bool, args []string) error`, `Say(line string)`, `Sayf(format string, args ...any)`, `Write(line string)`, `Command(c runner.Command)`, `Output(c, r)`, `Close() error`; `Prune(dir, name, keep string, now time.Time) error` |
+| `failure` | `Kind` (`Failed`, `Usage`, `Config`, `Waiting`, `Interrupted`), `Error{Kind; What, Fix string; Err error}`, `Fail(what, fix string)`, `Failf`, `Usagef`, `Configf(file, format, …)`, `Waitingf`, `ExitCode(error) int` |
+| `config` | `Project{Schema int; Source, Name string; WorktreeInclude []string; Apps []App; Binary *Binary; Xcode *Xcode; Package *Package; Outputs Outputs; BuildInCheckout bool}`, `App{Part; Build []string; Embed string; Inside []Part}`, `Part{Path, Identifier, Entitlements string}`, `Binary{Kind BinaryKind; Identifier string; Targets []Target; Build string; Tags []string; CGO bool; Version string; VersionFlags []string}`, `Target{OS, Arch string}` (`String()` gives `darwin/arm64`, `Dir()` gives `darwin_arm64`), `Xcode{Project, Scheme string; Platform Platform}`, `Package{Name, Checksums string}`, `Outputs{Formula, Cask *TapOutput; TestFlight *TestFlight}`, `TapOutput{Kind TapKind; Token, Template, Repo string}`, `TestFlight{InternalOnly bool}`, `Archive{Name string; Target *Target; Binary *Target; Apps []App}`; `LoadProject(source string, text []byte) (Project, error)`, with methods `Archives(version)`, `ChecksumsName(version)`, `Shipped()`, `Embedded()`, `DarwinTargets()`, `NeedsNotarising()`, `Route()` (`DeveloperID` or `AppStore`), `Describe()`; `Account{Path, Team, DeveloperID, Development string; ASC ASCKey; Tap *Tap}`, `ASCKey{KeyID, Issuer, Path string}`, `Tap{Repo, Workflow, Event string}`, `Machine{Path, Keychain, PasswordVariable, PasswordFile, Cache, Logs string; Fixes Fixes}`, `Fixes{Signing, AppStoreConnect string}`; `LoadAccount(dir, home string)`, `LoadMachine(dir, home string)`; `Fill(template string, values map[string]string, quote bool) string` |
+| `version` | `Check(v) error`, `Plain(v) string`, `Prerelease(v) bool`, `Resolve(given string, getenv) (version, tag string)`, `Release`, `Marketing` (regexps), `BuildNumber(t time.Time, loc *time.Location) string` (`yyMMddHHmm`) |
+| `mintcfg` | `VersionFile(text string) (file, pattern string, err error)`, `Unversioned(text, pattern string) string` |
+| `gitrepo` | `Repo{Root string}`: `Find(ctx, r, dir)`, `Show(ctx, ref, path) (text string, found bool, err error)`, `Commit(ctx, ref)`, `Head(ctx)`, `Clean(ctx)`, `Tagged(ctx, tag)`, `IsAncestor(ctx, a, b)`, `ChangedBeyond(ctx, a, b string, exclude []string)`, `WorktreeAdd(ctx, dir, commit)`, `WorktreeRemove(ctx, dir)`, `Tracked(ctx, path)`, `Ignored(ctx, path)`; `BookkeepingOnly(ctx, repo, commit, tag) (why string, err error)` |
+| `work` | `Folder{Home, Root, Tree, Out, Apps, Embedded, Dist, Temp, Derived, Packages, StateFile, Lock string}`: `New(cache, name)`, `Binary(t, name)`, `Take(pid int, alive func(int) bool) (release func(), err error)`, `Load() (State, error)`, `Save(State) error`, `Clear(ctx, repo)`, `DropBuilt(ctx, repo)`, `Kept(version)`; `State{Version, Commit, Ref string; Head bool; Notarised, BuildNumber string; Included map[string]string}`; `PruneKept(home, keep string, now time.Time, say func(string))` |
+| `keychain` | `Keychain{Path, PasswordVariable, PasswordFile, Fix string}` with `New(r, getenv, …)`, `Unlock(ctx) error`, `Identities(ctx, kind) ([]Identity, error)`, `One(ctx, kind, team string) (Identity, error)`, `TrySigning(ctx, id, scratch string) error`, `CertificateTeam(ctx, id) (string, error)`; `Identity{SHA1, Name, Keychain string}` |
+| `bundle` | `IsBundle(path) bool`, `Value(ctx, r, plist, key) (string, error)`, `CheckIdentifier(ctx, r, app, want) error`, `CheckVersion(ctx, r, app, version) error` |
+| `job` | `Job{Project config.Project; Account config.Account; Machine config.Machine; Repo *gitrepo.Repo; Work work.Folder; State *work.State; Runner runner.Runner; Finder runner.Finder; Log *logs.Log; Keychain *keychain.Keychain; HTTP *http.Client; ASCBase string; Getenv func(string) string; Local *time.Location; Home, Temp string; PID int; Alive func(int) bool; Version, Tag, Ref string; Dev, DryRun, UnderMint bool}` |
+| `pipeline` | `Verb` (constants for each verb), `Step{Verb Verb; Does string; NeedsPreflight func(config.Project) bool; Run func(context.Context, *job.Job) error}`, `CheckItem{Label string; Applies func(config.Project) bool; Run func(context.Context, *job.Job) (string, error)}`, `Plan(config.Project) []Step`, `Checks(config.Project) []CheckItem`, `Check(ctx, j, quiet bool) error`, `Prepare(ctx, j, rebuild bool) error`, `Alone(ctx, j, verb) error`, `Upload(ctx, j) error` |
+| `gobuild` | `Env(t config.Target, cgo bool) []string`, `CheckGoflags(ctx, r) error`, `Info{GOOS, GOARCH string; Tags []string; Revision string; Modified bool; CGO string}`, `ReadInfo(ctx, r, path) (Info, error)`, `RunVersion(ctx, r, path, arch string, flags []string, scratchHome string) (string, error)` |
+| `codesign` | `Sign(ctx, r, id keychain.Identity, path string, part config.Part, entitlements string, dev bool) error`, `Problems(ctx, r, id, team string, path string, part config.Part, entitlements string, timestamp bool) ([]string, error)`, `Check(…) error`, `ExtractLeafSHA1(ctx, r, path, scratch string) (string, error)` |
+| `notary` | `Tool{Key config.ASCKey; Fix string}`: `Args() []string` (`--key`, `--key-id`, `--issuer`), `History(ctx, r) error`, `Submit(ctx, r, zip) (id string, err error)`, `Wait(ctx, r, id) (status string, elapsed time.Duration, err error)`, `Log(ctx, r, id) string` |
+| `gatekeeper` | `Staple(ctx, r, app) error`, `Validate(ctx, r, app) error`, `Judge(ctx, r, app, scratch string, now time.Time) error` |
+| `archive` | `Tar(ctx, r, into, stage string, names []string) error`, `Zip(ctx, r, into, stage string, names []string) error`, `Unpack(ctx, r, archive, into string) error`, `SumsText(dir string, names []string) (string, error)`, `ReadSums(path string) (map[string]string, error)`, `SHA256(path string) (string, error)` |
+| `github` | `Client{R runner.Runner}`: `ReleaseExists(ctx, tag)`, `Upload(ctx, tag, files)`, `Assets(ctx, tag) (map[string]int64, error)`, `Latest(ctx) (string, error)`, `Dispatch(ctx, repo, payloadFile string) error`, `Runs(ctx, repo, workflow string) ([]Run, error)`, `RunState(ctx, repo string, id int64) (status, conclusion string, err error)`, `Contents(ctx, repo, path string) (string, error)`; `Run{ID int64; Title string}` |
+| `tap` | `Render(template string, values Values) (string, error)`, `Values{Version string; Sums map[string]string}`, `Patch(kind config.TapKind, current string, values Values) (string, error)`, `Payload{Tool, Kind, Version, Content, ContentSHA256, Dispatch string; DryRun bool}` with `JSON(event string) ([]byte, error)`, `RunTitle(p Payload) string`, `File(kind, token) string`, `MaxRendered = 48 << 10` |
+| `release` | `Upload(ctx, j, tell TellFunc) error`, `Fits(ctx, j, tagged bool) (why string, err error)`, `Tell(ctx, j, kept string) error`, `type TellFunc func(context.Context, *job.Job, string) error` |
+| `xcode` | `Env(path string) []string` (Apple's folders first), `Settings(ctx, r, dir, project, scheme) (map[string]string, error)`, `Schemes(ctx, r, dir, project)`, `Archive(ctx, r, Args) error`, `Export(ctx, r, archive, options, out string, auth []string) error`, `ExportOptions(team string, internalOnly bool, destination string) []byte`, `ArchiveInfo(path) (Info, error)` with `UploadedAt(number)` |
+| `asc` | `Client{Key config.ASCKey; HTTP *http.Client; Base string; Fix string}`: `Token(now time.Time) (string, error)`, `App(ctx, bundle) (string, error)`, `Upload(ctx, app, short, number) (*UploadState, error)`, `Build(ctx, app, short, number) (string, error)`; `UploadState{State string; Errors, Warnings []Issue}`, `Issue{Code, Description string}`, `UnansweredError` |
+| `appstore` | `Check(ctx, j) (string, error)`, `Build(ctx, j) error`, `Keep(ctx, j) error`, `Upload(ctx, j) error`, `Fits(ctx, j) (string, error)`, `ReleaseVersion(ctx, j, given string) (version, tag string, err error)` |
+
+### 3.2 The runner seam
+
+- **Only `internal/runner` imports `os/exec`.** A source guard in testguard pins this, as stitch's seams test does.
+- **Everything is logged through `runner.WithLog`.** It writes `$ <argv>` and the output to the log. A secret command is written as `$ <name> … (secret)` with nothing else. `Input` is never written.
+- **What's secret:**
+  - `security unlock-keychain -p <password>`;
+  - `zsh -fc 'source <file> && print -rn -- "${VAR-}"'`, which reads the password file.
+
+  Both are `Secret: true`, as today.
+- **How `Exec` runs a command:**
+  - in its own process group;
+  - with standard input from `Input`, or `/dev/null`;
+  - its output captured;
+  - its environment `Exec.Env` plus `Command.Env`, or `Command.Env` alone with `CleanEnv`.
+- **How `Exec` ends a command:**
+  - On a timeout it kills the group and returns code 124, "<name> didn't finish within N seconds".
+  - On cancel it kills the group, and callers turn `ctx.Err()` into `Interrupted`.
+  - A missing program is code 127, "<name>: command not found".
+- **`Stream` writes each line to the log file as it arrives,** for `xcodebuild` and `go build`, so `tail -f` on the log shows a long build.
+- **HTTP is in-process** (`internal/asc` only), through the `*http.Client` main builds from `http.DefaultTransport`. The token lives in a request header and never in a log, error or command.
+
+### 3.3 How tests are isolated, as switchboard does it
+
+- **`internal/testguard`:** adapt switchboard's (`testguard.go`, `env.go`, `stubs.go`, `dial.go`, `resolve.go`, `home.go`, `source_test.go`). It imports nothing of press's. Every package with tests has `func TestMain(m *testing.M) { os.Exit(testguard.Main(m)) }`. Before the tests, it:
+  - makes a throwaway home and XDG folders;
+  - clears `PRESS_*`, `MINT_*`, `APPLE_*`, `GH_*`, `GITHUB_*`, `GIT_*`, `HOMEBREW_*`, `TMUX*` and `*_PROXY`;
+  - sets `PATH` to a folder of stubs: `codesign`, `security`, `xcrun`, `xcodebuild`, `spctl`, `xattr`, `ditto`, `tar`, `plutil`, `lipo`, `arch`, `sysctl`, `git`, `gh`, `go`, `sh`, `zsh`, `curl`, `openssl`, `ruby`;
+  - lets transports dial loopback only.
+- **It fails a run, even with every test passed,** when:
+  - a stub ran;
+  - a dial was blocked;
+  - the real `~/.config/press/account.toml` or `machine.toml` changed;
+  - anything in `~/.appstoreconnect/private_keys` changed;
+  - the real signing keychain file's size or modification time changed.
+- **It doesn't watch the cache and log folders,** because a real release running alongside writes there. The sandbox denies the tests any write there.
+- **Source guards** (`internal/testguard/source_test.go`):
+  - `TestSource_EveryPackageWithTestsHasTheGuard`: `internal/smoke` is exempt, and only in files built under the `smoke` tag;
+  - `TestSource_OnlyRunnerImportsOsExec`;
+  - `TestSource_OnlyMainReadsTheProcess` (`os.Getenv`, `os.Environ`, `os.UserHomeDir`, `os.Args`, `os.Std*` outside `cmd/press` and `testguard`);
+  - `TestSource_FakemacOnlyInTests`;
+  - `TestSource_TransportsCloneTheDefault`;
+  - `TestSource_NoOsUser`.
+- **`scripts/test-isolated`:** adapt kit's or switchboard's. It runs every test with `-race` inside `sandbox-exec -f scripts/isolation.sb`. First it:
+  - unsets the same variables;
+  - runs `go mod download` outside the sandbox;
+  - proves the sandbox holds (`--self-check` does only that).
+
+  Without `sandbox-exec` on macOS, the tests don't run.
+- **`scripts/isolation.sb`:**
+  - **Network:** `(deny network-outbound)` except `localhost:*` and unix sockets under `TMPDIR`.
+  - **Files:** `(deny file-write*)` in `HOME` except `GOCACHE` and `GOMODCACHE`, and also denied in the real config folder, cache folder, log folder, `~/Library/Keychains`, `~/.appstoreconnect` and the folders on `PATH`.
+  - **Programs:** `(deny process-exec)` of `/usr/bin/codesign`, `/usr/bin/security`, `/usr/bin/xcrun`, `/usr/bin/xcodebuild`, `/usr/bin/spctl`, `/usr/bin/xattr`, `/usr/bin/ditto`, `/usr/bin/plutil`, `/usr/bin/lipo`, `/opt/homebrew/bin/gh`, `/usr/local/bin/gh`, `#"/Cellar/gh/"`, `/usr/bin/git` and `/opt/homebrew/bin/git`.
+  - If `go test` itself needs git in the sandbox, the implementer proves it and says so in a comment there.
+- **`internal/fakemac` is a simulated Mac for pipeline tests,** in the spirit of `press_test.py`'s `Fake`. It implements `runner.Runner` and `runner.Finder`:
+  - a dispatcher on `Command.Name`;
+  - one method per program;
+  - overrides by predicate (`On(match, answer)`);
+  - a record of every call (`Argvs(name)`).
+- **What it simulates:**
+  - A built binary is a JSON file: `{"go": {...build settings...}, "archs": [...], "version": "..."}`.
+  - A signature lives in the file, or in `Contents/_CodeSignature/fake.json` for a bundle, so a copy carries it.
+  - `Info.plist` files are JSON, which the fake `plutil` reads.
+  - `ditto` and `tar` pack into a side store and unpack from it.
+- **Each program's method is in its own file, owned by one slice** (§5), and an unscripted call fails the test.
+- **Made-up values only:** team `ABCDE12345`, `Developer ID Application: Example Ltd (ABCDE12345)`, `Apple Development: Someone (FGHIJ67890)`, SHA-1s like `1111…`, bundle `com.example.ferry`.
+
+### 3.4 Lint
+
+- Copy go-quality's `references/golangci.yml` whole.
+- Its depguard `domain` files are `**/internal/config/*.go`, `**/internal/version/*.go`, `**/internal/mintcfg/*.go` and `**/internal/tap/*.go`, excluding tests. These never import `os/exec`, `net/http`, cobra, `internal/runner` or `internal/logs`.
+- forbidigo's exclusions are `cmd/press/main.go` and `internal/testguard/`.
+- `exhaustive` covers press's own enums.
+
+## 4. The pipelines
+
+### 4.1 The step model
+
+A project's pipeline is data. `pipeline.Plan(p)` returns the steps of its route:
+
+```go
+func developerID() []Step {
+    return []Step{
+        {Verb: Build, Does: "build each app and binary in a worktree of the commit", NeedsPreflight: hasEmbedded, Run: devid.Build},
+        {Verb: Sign, Does: "sign each app inside out, then each Mac binary", Run: devid.Sign},
+        {Verb: Notarise, Does: "send what ships to Apple's notary service and wait for its verdict", Run: devid.Notarise},
+        {Verb: Staple, Does: "staple Apple's ticket to each app that ships", Run: devid.Staple},
+        {Verb: Verify, Does: "check signatures, versions, tickets and Gatekeeper", Run: devid.Verify},
+        {Verb: Package, Does: "make the archives and check them unpacked", Run: devid.Package},
+        {Verb: Sum, Does: "write the SHA-256 sums", Run: devid.Sum},
+        {Verb: Keep, Does: "keep the release with its commit, pruning old ones", Run: devid.Keep},
+    }
+}
+
+func appStore() []Step {
+    return []Step{
+        {Verb: Build, Does: "archive in a worktree of the commit, signed from the signing keychain, and export an .ipa", NeedsPreflight: always, Run: appstore.Build},
+        {Verb: Keep, Does: "keep the archive and the .ipa with their commit", Run: appstore.Keep},
+    }
+}
+```
+
+- `Upload` dispatches on the route: `release.Upload(ctx, j, release.Tell)` or `appstore.Upload(ctx, j)`.
+- **`Prepare`, in order:**
+  1. resolve the version and tag;
+  2. open the log;
+  3. take the work folder's lock;
+  4. run the check items quietly;
+  5. build;
+  6. run each later step in order;
+  7. keep.
+
+  If a failure lands after building began, it drops what this run built, which is the apps (each a signed copy macOS could launch by its bundle ID) and the worktree, and keeps the state and logs. It always releases the lock. These are today's rules.
+- **`Alone`** loads the project from `<work>/tree/.press.toml` (or `<work>/state.json` with the checkout's config for App Store), takes the lock, and runs one step. A verb missing from the plan fails with today's message.
+- **The contract between slices.** F2 writes the tables above, the check table, and a stub file for every function they name. Each stub returns `failure.Failf("press: %s isn't built yet", name)`. Each later slice replaces only the stub files it owns. A call from one slice's code into another's goes through a function parameter at the step boundary, as in `buildApps(ctx, j, embed EmbedFunc)` and `packageArchives(ctx, j, verify VerifyFunc)`. That way each slice's unit tests stand alone, and slice H tests the wiring.
+
+### 4.2 Check items
+
+`press check` prints today's two blocks, the Mac and the project. Its items are data, each applying to some projects:
+
+| Item | Label | Applies | Owner |
+|---|---|---|---|
+| tools on PATH | (fails only) | always. Developer ID needs `codesign xcrun ditto tar plutil spctl xattr security git gh`, plus `go` for go binaries and `lipo` for other binaries. App Store needs `xcodebuild xcrun security codesign git`. | F2 |
+| keychain | `signing keychain  opens, first on the search list` | always | F2 |
+| Developer ID | `Developer ID      Example Ltd (ABCDE12345)` | Developer ID route, or no project | F2 |
+| trial signing | `codesign          signs with it, asking nothing` | as above | F2 |
+| notary sign-in | `notarytool        signs in with App Store Connect key KEY1234567` | as above | B |
+| GOFLAGS | (fails only) | go binary | A |
+| config | `config            schema 2: kit.app; kit for darwin/arm64, darwin/amd64; formula` | in a project | F2 |
+| checkout | `checkout          clean at abc1234; v1.2.3 is free` | in a project | F2 |
+| worktree files | `worktree files    Config/Local.xcconfig, untracked and ignored` | `worktree_include` given | F2 |
+| tap | `tap               leeovery/homebrew-tools, packaging/homebrew/kit.rb fills` (schema 1: `…, patches Formula/kit.rb`) | formula or cask output | D |
+| App Store | today's lines: `Xcode`, `Apple's tools`, `App Store key`, `signing keychain`, `signing`, `app`, `version` | App Store route | E |
+
+### 4.3 Developer ID: what each step does
+
+Today's rules carry over, renumbered here as steps:
+
+| Step | Does, exactly |
+|---|---|
+| preflight | Every check item, quiet. |
+| build | **Setup:** refuses a checkout with changes or a tag already made (HEAD builds only); resolves the commit; clears the work folder; `git worktree add --detach <work>/tree <commit>`; copies each `worktree_include` file or folder from the checkout into the tree, preserving modes and symlinks, and records its sha256 in the state; saves the state (`version`, `commit`, `ref`, `head`, `notarised: ""`). **Apps:** runs each app's commands with `sh -c`, in the tree, with `GOFLAGS=`, `GOWORK=off` and shell-quoted templates. It checks the bundle exists, its `CFBundleShortVersionString` is the version without its pre-release suffix, and its `CFBundleIdentifier` is the config's. An embedded app is then signed inside out and zipped into the tree with `ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent`. **Binaries:** builds each target. `go` builds run with `CGO_ENABLED=0` (or 1), `GOFLAGS=`, `GOWORK=off`, `GOOS`, `GOARCH`, and `GOEXPERIMENT=`, `GOAMD64=`, `GOARM64=` emptied. It checks the file exists. For `go`, it reads `go version -m`: GOOS and GOARCH are the target's, the `-tags` are exactly `tags`, `vcs.revision` is the commit and `vcs.modified=false`. For `other`, `lipo -archs` names the target's arch. For darwin targets, it runs `arch -arm64` or `arch -x86_64` with the binary and `version_flags`, with `CleanEnv` and `HOME=<scratch>`, `PATH=/usr/bin:/bin`, and the output must equal `version`. The Rosetta and Intel messages are today's. **Finally:** HEAD is still the commit and the checkout unchanged, or mint would tag what wasn't built. |
+| sign | Each shipped app inside out: each `inside` part, then the app, skipping parts already signed as the config says, but re-signing the app if any part was signed. Then each darwin binary. `codesign --force --options runtime --timestamp --keychain <k> --sign <sha1>`, adding `--identifier` for a bare binary and `--entitlements` where given. A bundle's own identifier is checked first. Signing empties `notarised` in the state. `--dev` uses `--timestamp=none`. |
+| notarise | Copies the shipped apps, the embedded apps (as zipped in) and the darwin binaries into `<work>/submit`. Zips it. Runs `xcrun notarytool submit <zip> --key <p8> --key-id <id> --issuer <uuid> --no-wait --output-format json`, then `notarytool wait <id> … --timeout 900 --output-format json`, up to 4 rounds. A wait with no answer well inside its time is a failure. Still `In Progress` after the rounds exits 4, saying the `notarytool wait` to run. A status other than `Accepted` prints `notarytool log` and fails. Records `notarised: <id>`. |
+| staple | `xcrun stapler staple` on each shipped app. An embedded app is notarised, not stapled. |
+| verify | Each part's signature, timestamp unless `--dev`. Each app's version. Unless `--dev`: `stapler validate`, then Gatekeeper. Gatekeeper takes a `ditto` copy, adds `xattr -w com.apple.quarantine 0081;<hex now>;Safari;`, runs `spctl -a -vvv -t exec`, and needs a line ending `: accepted` and the line `source=Notarized Developer ID`. Binaries get signature and version checks, and linux binaries the version check from build info alone. |
+| package | Makes each archive of `[package]`, one per target or one in all, from a stage holding the binary (named as the project) and every shipped app. tar: `tar --create --gzip --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel` with `COPYFILE_DISABLE=1`. zip: ditto's clean flags, `--keepParent` for one name. Each archive is unpacked into `<work>/unpacked`; its root names must be exactly the expected names, and every part is verified again. |
+| sum | The checksums file as `shasum -a 256` writes it, sorted by name as bytes, or a `.sha256` for each archive. |
+| keep | A HEAD build checks HEAD again. Needs `notarised` where anything is notarised. Writes `commit`, `notarised`, `included` (the sha256 of each worktree file) and `built-by` (`press version X`) into `dist`. Moves `dist` to `<cache>/<name>/<version>`, prunes kept releases over 30 days old (only folders named as a version that hold a commit), and clears the work folder and worktree. |
+
+### 4.4 Developer ID upload (post_release)
+
+1. Resolve the version and tag. Read the tag's `.press.toml` (`git show <tag>:.press.toml`, schema 1 or 2), else the checkout's.
+2. **No tag yet** (`--dry-run` of a check build): say what would go up and the rendered tap payload, as today.
+3. Refuse a missing tag, or a missing GitHub release, with today's `gh release create <tag> --verify-tag` fix.
+4. **Does what's kept fit?** Check, as today:
+   - `commit` and the sums are there, and each archive matches its sum;
+   - `notarised` is there where needed;
+   - the commit is an ancestor of the tag;
+   - the tag changes nothing beyond mint's bookkeeping: `CHANGELOG.md`, `.mint.toml`, and the version file's version line alone.
+5. Where it doesn't fit, build the tag again in a worktree (`Prepare` with the ref set to the tag), or say what would happen under `--dry-run`.
+6. Upload with `gh release upload <tag> <checksums> <archives> --clobber`, then check the size GitHub lists for each asset.
+7. **The tap**, for a formula or cask output on a version that isn't a pre-release, and only when the tag is the latest release (asked 5 times, 3 seconds apart, under mint):
+   - render the template from the tag (schema 1: patch the tap's current file);
+   - write the payload JSON to `<kept>/tap.json`;
+   - note the newest run ID of the workflow (`gh run list -R <repo> --workflow <workflow> --event repository_dispatch --limit 20 --json databaseId,displayTitle`);
+   - dispatch with `gh api repos/<repo>/dispatches --method POST --input <kept>/tap.json`;
+   - find the run newer than that ID whose title is `tap.RunTitle(payload)`, within 60 seconds, checking every 2;
+   - watch it with `gh run view`, every 10 seconds, for up to 15 minutes in all.
+
+   Every failure here says the release is uploaded and how to send it again: `gh api repos/<repo>/dispatches --method POST --input <kept>/tap.json`. A run still going exits 4.
+
+### 4.5 App Store: what each step does
+
+| Step | Does, exactly |
+|---|---|
+| preflight (check) | Xcode is there, not only the Command Line Tools (`xcodebuild -version`, with Apple's folders first on PATH). The rsync xcodebuild finds is Apple's. The key is readable. In the checkout, where `worktree_include` files live: the project exists, `xcodebuild -list -json` names the scheme, and `-showBuildSettings -json -configuration Release` gives one application whose `DEVELOPMENT_TEAM` is the account's team. The keychain unlocks. There is exactly one valid `Apple Development` identity in the signing keychain, of the team, read from its certificate subject's OU. A trial signing of a scratch copy of `/usr/bin/true` with it completes within 30 seconds; a timeout means a dialog, and `errSecInternalComponent` means the partition list. The app exists in App Store Connect by its bundle ID. |
+| build | Version: given, mint's, or the project's own `MARKETING_VERSION` for a test build with no tag. Build number: the local time, `yyMMddHHmm`. Schema 2: a worktree of the commit (a ref allowed), with the includes copied. Schema 1 (`BuildInCheckout`): the checkout, a ref refused, as today. Runs `xcodebuild archive -project <p> -scheme <s> -configuration Release -destination generic/platform=iOS -archivePath <work>/dist/<name>.xcarchive -derivedDataPath <work>/derived -clonedSourcePackagesDirPath <cache>/<name>/packages MARKETING_VERSION=<plain> CURRENT_PROJECT_VERSION=<number> "OTHER_CODE_SIGN_FLAGS=$(inherited) --keychain <keychain>" -allowProvisioningUpdates -authenticationKeyPath <p8> -authenticationKeyID <id> -authenticationKeyIssuerID <issuer> -quiet`, with `Stream`. Checks the archive's `ApplicationProperties`: bundle ID, plain version, build number, team. **The archive signs as the check does:** `codesign -d --extract-certificates=<scratch>/cert <archive>/Products/Applications/<app>` writes the leaf certificate, and its SHA-1 must equal the identity the check tried, or press fails saying the archive took another key. Exports an .ipa (`-exportArchive`, destination `export`, with today's ExportOptions: `method app-store-connect`, team, automatic signing, `testFlightInternalTestingOnly`, `uploadSymbols`, `manageAppVersionAndBuildNumber false`). The cloud-signing Admin hint is today's. Checks HEAD again. |
+| keep | Writes `commit` and `built-by`, moves `dist` to `<cache>/<name>/<version>`, and prunes as for Developer ID. |
+| upload | Fits: the archive is there, its version is right, and for a tagged release the commit is under the tag with bookkeeping only since. Schema 2 builds the tag again in a worktree where nothing fits; schema 1 says to check out the tag, as today. If the archive's `Distributions` record an upload of this build number, it waits without uploading again. Otherwise it exports with destination `upload`. Then it waits up to 30 minutes, asking every 30 seconds: `apps/<id>/buildUploads?…` until `COMPLETE`, then `builds?…` until `VALID`. `FAILED` or `INVALID` prints each `ITMS-<code>: <description>` and fails. An unanswered question is asked again, and only the end of the wait gives up, exiting 4. |
+
+The App Store Connect token is built in Go:
+- the header is `{"alg":"ES256","kid":<key_id>,"typ":"JWT"}`;
+- the claims are `{"iss":<issuer>,"iat":now,"exp":now+1200,"aud":"appstoreconnect-v1"}`;
+- it is signed with `crypto/ecdsa` over SHA-256, using the PKCS#8 key from the `.p8`;
+- the signature is r‖s, 32 bytes each;
+- it is reused until half its life is gone.
+
+**Call:** Go's crypto replaces openssl and curl. The standard library does it, one process fewer runs, and the token never touches an argv or a pipe. The smoke test proves Apple accepts it.
+
+### 4.6 The tap: press's side and the workflow
+
+**Payload** (`tap.Payload.JSON`), six keys under GitHub's limit of ten:
+```json
+{"event_type": "write-formula",
+ "client_payload": {"tool": "kit", "kind": "formula", "version": "1.2.3",
+   "content": "<base64 of the rendered file>", "content_sha256": "<hex>",
+   "dispatch": "<8 hex, random>", "dry_run": false}}
+```
+
+`tap.RunTitle` gives `Write formula kit v1.2.3 (<dispatch>)`. The random part means a resend or a neighbouring run can never be mistaken for this one.
+
+**Schema 1 patch mode** (`tap.Patch`). `gh api repos/<repo>/contents/<file> --jq .content` gives the current file, which press decodes and changes:
+- **Formula:**
+  - exactly one line `^  version "[^"]*"$` takes the version;
+  - for each of `darwin_arm64` and `darwin_amd64`, exactly one url line contains `_<os>_<arch>`, and the first line after it matching `^\s+sha256 "[0-9a-f]*"$` takes that sum.
+- **Cask:** exactly one `^  version "…"$` and one `^  sha256 "…"$`.
+- **Any other shape** fails, naming the file and saying to move the project to schema 2.
+
+**The workflow, in homebrew-tools** (slice T). This is a new file. `update-formula.yml` stays as it is until slice O.
+
+`.github/workflows/write-formula.yml`:
+```yaml
+name: Write Formula
+# press (leeovery/press) sends a formula or cask whole, rendered from the
+# project's own template; this checks it and writes it, knowing no tool.
+run-name: Write ${{ github.event.client_payload.kind }} ${{ github.event.client_payload.tool }} v${{ github.event.client_payload.version }} (${{ github.event.client_payload.dispatch }})
+
+on:
+  repository_dispatch:
+    types: [write-formula]
+
+# The same group as update-formula.yml, so the old and new workflows never
+# race each other's push; a queued run waits, never cancelled.
+concurrency:
+  group: update-formula
+  cancel-in-progress: false
+
+jobs:
+  write:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - name: Check and write
+        # The payload through the environment, never spliced into the script.
+        env:
+          TOOL: ${{ github.event.client_payload.tool }}
+          KIND: ${{ github.event.client_payload.kind }}
+          VERSION: ${{ github.event.client_payload.version }}
+          CONTENT: ${{ github.event.client_payload.content }}
+          CONTENT_SHA256: ${{ github.event.client_payload.content_sha256 }}
+          DRY_RUN: ${{ github.event.client_payload.dry_run }}
+        run: scripts/write-formula
+```
+
+`scripts/write-formula` (bash, `set -euo pipefail`) runs these steps in order, and each failure says what was wrong with the payload:
+1. `TOOL` matches `^[a-z0-9][a-z0-9-]*$`, `KIND` is `formula` or `cask`, and `VERSION` matches `^[0-9]+\.[0-9]+\.[0-9]+$`.
+2. The file is `Formula/$TOOL.rb` or `Casks/$TOOL.rb`, derived and never taken from the payload.
+3. `CONTENT` decodes with `base64 -d`, and its `sha256sum` equals `CONTENT_SHA256`.
+4. The content has a line `^  version "$VERSION"$`. A formula's has `^class [A-Z][A-Za-z0-9]* < Formula$`; a cask's has `^cask "$TOOL" do$`.
+5. `ruby -c` passes.
+6. `DRY_RUN=true`: prints `diff -u` against the current file and writes nothing.
+7. Otherwise it writes the file, sets git's name and email to the Action's, commits `Update $TOOL formula to v$VERSION` (or `cask`), and exits 0 when nothing changed. It pushes, and on a rejected push runs `git pull --rebase` and pushes once more.
+
+`scripts/write-formula-test` (bash) runs the script against a temporary clone with a bare remote. It covers:
+- a formula write;
+- a cask write;
+- an unchanged write;
+- a dry run;
+- refusals: an unknown kind, a bad tool name (including `../x`), a pre-release version, bad base64, a sum mismatch, a version line for another version, a Ruby syntax error, and a cask whose token isn't the tool's.
+
+`.github/workflows/test.yml` runs it on pull requests that touch `scripts/` or `.github/`.
+
+### 4.7 The work folder
+
+As today, under `<cache>/<name>/`:
+- `lock`;
+- `work/` holding `tree/`, `out/` (with `apps/` and `<os>_<arch>/<name>`), `embedded/`, `dist/`, `temp/`, `submit/`, `stage/`, `unpacked/`, `derived/` and `state.json`;
+- `packages/`, the Swift package cache, which survives runs;
+- `<version>/`, each kept release.
+
+## 5. The slices
+
+| ID | Slice | Repo | Depends on | When |
+|---|---|---|---|---|
+| F1 | Skeleton, seams and guards | press | none | first, alone |
+| F2 | Config, git, work folder, keychain, pipeline frame | press | F1 | second, alone |
+| A | Developer ID build | press | F2 | wave 2, in parallel |
+| B | Signing, notarising, stapling, verifying | press | F2 | wave 2 |
+| C | Package, sum, keep, upload to the release | press | F2 | wave 2 |
+| D | The tap, press's side | press | F2 | wave 2 |
+| E | App Store | press | F2 | wave 2 |
+| T | The tap's generic workflow | homebrew-tools | this plan's payload (§4.6) | wave 2; may start at once |
+| R | press's own release files | press, homebrew-tools, kit-config | F1. The kit-config part waits for phase 1's Apple commit. | wave 2 |
+| S | Real-tools smoke test | press | F2 to start; passes only after H | written in wave 2, run after H |
+| H | Wiring and end-to-end | press | A, B, C, D, E | wave 3 |
+| J | Bootstrap release 0.1.0 | press, done by hand | H, S passing, R merged, phase 1 landed | after wave 3 |
+| K | kit-config moves to the formula | kit-config | J | after J |
+| L | press 0.2.0 releases itself on schema 2 | press, homebrew-tools | K, T | after K |
+| M | Each project to schema 2 | kit, mint, sitrep, spaceman, stitch, switchboard, ferry (one PR each) | L | wave 4, all in parallel |
+| N | tick and portal onto press | tick, portal | L | wave 4 |
+| O | Retire the old routes | homebrew-tools, mint, switchboard, tick | M, N | after wave 4 |
+| Z | README, then public | press | O, and Lee's word to go public | last |
+
+Within wave 2, the press slices touch disjoint files by construction. F2 creates every shared file and stub, and each slice owns the files listed for it. A slice that finds it needs to change a file it doesn't own says so in its PR, and the orchestrator decides.
+
+### F1: Skeleton, seams and guards
+
+- **Scope:**
+  - `go.mod` (`module github.com/leeovery/press`, `go 1.27`, cobra, BurntSushi/toml), `cmd/press/main.go`, `internal/buildinfo`, `internal/failure`, `internal/logs`, `internal/runner`, `internal/runner/runnertest`, `internal/testguard`.
+  - `internal/cli` with every verb, flag and argument of §1, each RunE calling an interface `cli.Verbs` that F1 implements with "isn't built yet" stubs.
+  - `scripts/test-isolated`, `scripts/isolation.sb`, `scripts/gate`, `scripts/gated` (inert paths: `README.md`, `CLAUDE.md`, `DESIGN.md`, `CHANGELOG.md`, `.mint.toml`, `.press.toml`, `release`, `docs/*`, `packaging/*`), and `scripts/personal-data-scan`, copied from kit with its self-check and patterns from `PERSONAL_PATTERNS` or kit-config's `personal-patterns`.
+  - `.golangci.yml`, `.gitignore` (`/press`, `*.test`, `*.out`, `.claude/settings.local.json`, `.claude/worktrees/`).
+  - `CLAUDE.md` covering: what press is, layout, seams (§3.2), test isolation (§3.3), gates, the error style, schema 1 frozen, nothing personal, releasing (§6).
+  - `.claude/skills/go-*` and `.agntc/manifest.json`, copied from stitch at the same ref (v0.2.8).
+- **`main.go`:**
+  - builds `cli.Process{Args, Env, Getenv, Home, Temp, Stdout, Stderr, Local, Runner: runner.Exec{Env}, HTTP: &http.Client{Transport: http.DefaultTransport.(*http.Transport).Clone()}, ASCBase: "https://api.appstoreconnect.apple.com/v1/", Alive, PID}`;
+  - cancels the context on SIGINT and SIGTERM;
+  - exits with `cli.Run`'s code.
+- **Files:** only those listed.
+- **Depends on:** nothing.
+- **Tests:**
+  - `TestExec_RunsWithTheEnvironmentGivenAndInputOnStdin`, `TestExec_CleanEnvGivesOnlyTheCommandsEnv`, `TestExec_AMissingProgramIsCode127`, `TestExec_ATimeoutIsCode124AndEndsTheGroup`, `TestExec_CancellingEndsTheGroup`;
+  - `TestWithLog_LogsArgvAndOutput`, `TestWithLog_ASecretCommandNeverReachesTheLog`, `TestWithLog_InputNeverReachesTheLog`;
+  - `TestMust_FailsWithWhyAndTheCommandsWords`;
+  - `TestFake_FailsTheTestOnAnUnscriptedCommand`, `TestFake_AnswersInSequence`;
+  - `TestLog_OpensPrivatelyAndAnnounces`, `TestLog_SaysToStderrAndTheFile`, `TestLog_OpeningTheSamePathAgainIsQuiet`, `TestPrune_RemovesOnlyThisProjectsOldLogs`;
+  - `TestExitCode_MapsEachKind` (including a wrapped `context.Canceled` mapping to 130);
+  - `TestRun_HelpGoesToStdoutAndExits0`, `TestRun_AnUnknownVerbIsUsageExit2WithHelpOnStderr`, `TestRun_ARefComesAfterAVersion`, `TestRun_VersionPrintsTheStamp`, `TestRun_EveryVerbsHelpFits80Columns`;
+  - testguard's tests as switchboard has them, plus the source guards of §3.3.
+- **Decisions:** §1, §3.2, §3.3, §3.4. The log header and line formats are as §1.5.
+
+### F2: Config, git, work folder, keychain, pipeline frame
+
+- **Scope:**
+  - `internal/config`: schema 1, schema 2 and the translation; account and machine.
+  - `internal/version`, `internal/mintcfg`, `internal/gitrepo`, `internal/work`, `internal/keychain`, `internal/bundle`, `internal/job`.
+  - `internal/pipeline`: the step tables (§4.1), the check table (§4.2), `Check`, `Prepare`, `Alone`, `Upload`, and the worktree build and include copying (`pipeline/tree.go`).
+  - `internal/cli` wired to `pipeline` in place of F1's stubs.
+  - **Stub files** for every function the tables name, in the files the later slices own:
+    - `devid/{build.go, checkgo.go, embed.go, sign.go, notarise.go, staple.go, verify.go, check.go, folder.go, package.go, sum.go, keep.go}`;
+    - `appstore/{check.go, build.go, keep.go, upload.go}`;
+    - `release/{upload.go, tell.go}`;
+    - `tap/{render.go, patch.go, payload.go}`;
+    - `github/{github.go, release.go, dispatch.go, runs.go, contents.go}`.
+  - **`internal/fakemac` core:** `fakemac.go` (the `Mac`, `New(t, home)`, the dispatcher, `On`, `Argvs`, `Finder`), and these files owned by F2: `git.go`, `security.go`, `plutil.go`, `zsh.go`, `ditto.go`, `tar.go`, `xcrun.go` (dispatching on the tool), `codesign.go` (dispatching on the mode), `gh.go` (dispatching on the subcommand). Stub method files for the other slices: `shell.go`, `gotool.go`, `arch.go` (A); `codesign_sign.go`, `notarytool.go`, `stapler.go`, `spctl.go`, `xattr.go` (B); `gh_release.go` (C); `gh_tap.go` (D); `xcodebuild.go`, `codesign_certs.go` (E).
+  - `internal/config/testdata/v1/{kit,mint,sitrep,spaceman,stitch,switchboard,ferry}.toml` (today's files with `com.example` identifiers) and `testdata/v2/` (§2.7 with the same identifiers).
+- **Files:** those listed, plus `internal/cli/*`.
+- **Depends on:** F1.
+- **Tests:**
+  - `TestLoadProject_ReadsEachV1File` and `TestLoadProject_ReadsEachV2File` (tables over testdata);
+  - `TestLoadProject_V1AndV2OfOneProjectAgree` (each pair loads to the same Project, but for `Schema`, `Source` and the template);
+  - `TestLoadProject_RefusesV1`, a table from `press_test.py`'s `ProjectConfigTest.test_refusals` and `StoreConfigTest.test_refusals`, each message pinned;
+  - `TestLoadProject_RefusesV2` (unknown key, schema 3, both routes, formula without both darwin targets, cask with a per-target package, testflight without `[xcode]`, an absolute or `..` include, an unknown template name, `mac_app_store`, a binary with no kind, tags on an `other` binary);
+  - `TestProject_ArchivesAndChecksumsByName`, `TestProject_AnArchiveHoldsItsBinaryAndEveryShippedApp`, `TestProject_Describes`;
+  - `TestFill_ShellQuotes`;
+  - `TestLoadAccount_ReadsEveryKey`, `TestLoadAccount_NoneSaysWhatToWrite`, `TestLoadAccount_ConfigTomlAloneSaysItIsThePythonPresss`, `TestLoadAccount_TheKeyDefaultsToApplesPath`, `TestLoadAccount_Refusals` (team, key ID including `NEWKEYID`, issuer, repo);
+  - `TestLoadMachine_DefaultsWithoutAFile`, `TestLoadMachine_Refusals`;
+  - `TestCheck_Versions`, `TestResolve_TheVersionAndTagFromMint`, `TestBuildNumber_IsTheLocalTimeToTheMinute`, `TestPlain_DropsThePrereleaseSuffix`;
+  - `TestUnversioned_BlanksAVersionEndingItsLine`, `TestVersionFile_ReadsTheReleaseKeys`;
+  - `TestBookkeepingOnly_LeavesMintsBookkeepingOut`, `TestBookkeepingOnly_TheVersionFileOnItsVersionLineAlone`, and `TestRepo_*` pinning each git argv;
+  - `TestTake_ALiveLockHoldsTheFolder`, `TestTake_ADeadHoldersLockIsTakenOver`, `TestPruneKept_OnlyOldReleasesThatNameACommit`, `TestState_RoundTrips`;
+  - `TestUnlock_TheEnvironmentsPasswordFirst`, `TestUnlock_ThenTheFilesWhereItDiffers`, `TestUnlock_TheFileOnceWhereItIsTheSame`, `TestUnlock_TheFileIsReadOnlyWhereTheEnvironmentsPasswordFails`, `TestUnlock_ThePasswordNeverReachesTheLog`, `TestUnlock_Refusals` (no keychain, neither password, wrong password, not first on the search list, each with the fix);
+  - `TestOne_SignsByTheOneIdentitysHash`, `TestOne_Refusals` (none, two, wrong team), `TestOne_AppleDevelopmentsTeamIsItsCertificates`;
+  - `TestTrySigning_ATimeoutMeansADialog`, `TestTrySigning_ALockedKeyMeansThePartitionList`;
+  - `TestTree_CopiesTheDeclaredUntrackedFiles`, `TestTree_RefusesATrackedInclude`, `TestTree_RefusesAnIncludeGitDoesntIgnore`, `TestTree_RefusesAMissingInclude`;
+  - `TestPlan_DeveloperIDSteps`, `TestPlan_AppStoreSteps`, `TestAlone_AVerbThatDoesntApplySaysWhy`;
+  - `TestPrepare_RunsEachStepInOrder` (with fake steps), `TestPrepare_AFailureAfterBuildingDropsWhatItBuilt`, `TestPrepare_AFailureBeforeBuildingLeavesAnEarlierBuild`;
+  - `TestCheck_ChangesNothing`, `TestCheck_OutsideAProjectChecksTheMacAlone`.
+- **Decisions:** §2 whole; §4.1, §4.2, §4.7; the fakemac format of §3.3.
+
+### A: Developer ID build
+
+- **Scope:**
+  - `internal/gobuild`;
+  - the build step's apps and binaries (`devid/build.go`, `devid/apps.go`, `devid/binary.go`);
+  - the GOFLAGS check item (`devid/checkgo.go`);
+  - fakemac `shell.go` (simulating `sh -c` builds: `go build -o` writes a fake binary with the env's settings and the version from `-ldflags`; tests register app builders), `gotool.go` (`go version -m`, `go env GOFLAGS`) and `arch.go` (`arch`, `sysctl`, `lipo`).
+- **Files:** those listed, with their tests.
+- **Depends on:** F2.
+- **Tests:**
+  - `TestBuild_EachTargetInACleanWorktreeWithGosSettings`, `TestBuild_ChecksEachBinarysVersionByItsChip`, `TestBuild_ARefBuildsThatCommitWithItsConfig`, `TestBuild_Refusals` (changes in the checkout, a tag made already);
+  - `TestBuild_HeadMovingDuringTheBuildFails`, `TestBuild_TheCheckoutChangingDuringTheBuildFails`;
+  - `TestBuild_BuildInfoMustHoldExactlyTheTagsAskedFor`, `TestBuild_BuildInfoMustNameTheCommitUnmodified`, `TestBuild_AWrongVersionFails`, `TestBuild_TheVersionRunsWithAScratchHomeAndAPlainPath`;
+  - `TestBuild_AnAppsVersionHasNoPrereleaseSuffix`, `TestBuild_ABundlesIdentifierMustBeTheConfigs`, `TestBuild_AnOtherBinaryIsCheckedByItsArchitectures`, `TestBuild_HandsAnEmbeddedAppToEmbed` (a fake `EmbedFunc`);
+  - `TestCheckGoflags_RefusesGoEnvW`;
+  - `TestCantRun_SaysRosettaOrIntel`.
+- **Decisions:** §4.3's build row. The commit and modified checks are new and apply to `go` binaries only.
+
+### B: Signing, notarising, stapling, verifying
+
+- **Scope:**
+  - `internal/codesign`, `internal/notary`, `internal/gatekeeper`;
+  - `devid/{embed.go, sign.go, notarise.go, staple.go, verify.go, check.go, folder.go}`, where `folder.go` holds `sign --dev` and `verify` of a folder (parts found as `.press.toml` lists them, at `<folder>/<app>`, `<folder>/<os>_<arch>/<name>` or `<folder>/<name>`, with each run logged apart);
+  - the notary check item;
+  - fakemac `codesign_sign.go`, `notarytool.go`, `stapler.go`, `spctl.go`, `xattr.go`.
+- **Files:** those listed, with their tests.
+- **Depends on:** F2.
+- **Tests:**
+  - `TestSignFolder_InsideOutForEverydayUse`, `TestSignFolder_LogsEachRunApart`, `TestVerifyDev_ChecksAFoldersSignaturesWithoutATicket`, `TestVerifyFolder_JudgesACopyOfItsOwn`;
+  - `TestSign_SkipsPartsSignedAsTheConfigSays`, `TestSign_ADevSignatureIsSignedAgainForARelease`, `TestSign_AnInsidePartSignedAgainSignsItsAppAgain`, `TestSign_ABundlesIdentifierMustBeTheConfigs`;
+  - `TestProblems_EachProblemASignatureCheckFinds`, `TestProblems_AuthorityTeamAndRuntimeAreRead`;
+  - `TestEmbed_ASignedAppIsZippedIntoTheTree`;
+  - `TestNotarise_OneSubmissionSentThenWaitedOn`, `TestNotarise_SignsInWithTheAppStoreConnectKey` (argv pinned), `TestNotarise_WaitsInRoundsOf15MinutesFourAtMost` (synctest, exit 4 after), `TestNotarise_AWaitFailingEarlyStops`, `TestNotarise_ARefusalShowsApplesLog`, `TestNotarise_NoSubmissionID`, `TestNotarise_SigningAgainForgetsTheNotarisation`, `TestNotarise_AnEmbeddedAppIsNotarisedUnstapled`, `TestNotarise_LinuxBinariesAreNeverSignedOrSent`;
+  - `TestStaple_OnlyAppsThatShip`;
+  - `TestGatekeeper_JudgesAQuarantinedCopy`, `TestGatekeeper_RefusingFails`;
+  - `TestCheckNotary_HistorySignsIn`, `TestCheckNotary_AnUnreadableKeySaysHowToFixIt`.
+- **Decisions:** §4.3's sign, notarise, staple and verify rows. The key arguments are phase 1's. Nothing unlocks the keychain to notarise.
+
+### C: Package, sum, keep, upload to the release
+
+- **Scope:**
+  - `internal/archive`;
+  - `devid/{package.go, sum.go, keep.go}`;
+  - `release/{upload.go, fits.go}`;
+  - `github/release.go`;
+  - fakemac `gh_release.go`.
+- **Files:** those listed, with their tests.
+- **Depends on:** F2.
+- **Tests:**
+  - `TestPackage_TarWithReproducibleFlagsHoldingTheBinaryAndTheApp`, `TestPackage_TheUnpackedArchiveIsChecked` (a fake `VerifyFunc`), `TestPackage_AnArchiveHoldingTheWrongNamesFails`, `TestPackage_AZipWithCleanFlags`;
+  - `TestSum_AsShasumWritesThemSortedByName`, `TestSum_ADotSha256EachWithoutAChecksumsName`;
+  - `TestKeep_KeepsOthersPruningOnlyOldReleases`, `TestKeep_NeedsTheBuildNotarised`, `TestKeep_RefusesACheckoutChangedSinceTheBuild`, `TestKeep_RecordsTheIncludedFilesAndWhoBuiltIt`;
+  - `TestUpload_UploadsTheKeptReleaseAndChecksEachIsListed`, `TestUpload_ASizeGitHubListsOtherwiseFails`, `TestUpload_DryRunSendsAndUploadsNothing`, `TestUpload_DryRunOfACheckBuildWithNoTag`, `TestUpload_AKeptReleaseThatDoesntFitIsBuiltAgainFromTheTag`, `TestUpload_RebuildsAV1TagWithItsV1Config`, `TestUpload_ATagWithNoConfigCantBeBuiltAgain`, `TestUpload_ADryRunThatWouldBuildAgainSaysOnlyTheNames`, `TestUpload_NoReleaseSaysHowToMakeIt`, `TestUpload_RefusesATapTheAccountCantTellBeforeUploading`, `TestUpload_HandsTheKeptFolderToTell` (a fake `TellFunc`);
+  - `TestFits_WhatDoesntFit`.
+- **Decisions:** §4.3's package, sum and keep rows; §4.4 steps 1 to 6.
+
+### D: The tap, press's side
+
+- **Scope:**
+  - `internal/tap` (render, patch, payload, run title, file path);
+  - `release/tell.go` (§4.4 step 7);
+  - `github/{dispatch.go, runs.go, contents.go}`;
+  - the tap check item;
+  - fakemac `gh_tap.go`.
+- **Files:** those listed, with their tests, plus `internal/tap/testdata/` holding schema 1 shapes of today's formula and cask files with made-up sums.
+- **Depends on:** F2.
+- **Tests:**
+  - `TestRender_FillsTheVersionAndSums`, `TestRender_LeavesRubysInterpolationAlone`, `TestRender_RefusesAnUnknownPlaceholder`, `TestRender_RefusesATemplateWithoutTheVersionLine`, `TestRender_RefusesOverTheSizeLimit`;
+  - `TestPatch_AFormulasVersionAndBothSums`, `TestPatch_ACasksVersionAndSum`, `TestPatch_RefusesAFileOfAnotherShape`;
+  - `TestPayload_IsWhatTheWorkflowReads` (golden JSON), `TestRunTitle_NamesTheDispatch`;
+  - `TestTell_SendsTheFormulaAndWatchesItsRun`, `TestTell_FindsItsRunByTitleAmongOthers`, `TestTell_AFailedRunSaysHowToSendItAgain`, `TestTell_ARunGhCantReadSaysSo`, `TestTell_StillGoingAfter15MinutesIsWaiting`, `TestTell_OnlyTheLatestReleaseThatIsntAPrereleaseMovesTheTap`, `TestTell_UnderMintTheLatestIsAskedAgainThenFails`, `TestTell_ACaskTakesOneSum`, `TestTell_DryRunSendsNothing`, `TestTell_WritesThePayloadBesideTheKeptRelease`, `TestTell_PatchesAV1ProjectsFormula`.
+- **Decisions:** §2.6, §4.4 step 7, §4.6 (press's side).
+
+### T: The tap's generic workflow (homebrew-tools)
+
+- **Scope:** `.github/workflows/write-formula.yml`, `scripts/write-formula`, `scripts/write-formula-test`, `.github/workflows/test.yml`, and the tap's `CLAUDE.md` and `README.md` sections describing the new workflow beside the old.
+- **Files:** those listed. It doesn't touch `update-formula.yml` or any formula.
+- **Depends on:** nothing but §4.6.
+- **Tests:** `scripts/write-formula-test`'s cases (§4.6), run in CI and locally.
+- **Decisions:** §4.6. The concurrency group is shared with `update-formula.yml`. The file path is derived, never sent. Bash and `ruby -c`, on ubuntu-latest.
+
+### E: App Store
+
+- **Scope:**
+  - `internal/xcode`, `internal/asc`, `internal/asc/asctest`;
+  - `appstore/{check.go, build.go, keep.go, upload.go, fits.go, version.go}`;
+  - the App Store check items;
+  - fakemac `xcodebuild.go` and `codesign_certs.go`.
+- **Files:** those listed, with their tests.
+- **Depends on:** F2.
+- **Tests:**
+  - `TestToken_IsAnES256JWTTheKeySigns` (a key generated in the test, verified with its public key), `TestToken_LivesTwentyMinutesAndIsReusedForTen`, `TestToken_NeverReachesTheLog`;
+  - `TestClient_FindsTheAppByItsBundleID`, `TestClient_NoAppSaysWhereToAddIt`, `TestClient_UnansweredSaysNoNetworkFailsTheSame`;
+  - `TestCheck_SaysHowXcodeTheKeyAndTheProjectStand`, `TestCheck_OfARelease`, `TestCheck_SignsOnlyAScratchFileWithTheDevelopmentIdentity`, `TestCheck_UnlocksTheSigningKeychainFirst`, `TestCheck_AnIdentityOnlyInTheLoginKeychainPointsToTheKitStep`, `TestCheck_AKeyCodesignCantUseFailsPointingToTheKitStep`, `TestCheck_ReadsTheCheckoutWithItsWorktreeFiles`, `TestCheck_Refusals` (Command Line Tools only, Homebrew's rsync, unreadable key, no project, no scheme, wrong team, none or two identities);
+  - `TestReleaseVersion_GivenElseMintsElseTheProjectsOwnWithNoTag`, `TestReleaseVersion_Refusals`;
+  - `TestBuild_ArchivesInAWorktreeWithTheDeclaredFiles`, `TestBuild_TheArchiveSignsFromTheSigningKeychain` (the `OTHER_CODE_SIGN_FLAGS` argv), `TestBuild_TheArchivesSignerIsTheIdentityTheCheckTried`, `TestBuild_ASignerOtherThanTheChecksFails`, `TestBuild_TheArchiveCarriesThePlainVersionAndTheBuildNumber`, `TestBuild_ATestBuildHasTheProjectsVersionANewNumberAndNoTag`, `TestBuild_AnArchiveUnlikeWhatPressAskedForFailsAndGoes`, `TestBuild_CloudSigningWithoutAdminAccessSaysSo`, `TestBuild_AV1ProjectArchivesTheCheckoutAndRefusesARef`, `TestBuild_ACheckoutChangedDuringTheArchiveFails`;
+  - `TestExport_Options`, `TestExport_ApplesToolsComeFirstOnXcodebuildsPath`, `TestExport_ArchiveAndExportSignWithTheKeyAndMayUpdateProfiles`;
+  - `TestKeep_IsPrunedAt30DaysAsAReleaseIs`;
+  - `TestUpload_UploadsTheKeptArchiveThenWaitsUntilAppleHasProcessedIt`, `TestUpload_ApplesProcessingErrorsAreSaid`, `TestUpload_AnInvalidBuildWithNoReasonSaysWhereAppleGivesIt`, `TestUpload_AWaitThatRunsOutIsWaitingAndSaysHowToWaitAgain`, `TestUpload_AnAnswerThatDoesntComeIsAskedForAgain`, `TestUpload_AnUploadMadeAlreadyIsWaitedOnNotSentAgain`, `TestUpload_AFailedUploadSaysHowToFinishIt`, `TestUpload_DryRunUploadsAndWaitsOnNothing`, `TestUpload_AV2TagThatDoesntFitIsBuiltAgainInAWorktree`;
+  - `TestFits_WhatDoesntFit`, `TestFits_ATaggedReleaseWithOnlyMintingSinceFits`.
+- **Decisions:** §4.5. The archive's signer is checked by certificate SHA-1. The Swift package cache lives at `<cache>/<name>/packages`.
+
+### R: press's own release files
+
+- **press repo:**
+  - `.press.toml` in schema 1 form (§2.7, the bootstrap file).
+  - `release` and `.mint.toml`, made by `mint init`, never written by hand. Then follow `mint setup`'s guide. Read it with `mint setup`, then set only what differs from mint's defaults. `.mint.toml` gets exactly these keys under the header `mint init` writes:
+
+```toml
+diff_exclude = ['go.sum']
+
+[release]
+diff_exclude = [
+    '.claude/**',
+    '.agntc/**',
+    'CLAUDE.md',
+    'DESIGN.md',
+    'docs/**',
+    'scripts/**',
+    'packaging/**',
+    '**/*_test.go',
+    '**/testdata/**',
+    'internal/testguard/**',
+    'internal/fakemac/**',
+    'internal/smoke/**',
+    'internal/runner/runnertest/**',
+    'internal/asc/asctest/**',
+    '.golangci.yml',
+    '.press.toml',
+    '.gitignore',
+    'release',
+]
+
+[release.hooks]
+# No CI builds a release: it happens on this Mac, before the irreversible
+# tag and push. press check (preflight) fails in seconds where the signing
+# keychain won't open or the App Store Connect key won't sign in. Before the
+# tag: every gate (scripts/gated); the checkout's own press checks press's
+# release (go run ./cmd/press check), so a press that can't handle its own
+# release fails before it ships; the real-tools smoke test signs, notarises
+# and packages a fixture with this checkout's press; then press prepare
+# builds, signs, notarises and keeps press itself.
+preflight = ['press check']
+pre_tag = [
+    'scripts/gated',
+    'go run ./cmd/press check',
+    'scripts/smoke',
+    'press prepare',
+]
+# Uploads the kept archives and moves the formula on. mint only warns when
+# it fails, so press upload <version>, run by hand, finishes the release.
+post_release = ['press upload']
+```
+
+  - `packaging/homebrew/press.rb`, the schema 2 template used from 0.2.0: stitch's `GitHubPrivateReleaseDownloadStrategy` (copied from `Formula/stitch.rb`), `desc "Builds, signs, notarises and ships a project's release on a Mac"`, `homepage "https://github.com/leeovery/press"`, `version "{{version}}"`, `license "MIT"`, `depends_on :macos`, `on_arm` and `on_intel` with `{{sha256_darwin_arm64}}` and `{{sha256_darwin_amd64}}`, `bin.install "press"`, and `test do assert_match "press version", shell_output("#{bin}/press --version") end`.
+  - `CLAUDE.md`'s Releasing section (§6).
+- **homebrew-tools:**
+  - `Formula/press.rb`: the rendered template with `version "0.0.0"` and two sums of 64 zeros, as `Casks/spaceman.rb` was committed.
+  - A `press` branch in `update-formula.yml`, a copy of stitch's: a version and two sums, checked, then the lines after each url. Also add press to its `git add` list and its unsupported-tool message.
+  - The tap's `CLAUDE.md` entry for press.
+- **kit-config, after phase 1's Apple commit lands:**
+  - `macbook/home/.config/press/account.toml` (§2.2 with the real team, issuer and key ID) and `machine.toml` (§2.3 as written), beside `config.toml`, which the Python press still reads.
+- **Depends on:** F1 for the press files. The kit-config part waits for phase 1's 4.1.4.
+- **Tests:**
+  - `go run ./cmd/press check` passes on press's checkout once H is in;
+  - `mint release --dry-run` reads `.mint.toml`, so mint accepts the keys;
+  - `scripts/write-formula-test` still passes, since T's tests and this branch don't interact.
+- **Decisions:**
+  - The bootstrap file is schema 1.
+  - The `press` branch in `update-formula.yml` exists only until slice O.
+  - Hooks run plain `press`, as every tool's do (decision 10).
+
+### S: Real-tools smoke test
+
+- **Scope:** `internal/smoke/smoke_test.go` and its fixtures (`//go:build smoke`, package `smoke_test`, no testguard), `internal/smoke/testdata/fixture/`, `scripts/smoke`, and the testguard source-guard exemption (one edit in `internal/testguard/source_test.go`).
+- **The harness:**
+  - It builds press into a temp folder with `go build -o $work/press ./cmd/press`.
+  - It writes a config folder: the real `account.toml` copied, and a `machine.toml` with the real `[signing]` and `[fixes]` but `[folders]` in the temp folder.
+  - It makes a fixture repo with `git init`, holding:
+    - a Go module whose `cmd/smoke` prints `smoke version X`;
+    - `scripts/app {dir} {version}`, which builds a tiny Go executable into `Smoke.app/Contents/MacOS/Smoke`, writes its `Info.plist` with `plutil`, and adds a helper `Contents/Helpers/smoke-helper` with an entitlements file;
+    - a schema 2 `.press.toml` with the app and its inside helper, a go binary for both darwin chips, per-target tar.gz archives with checksums, and `[output.formula]` with a template.
+
+    Its bundle IDs are `io.github.leeovery.press.smoke` and `.helper`.
+  - Each test runs the built press as a process in the fixture, or calls press's packages with `runner.Exec` where noted.
+- **`scripts/smoke`:** `go test -tags smoke -count=1 -timeout 60m -v ./internal/smoke/ "$@"`, outside any sandbox. It fails at once, saying why, off a Mac or without `~/.config/press/account.toml`.
+- **Tests, run by default:**
+  - `TestSmoke_CheckPasses`;
+  - `TestSmoke_PrepareSignsNotarisesStaplesAndKeeps`;
+  - `TestSmoke_TheKeptAppPassesGatekeeperQuarantined` (real `spctl`, judged without press's parser);
+  - `TestSmoke_SignatureProblemsReadRealCodesign` (press's `codesign.Problems` on the signed binary finds none; on an ad-hoc signed copy it names the authority, team and timestamp);
+  - `TestSmoke_BuildInfoReadsARealBinary` (GOOS, GOARCH, the fixture's commit, unmodified);
+  - `TestSmoke_RosettaRunsTheAmd64Binary`;
+  - `TestSmoke_TarIsReproducible` (the same stage tarred twice by `archive.Tar` gives the same sha256);
+  - `TestSmoke_DevSigningWorksOffline` (`sign --dev` then `verify --dev` on a folder);
+  - `TestSmoke_UploadDryRunRendersTheTap`.
+- **Tests, opt-in:**
+  - `TestSmoke_ARefusalShowsApplesLog`, with `SMOKE_REFUSAL=1`: it sends an unsigned copy to Apple;
+  - `TestSmoke_TapDispatchRoundTrip`, with `SMOKE_TAP=1`: a real `write-formula` dispatch with `dry_run: true`, found by its title and watched to success, with nothing committed;
+  - `TestSmoke_AppStoreCheckAndBuild`, with `SMOKE_APPSTORE=<repo>`, such as `~/Code/ferry`: `press check` and `press build` there, archive and export in a worktree with its declared files, the signer checked, nothing uploaded;
+  - `TestSmoke_V1Sweep`, with `SMOKE_SWEEP=1`: `press build <v> v<v>` of each Developer ID project's latest tag (`SMOKE_PROJECTS`, by default `~/Code/{kit,mint,sitrep,spaceman,stitch,switchboard}`), from its schema 1 file, then the work folder cleared.
+- **Depends on:** F2 to begin. It passes only once H is in.
+- **Decisions:**
+  - Smoke uses its own cache and log folders, never the real ones.
+  - It never uploads to GitHub or App Store Connect.
+  - Its notarisations are real and take minutes.
+
+### H: Wiring and end-to-end
+
+- **Scope:** the composition, tested through `cli.Run` on fakemac and asctest:
+  - `TestPrepare_EachProjectEndToEnd`, a table over the eight schema 2 examples and the seven schema 1 files, checking exit 0, the kept files, and every command's argv in order;
+  - `TestPrepare_AnEmbeddedAppEndToEnd`;
+  - `TestUpload_EndToEndToTheTap` (schema 2 render and schema 1 patch);
+  - `TestUpload_AppStoreEndToEnd`;
+  - `TestStepsAlone_MakeWhatPrepareDoes`;
+  - `TestRawErrors_EveryOutsideFailureIsSaidInPresssWords`: each tool failing in turn, the message always opening with what press was doing, as stitch's rawerrors test does;
+  - `TestCLI_EveryVerbThroughTheRealDispatch`;
+  - `TestHelp_PinnedText`.
+- **Files:** test files in `internal/pipeline` and `internal/cli`, plus fixes anywhere, each named in the PR.
+- **Depends on:** A, B, C, D, E.
+- **Decisions:** none new. A fix that changes a decision in this plan comes back to the orchestrator first.
+
+### J: Bootstrap release 0.1.0
+
+This one is done by hand. The steps are in §6.
+
+- **Depends on:**
+  - H and S merged;
+  - `scripts/gate` passing;
+  - `scripts/smoke` passing at the MacBook and once over SSH, with `SMOKE_APPSTORE=~/Code/ferry`, `SMOKE_TAP=1` and `SMOKE_SWEEP=1` once;
+  - R merged in all three repos;
+  - phase 1's Apple commit landed with the real key ID.
+
+### K: kit-config moves to the formula
+
+- **Scope, one kit-config commit:**
+  - Declare `leeovery/tools/press` under `[homebrew formulae --secret HOMEBREW_GITHUB_API_TOKEN]` in `macbook/declarations`, beside stitch, because press's repo is private.
+  - Remove `macbook/home/bin/press`, `macbook/home/bin/__pycache__/press*`, `macbook/home/.local/share/press/press_test.py` (and its folder) and `macbook/home/.config/press/config.toml`.
+  - Update every declaration comment that names the Python press's config.
+  - Then run `kit apply`.
+- **Check:**
+  - `~/bin/press` is gone;
+  - `command -v press` is `/opt/homebrew/bin/press`;
+  - `press version` prints `press version 0.1.0`;
+  - `press check` passes in switchboard and ferry;
+  - `kit status` is clean;
+  - the Mac mini is unaffected.
+- **Depends on:** J.
+
+### L: press 0.2.0 releases itself
+
+- **Scope:**
+  - press's `.press.toml` moves to schema 2 (§2.7), using `packaging/homebrew/press.rb`.
+  - `.mint.toml` is unchanged: its hooks run `press`, which is now Go.
+  - T must be merged.
+  - Release 0.2.0 with `./release`.
+  - The installed 0.1.0 releases it, and the formula is written whole by `write-formula.yml`.
+- **Check:**
+  - the tap commit "Update press formula to v0.2.0" comes from the new workflow;
+  - `brew upgrade press` installs 0.2.0;
+  - its `press check` passes.
+- **Depends on:** K, T.
+
+### M: Each project to schema 2
+
+- **Scope:** one PR per repo (kit, mint, sitrep, spaceman, stitch, switchboard, ferry):
+  - `.press.toml` as §2.7;
+  - `packaging/homebrew/<token>.rb`, copied from the tap's current file with the version and sums replaced by placeholders;
+  - the comments in `.mint.toml` and `CLAUDE.md` that name the notary profile or the Python press's config.
+- **The proof, in the PR:**
+  - The template rendered with the tap file's own version and sums equals the tap file byte for byte: `press check` prints the tap line, and a one-off render compared with `diff`.
+  - `press check` passes.
+  - For a Developer ID project, `press build 0.0.0-check` passes.
+  - For Ferry, `press build` passes in a worktree with `Config/Local.xcconfig` copied in.
+- **Depends on:** L. The repos run in parallel.
+
+### N: tick and portal onto press
+
+- **tick:** `.press.toml` (§2.7), `packaging/homebrew/tick.rb` from the tap's file, `.mint.toml` hooks `preflight = ['press check']`, `pre_tag` keeping its gates and adding `'press prepare'`, `post_release = ['press upload']`. Remove `.github/workflows/release.yml` and `.goreleaser.yaml`. Delete the repo's `CICD_PAT` secret with `gh secret delete CICD_PAT -R leeovery/tick`.
+- **portal:** `.press.toml` (§2.7), `packaging/homebrew/portal.rb`, `.mint.toml` hooks as above in place of `scripts/release-build` and `scripts/release-upload`. Remove `scripts/release-build`, `scripts/release-common` and `scripts/release-upload`, and their entries in `.mint.toml`'s `diff_exclude`.
+- **Both:** the first release under press is signed and notarised, which they never were before.
+- **Depends on:** L.
+
+### O: Retire the old routes
+
+- **Scope:**
+  - In homebrew-tools' `update-formula.yml`, remove the branches for kit, mint, switchboard, stitch, sitrep, spaceman, tick, portal and press. Keep bash-toolkit and stitch-bash, which press doesn't release.
+  - Update the tap's `CLAUDE.md` and `README.md`.
+  - Delete `CICD_PAT` from mint and switchboard with `gh secret delete CICD_PAT -R leeovery/<repo>` (decision 7).
+- **Depends on:** M and N, once each tool's first schema 2 release has written its file through `write-formula.yml`.
+
+### Z: README, then public
+
+- Write the README and docs following the readme-and-docs skill and the layout of Lee's other projects (decision 9).
+- Add `LICENSE` (MIT).
+- Going public is Lee's call. When he says so:
+  - the formula template drops the private download strategy in the same release;
+  - `leeovery/tools/press` moves out of kit's `--secret HOMEBREW_GITHUB_API_TOKEN` section.
+- **Depends on:** O.
+
+## 6. The bootstrap
+
+Today's Python press can build, sign, notarise and tap a Go binary. So it releases the first Go press, and from then on the installed Go press releases the next version.
+
+1. **Before:**
+   - Phase 1's Apple commit (4.1.4) is on the MacBook with the real key ID, and the Python press notarises with the App Store Connect key.
+   - R has put `account.toml` and `machine.toml` in `~/.config/press/` (kit apply), `Formula/press.rb` (0.0.0) and the `press` branch in the tap.
+   - H and S are merged, and the gates and smoke pass.
+2. **Release 0.1.0:** in `~/Code/press`, on a clean main, run `./release` and pick 0.1.0. The Python press is on `PATH`.
+   - **preflight:** the Python `press check` reads the schema 1 `.press.toml`.
+   - **pre_tag:**
+     1. `scripts/gated`.
+     2. `go run ./cmd/press check`: Go press checks its own schema 1 config, the Mac and the key.
+     3. `scripts/smoke`.
+     4. The Python `press prepare`, which builds press 0.1.0 for both chips in a worktree, signs it, notarises it and keeps it.
+   - **then:** tag, push, and the GitHub release.
+   - **post_release:** the Python `press upload` uploads the archives and checksums and dispatches `update-formula` with `tool=press`, which writes `Formula/press.rb` 0.1.0.
+3. **Switch the Mac over:** slice K installs the formula and removes the Python press.
+4. **The first self-release:** slice L releases 0.2.0 with the installed Go press, on schema 2, through `write-formula.yml`.
+
+**Recovery:**
+- For one verb, from a checkout at the fix: `go run ./cmd/press <verb> [<args>]`, for example `go run ./cmd/press upload 0.2.1`.
+- For a whole release with the checkout's press:
+
+  ```
+  go build -o "$TMPDIR/press-fix/press" ./cmd/press && PATH="$TMPDIR/press-fix:$PATH" ./release
+  ```
+
+  Mint's hooks inherit `PATH`, so every hook's `press` is the fix, and `.mint.toml` doesn't change.
+- Before K, the Python press is still there as a fallback.
+
+## 7. Risks, and what the smoke test must prove before any project moves
+
+**Risks:**
+
+| Risk | Answer |
+|---|---|
+| Notarising and the App Store API now depend on the new key and on Go's ES256 token. | Phase 1 lands first. The smoke test notarises for real and asks App Store Connect for an app with the Go-signed token. |
+| Two presses read schema 1 for weeks. | Schema 1 is frozen in both: the Python press changes only for phase 1. Go press's tests read a copy of every real schema 1 file, and the smoke sweep builds each project's latest tag. |
+| A template renders differently from the tap file, so the first release rewrites the formula. | Slice M's proof is a byte-for-byte render, and the workflow's dry run shows the diff. |
+| The old and new workflows race to push. | One concurrency group; the push is rebased once. |
+| The dispatch payload is too large. | Rendered files are capped at 48 KB (stitch's is about 4 KB). |
+| `vcs.modified` is true where a build writes an untracked file git doesn't ignore. | Includes must be ignored (checked at check and build). A build writing other untracked files into the tree is a bug the check exposes. The sweep finds any on real projects. |
+| A version check with a scratch home and plain PATH breaks a tool's output. | The sweep runs every real project's version check. |
+| The App Store archive in a fresh worktree resolves Swift packages again, and must find the team. | `-clonedSourcePackagesDirPath` keeps a cache. `Config/Local.xcconfig` is declared. The smoke builds Ferry in a worktree. |
+| A key-access dialog hangs a run over SSH. | The trial signing with a 30-second timeout is kept. The smoke runs once over SSH. |
+| The formula comes from a private repo. | kit declares it with `HOMEBREW_GITHUB_API_TOKEN`, as stitch's is, until slice Z. |
+| `~/bin/press` shadows Homebrew's press. | Slice K checks the link is gone and `command -v press`. |
+| testguard fails a passing run when the real config changes mid-run. | That's a known false failure, written in CLAUDE.md as switchboard's are. |
+
+**What the smoke test must prove,** passing at the Mac and once over SSH, before slice J and before any project leaves the Python press:
+1. The signing keychain unlocks from `APPLE_SIGNING_PASSWORD` and from the password file, and is first on the search list. Exactly one Developer ID identity of the team signs a trial copy with no dialog.
+2. Press's parsing of real `codesign -dvv`, entitlements, `go version -m`, `lipo -archs`, `notarytool` JSON, `spctl` and `stapler` output matches what the tools print today.
+3. A real submission with the App Store Connect key comes back Accepted. The app staples, and a quarantined copy passes Gatekeeper as "Notarized Developer ID".
+4. tar archives are reproducible, and each kept archive unpacks to exactly the expected names with every part verifying.
+5. The Rosetta version check of the amd64 binary passes.
+6. `sign --dev` and `verify --dev` work offline, as sitrep's and spaceman's build scripts need.
+7. A rendered formula passes `ruby -c`, and a real `write-formula` dispatch in dry-run mode is found by its title and ends in success.
+8. Against Ferry, `press check` asks App Store Connect with the Go-signed token. `press build` archives in a worktree with `Config/Local.xcconfig`, and the archive's signing certificate is the identity the check tried.
+9. The schema 1 sweep builds the latest tag of kit, mint, sitrep, spaceman, stitch and switchboard from their schema 1 files, every version check passing.
+
+## 8. Amendments made during the build
+
+- **§4.6, the tap workflow (26 Nov, after two rounds of review of slice T):**
+  - `write-formula.yml` has **no concurrency group**. GitHub keeps one pending run per group, and a third dispatch cancels the waiting one, so a release could silently not reach the tap.
+  - Checkout takes `ref: main`, and the script fetches and resets to main's tip before every check and write.
+  - A rejected push (non-fast-forward only) is redone from the fresh tip, up to 5 tries with a jittered backoff.
+  - It refuses a version older than the tap's file holds (`sort -V`), so runs finishing out of order can't go back a version.
+  - It refuses when the tool's file already exists in the other folder (formula against cask).
+- **Slice D must handle these:** a refusal "holds X, newer than Y" means the release was **superseded**. press reports it as that, not as a broken release.
+- **Accepted, with the reason:**
+  - **Two sends of the same version with different content can race,** and the last push wins. It needs a resend overlapping a still-queued original. The worst case is a checksum failure at install time, fixed by sending again.
+  - **`update-formula.yml` has no downgrade guard.** A tool sent through both workflows could go back a version. Slice M moves each project in one step, so no tool goes through both.
+- **§1.5 and §0, the error's last line (26 Nov, F1, after review):** press prints `press: <what's wrong>`, then `fix: <how to put it right>` on a line of its own when the error has a fix, as go-errors' errors-as-output prescribes. So the last line is `fix: …` when there's a fix, and `press: …` otherwise.
+- **F1's calls where the house Go skills overrode this plan** are in F1's commit messages and `CLAUDE.md`: `testguard.Main(m)` with no `os.Exit`, enum names carrying their type, `Finder` in `runner`, `WithLog` returning a concrete type, `Process.Zone` (not `Local`), and the runner withholding named variables from children.

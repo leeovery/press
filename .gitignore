@@ -1,0 +1,6 @@
+__pycache__/
+/press
+*.test
+*.out
+.claude/settings.local.json
+.claude/worktrees/

@@ -1,0 +1,403 @@
+#!/usr/bin/env bash
+#
+# Runs every test, race detector on, inside the macOS sandbox in
+# scripts/isolation.sb: no network beyond this machine, no unix socket outside
+# the temporary directory, no writes into the home directory but Go's caches,
+# nor into press's real config, cache and logs, the real keychains or App
+# Store Connect keys, wherever they are, nor the directories on PATH, and none
+# of the real programs tests must never run.
+# Arguments go on to go test, as in: scripts/test-isolated -run TestExec;
+# packages named, as ./internal/runner/..., are run in place of every package.
+#
+# The variables that can hold real tokens, or lead to press's real config,
+# the real tmux server or a proxy, are unset before anything runs. Each run
+# first proves the sandbox denies each of those, and that the tests start
+# without these; --self-check does only that. On macOS, without the sandbox
+# the tests don't run. Off macOS there's none, and they run guarded by
+# internal/testguard alone.
+set -euo pipefail
+
+repo=$(cd "$(dirname "$0")/.." && pwd -P)
+
+# The tests run at niceness 10, yielding the CPU to what else the Mac is
+# doing: set, not added to, so scripts/gate setting it first leaves it as it
+# is. Running nicer already, renice can't lower it, and that will do as well.
+renice 10 -p $$ >/dev/null 2>&1 || true
+
+# flags are the arguments for go test but the packages named, as
+# ./internal/runner/...: an argument naming a directory of the module, with
+# /... or without, and not a flag's value, as -coverprofile ./c.out has.
+# Every package runs unless some are named.
+flags=()
+named=()
+for arg in "$@"; do
+	case $arg in
+	./*)
+		if [[ -d $repo/${arg%/...} ]]; then
+			named+=("$arg")
+			continue
+		fi
+		;;
+	esac
+	flags+=("$arg")
+done
+# Every array's expanded as ${a[@]+"${a[@]}"}: macOS's bash 3.2 calls an
+# empty one unbound under set -u.
+packages=(./...)
+if [ ${#named[@]} -gt 0 ]; then
+	packages=("${named[@]}")
+fi
+
+# unseen reports whether the variable named is one no test may see: press's
+# own; mint's, which say a release is running; Apple's, which can hold the
+# signing keychain's password; those of the programs press drives, which can
+# hold real tokens or lead to real state; tmux's; or a proxy's.
+unseen() {
+	case $1 in
+	PRESS_* | MINT_* | APPLE_* | GH_* | GITHUB_* | GIT_* | HOMEBREW_* | TMUX* | *_PROXY | *_proxy) return 0 ;;
+	esac
+	return 1
+}
+
+# scrub unsets every variable no test may see. testguard clears them too, but
+# only once every package's init has run, and an init could read them first.
+scrub() {
+	local name
+	for name in $(compgen -e); do
+		if unseen "$name"; then
+			unset "$name"
+		fi
+	done
+}
+
+# resolved prints path, absolute, with its symlinks resolved as far as it
+# exists and the rest as given, as the sandbox matches paths.
+resolved() {
+	local path=$1 target parent
+	if [ -L "$path" ]; then
+		target=$(readlink "$path")
+		case $target in
+		/*) ;;
+		*) target=$(dirname "$path")/$target ;;
+		esac
+		resolved "$target"
+	elif [ -d "$path" ]; then
+		(cd -P "$path" && pwd)
+	else
+		parent=$(resolved "$(dirname "$path")")
+		printf '%s/%s\n' "${parent%/}" "$(basename "$path")"
+	fi
+}
+
+# absolute prints path when it's absolute, else fallback: a relative
+# PRESS_CONFIG_DIR leads wherever press runs.
+absolute() {
+	case $1 in
+	/*) printf '%s\n' "$1" ;;
+	*) printf '%s\n' "$2" ;;
+	esac
+}
+
+# press's real config, where it finds it, read before scrub unsets
+# PRESS_CONFIG_DIR, and its cache and logs, the keychains and the App Store
+# Connect keys, where machine.toml and account.toml put them by default.
+config_dir=$(resolved "$(absolute "${PRESS_CONFIG_DIR-}" "$HOME/.config/press")")
+cache_dir=$(resolved "$HOME/Library/Caches/press")
+logs_dir=$(resolved "$HOME/Library/Logs/press")
+keychains_dir=$(resolved "$HOME/Library/Keychains")
+asc_dir=$(resolved "$HOME/.appstoreconnect")
+
+scrub
+
+cd "$repo"
+
+if [ "$(uname -s)" != Darwin ]; then
+	if [ "${1-}" = --self-check ]; then
+		echo "test-isolated: there's no sandbox off macOS to check" >&2
+		exit 1
+	fi
+	echo "test-isolated: warning: there's no sandbox off macOS, so the tests run outside one, guarded by testguard alone" >&2
+	go mod download
+	exec go test -race -count=1 ${flags[@]+"${flags[@]}"} "${packages[@]}"
+fi
+sandbox_exec=/usr/bin/sandbox-exec
+if [ ! -x "$sandbox_exec" ]; then
+	echo "test-isolated: no $sandbox_exec, which macOS has, so no sandbox to run the tests in, and they don't run" >&2
+	exit 1
+fi
+
+home=$(resolved "$HOME")
+tmp=$(resolved "${TMPDIR:-/tmp}")
+gocache=$(resolved "$(go env GOCACHE)")
+gomodcache=$(resolved "$(go env GOMODCACHE)")
+
+# outside_home_on_path prints the directories on PATH outside the home,
+# where a program run by name is found, joined by colons as PATH joins them:
+# each resolved, and named once. A relative one leads wherever a program runs,
+# and one in the home is in the home's rule.
+outside_home_on_path() {
+	local entries dir found list=
+	IFS=: read -r -a entries <<<"$PATH"
+	for dir in ${entries[@]+"${entries[@]}"}; do
+		case $dir in
+		/*) ;;
+		*) continue ;;
+		esac
+		found=$(resolved "$dir")
+		case $found in
+		"$home" | "$home"/*) continue ;;
+		esac
+		case ":$list:" in
+		*":$found:"*) continue ;;
+		esac
+		list=${list:+$list:}$found
+	done
+	printf '%s\n' "$list"
+}
+path_dirs=$(outside_home_on_path)
+
+sandboxed() {
+	"$sandbox_exec" -f "$repo/scripts/isolation.sb" \
+		-D HOME="$home" -D TMPDIR="$tmp" -D GOCACHE="$gocache" -D GOMODCACHE="$gomodcache" \
+		-D CONFIG_DIR="$config_dir" -D CACHE_DIR="$cache_dir" -D LOGS_DIR="$logs_dir" \
+		-D KEYCHAINS_DIR="$keychains_dir" -D ASC_DIR="$asc_dir" -D PATH_DIRS="$path_dirs" "$@"
+}
+
+# denied runs a command in the sandbox, which must fail it with the refusal
+# given: what the command tries, the refusal, then the command.
+denied() {
+	local what=$1 refusal=$2 out
+	shift 2
+	if ! out=$(sandboxed "$@" </dev/null 2>&1); then
+		case $out in
+		*"$refusal"*)
+			echo "test-isolated: the sandbox denies $what"
+			return 0
+			;;
+		esac
+	fi
+	echo "test-isolated: the sandbox doesn't deny $what; $* printed:" >&2
+	printf '%s\n' "$out" >&2
+	return 1
+}
+
+# denies_writing_in proves the sandbox denies a write into the directory dir,
+# what it is, when there is one: a file in it would be removed at once.
+denies_writing_in() {
+	local what=$1 dir=$2 scratch status=0
+	if [ ! -d "$dir" ]; then
+		echo "test-isolated: no $what at $dir, so no write there to deny"
+		return 0
+	fi
+	scratch=$dir/.press-isolation-check.$$
+	denied "a write into the $what, $dir" "$scratch: Operation not permitted" /usr/bin/touch "$scratch" || status=1
+	# There only when the sandbox let the write through.
+	rm -f "$scratch"
+	return "$status"
+}
+
+# denies_writing_on_path proves the sandbox denies a write into each
+# directory on PATH outside the home that the user can write to: one they
+# can't has no write to deny.
+denies_writing_on_path() {
+	local entries dir status=0
+	if [ -z "$path_dirs" ]; then
+		echo "test-isolated: no directory on PATH outside the home, so no write there to deny"
+		return 0
+	fi
+	IFS=: read -r -a entries <<<"$path_dirs"
+	for dir in ${entries[@]+"${entries[@]}"}; do
+		if [ -d "$dir" ] && [ ! -w "$dir" ]; then
+			echo "test-isolated: $dir, on PATH, can't be written to anyway, so no write there to deny"
+			continue
+		fi
+		denies_writing_in "directory on PATH" "$dir" || status=1
+	done
+	return "$status"
+}
+
+# denies_foreign_socket proves the sandbox denies a connect to a unix socket
+# outside the temporary directory: to one listening in the user's cache
+# directory, which the sandbox lets tests write to, but isn't the temporary
+# directory. A socket that isn't there won't do: connecting to one fails as no
+# such file, in the sandbox or out. curl says why a connect failed, where nc
+# doesn't, and -q keeps it from reading the user's .curlrc.
+denies_foreign_socket() {
+	local cache dir socket listener status=0
+	cache=$(getconf DARWIN_USER_CACHE_DIR)
+	dir=$(mktemp -d "${cache%/}/press-check.XXXXXX") || return 1
+	socket=$dir/live.sock
+	# A job started in the background ignores the terminal's interrupt, so an
+	# interrupted run would leave the listener running, and its directory.
+	trap 'stop_listening "${listener-}" "$dir"; exit 130' INT
+	trap 'stop_listening "${listener-}" "$dir"; exit 143' TERM HUP
+	/usr/bin/nc -lkU "$socket" </dev/null >/dev/null 2>&1 &
+	listener=$!
+	if answers "$socket"; then
+		denied "a connect to a unix socket outside the temporary directory" "Operation not permitted" \
+			/usr/bin/curl -q -sv --max-time 2 --unix-socket "$socket" http://press/ || status=1
+	else
+		echo "test-isolated: nothing answered on $socket, so the sandbox's denying it can't be told" >&2
+		status=1
+	fi
+	stop_listening "$listener" "$dir"
+	trap - INT TERM HUP
+	return "$status"
+}
+
+# stop_listening stops the listener whose pid is $1, and removes its
+# directory, $2.
+stop_listening() {
+	kill "$1" 2>/dev/null || true
+	wait "$1" 2>/dev/null || true
+	rm -rf "$2"
+}
+
+# answers waits a second at most for a connection to the unix socket at path
+# to be accepted, outside the sandbox.
+answers() {
+	local tries=50
+	until /usr/bin/nc -U "$1" </dev/null >/dev/null 2>&1; do
+		tries=$((tries - 1))
+		if [ "$tries" = 0 ]; then
+			return 1
+		fi
+		sleep 0.02
+	done
+}
+
+# denies_running proves the sandbox denies running the program name, as
+# installed here, at found: with its links resolved, as the sandbox's rules
+# match the file a link leads to. Were it to run, the arguments given would
+# have it say what it is and stop. One that isn't installed, found nowhere,
+# has no running to deny.
+denies_running() {
+	local name=$1 found=$2 program
+	shift 2
+	if [ -z "$found" ]; then
+		echo "test-isolated: no $name installed, so no running it to deny"
+		return 0
+	fi
+	program=$(resolved "$found")
+	denied "running $name, at $program" "execvp() of '$program' failed: Operation not permitted" "$program" "$@"
+}
+
+# every_installed prints each place the program name is, links resolved,
+# once each: the places given that hold it, and every one on PATH, as a
+# program found first there can be another than the one a test's PATH
+# finds.
+every_installed() {
+	local name=$1 place found seen=$'\n'
+	shift
+	while IFS= read -r place; do
+		found=$(resolved "$place")
+		case $seen in
+		*$'\n'"$found"$'\n'*) continue ;;
+		esac
+		seen+="$found"$'\n'
+		printf '%s\n' "$found"
+	done < <(
+		for place in "$@"; do
+			if [ -f "$place" ] && [ -x "$place" ]; then
+				printf '%s\n' "$place"
+			fi
+		done
+		type -a -P "$name" || true
+	)
+}
+
+# denies_running_every proves the sandbox denies running each copy of the
+# program name there is (every_installed), at the places given, then on
+# PATH: the arguments after -- have each say what it is and stop.
+denies_running_every() {
+	local name=$1 places=() program status=0 any=
+	shift
+	while [ "$1" != -- ]; do
+		places+=("$1")
+		shift
+	done
+	shift
+	while IFS= read -r program; do
+		any=1
+		denies_running "$name" "$program" "$@" || status=1
+	done < <(every_installed "$name" ${places[@]+"${places[@]}"})
+	if [ -z "$any" ]; then
+		denies_running "$name" "" "$@"
+	fi
+	return "$status"
+}
+
+# denies_running_developer_tools proves the sandbox denies running
+# xcodebuild, notarytool and stapler in every Xcode in /Applications and in
+# the Command Line Tools, where each is: where xcrun and the shims lead.
+denies_running_developer_tools() {
+	local dir tool status=0
+	for dir in /Applications/*.app/Contents/Developer/usr/bin /Library/Developer/CommandLineTools/usr/bin; do
+		for tool in xcodebuild notarytool stapler; do
+			if [ -x "$dir/$tool" ]; then
+				denies_running "$tool" "$dir/$tool" || status=1
+			fi
+		done
+	done
+	return "$status"
+}
+
+# starts_clean proves the tests start with none of the variables no test may
+# see, naming any they would, never its value.
+starts_clean() {
+	local name seen=
+	for name in $(sandboxed /bin/bash -c 'compgen -e'); do
+		if unseen "$name"; then
+			seen="$seen $name"
+		fi
+	done
+	if [ -n "$seen" ]; then
+		echo "test-isolated: the tests would start with$seen set" >&2
+		return 1
+	fi
+	echo "test-isolated: the tests start with no variable that can hold a real token or lead to press's real config"
+}
+
+self_check() {
+	local status=0
+	denied "a dial off this machine" "connectx to 192.0.2.1 port 9 (tcp) failed: Operation not permitted" \
+		/usr/bin/nc -vz -G 2 192.0.2.1 9 || status=1
+	denies_foreign_socket || status=1
+	denies_writing_in "home directory" "$home" || status=1
+	denies_writing_in "real config folder" "$config_dir" || status=1
+	denies_writing_in "real cache folder" "$cache_dir" || status=1
+	denies_writing_in "real logs folder" "$logs_dir" || status=1
+	denies_writing_in "real keychains folder" "$keychains_dir" || status=1
+	denies_writing_in "real App Store Connect keys folder" "$asc_dir" || status=1
+	denies_writing_on_path || status=1
+	# Each of these with nothing to do, or an option it doesn't know, says
+	# how it's used and stops.
+	denies_running_every codesign /usr/bin/codesign -- || status=1
+	denies_running_every security /usr/bin/security -- -h || status=1
+	denies_running_every xcrun /usr/bin/xcrun -- --version || status=1
+	denies_running_every xcodebuild /usr/bin/xcodebuild -- -version || status=1
+	denies_running_every spctl /usr/sbin/spctl -- --status || status=1
+	denies_running_every xattr /usr/bin/xattr -- -h || status=1
+	denies_running_every ditto /usr/bin/ditto -- || status=1
+	denies_running_every plutil /usr/bin/plutil -- -help || status=1
+	denies_running_every lipo /usr/bin/lipo -- -info /usr/bin/true || status=1
+	denies_running_every stapler /usr/bin/stapler -- || status=1
+	denies_running_developer_tools || status=1
+	denies_running_every gh /opt/homebrew/bin/gh /usr/local/bin/gh -- --version || status=1
+	denies_running_every git /usr/bin/git /opt/homebrew/bin/git -- --version || status=1
+	starts_clean || status=1
+	return "$status"
+}
+
+if [ "${1-}" = --self-check ]; then
+	self_check
+	exit
+fi
+if ! self_check >/dev/null; then
+	echo "test-isolated: the sandbox doesn't hold, so the tests don't run" >&2
+	exit 1
+fi
+# Fetched outside the sandbox, which denies the network: inside, go test
+# finds every module it needs in the cache.
+go mod download
+sandboxed go test -race -count=1 ${flags[@]+"${flags[@]}"} "${packages[@]}"

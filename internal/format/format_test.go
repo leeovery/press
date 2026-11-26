@@ -1,0 +1,48 @@
+package format_test
+
+import (
+	"testing"
+	"time"
+
+	"github.com/leeovery/press/internal/format"
+)
+
+func TestSeconds_WordsALimitInWholeSeconds(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		d    time.Duration
+		want string
+	}{
+		{d: 30 * time.Second, want: "30 seconds"},
+		{d: 15 * time.Minute, want: "900 seconds"},
+		{d: time.Second, want: "1 seconds"},
+		{d: 1500 * time.Millisecond, want: "1 seconds"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.d.String(), func(t *testing.T) {
+			t.Parallel()
+			if got := format.Seconds(tt.d); got != tt.want {
+				t.Errorf("Seconds(%v) = %q, want %q", tt.d, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTime_ReadsAsALogsHeaderSaysIt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		at   time.Time
+		want string
+	}{
+		{at: time.Date(2026, time.November, 26, 14, 3, 12, 0, time.UTC), want: "Thu Nov 26 14:03:12 2026"},
+		{at: time.Date(2026, time.December, 1, 9, 5, 0, 0, time.UTC), want: "Tue Dec  1 09:05:00 2026"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.want, func(t *testing.T) {
+			t.Parallel()
+			if got := format.Time(tt.at); got != tt.want {
+				t.Errorf("Time(%v) = %q, want %q", tt.at, got, tt.want)
+			}
+		})
+	}
+}

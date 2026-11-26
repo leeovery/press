@@ -1,0 +1,94 @@
+;; The macOS sandbox scripts/test-isolated runs the tests in: nothing beyond
+;; this machine, no unix socket outside the temporary directory, no writes
+;; into the home directory but Go's caches, nor into press's real config,
+;; cache and logs, the real keychains or App Store Connect keys, wherever they
+;; are, nor the directories on PATH, and none of the real programs tests must
+;; never run.
+;;
+;; Parameters, each a path with its symlinks resolved, as the sandbox matches
+;; resolved paths:
+;;   HOME           the home directory
+;;   TMPDIR         the temporary directory
+;;   GOCACHE        go env GOCACHE
+;;   GOMODCACHE     go env GOMODCACHE
+;;   CONFIG_DIR     press's config folder, which holds account.toml and
+;;                  machine.toml
+;;   CACHE_DIR      its cache folder, where releases are kept
+;;   LOGS_DIR       its logs folder
+;;   KEYCHAINS_DIR  the keychains' folder, which holds the signing keychain
+;;   ASC_DIR        the App Store Connect keys' folder
+;;   PATH_DIRS      the directories on PATH outside the home, where a program
+;;                  run by name is found, joined by colons, as PATH joins them
+
+(version 1)
+(debug deny)
+(allow default)
+
+;; Loopback alone, and unix sockets in the temporary directory alone, where
+;; the tests make theirs: not the SSH agent's, nor any other program's. The
+;; sandbox's localhost is 127.0.0.1 and ::1, and macOS gives loopback no other
+;; address.
+(deny network-outbound)
+(allow network-outbound
+  (remote ip "localhost:*")
+  (remote unix-socket (subpath (param "TMPDIR"))))
+
+(deny file-write* (subpath (param "HOME")))
+(allow file-write* (subpath (param "GOCACHE")) (subpath (param "GOMODCACHE")))
+;; The real config, cache, logs, keychains and keys, where the environment
+;; puts them, home or not, and where a link to one leads.
+(deny file-write*
+  (subpath (param "CONFIG_DIR"))
+  (subpath (param "CACHE_DIR"))
+  (subpath (param "LOGS_DIR"))
+  (subpath (param "KEYCHAINS_DIR"))
+  (subpath (param "ASC_DIR")))
+
+;; The directories on PATH outside the home, such as /opt/homebrew/bin: those
+;; in the home are in the home's rule.
+(define (split text)
+  (let loop ((chars (string->list text)) (field '()) (fields '()))
+    (let ((done (lambda () (cons (list->string (reverse field)) fields))))
+      (cond
+        ((null? chars) (reverse (done)))
+        ((char=? (car chars) #\:) (loop (cdr chars) '() (done)))
+        (else (loop (cdr chars) (cons (car chars) field) fields))))))
+(for-each
+  (lambda (dir)
+    (if (> (string-length dir) 0)
+      (deny file-write* (subpath dir))))
+  (split (param "PATH_DIRS")))
+
+;; A rule here matches the file a symlink resolves to, not the link (proven by
+;; experiment in switchboard), so each install is denied where its real file
+;; lands. The stubs testguard puts on PATH match none of these, and still run.
+;; go test runs no git: every test passes with git denied, as kit's do.
+(deny process-exec
+  ;; Apple's signing, keychain, notarising and building tools, and those
+  ;; that change or read what they make.
+  (literal "/usr/bin/codesign")
+  (literal "/usr/bin/security")
+  (literal "/usr/bin/xcrun")
+  (literal "/usr/bin/xcodebuild")
+  (literal "/usr/sbin/spctl")
+  (literal "/usr/bin/xattr")
+  (literal "/usr/bin/ditto")
+  (literal "/usr/bin/plutil")
+  (literal "/usr/bin/lipo")
+  ;; Where xcrun and the /usr/bin shims lead: xcodebuild, notarytool and
+  ;; stapler in any Xcode's Developer folder and in the Command Line Tools,
+  ;; and the system's own stapler.
+  (regex #"^/Applications/[^/]+\.app/Contents/Developer/usr/bin/(xcodebuild|notarytool|stapler)$")
+  (regex #"^/Library/Developer/CommandLineTools/usr/bin/(xcodebuild|notarytool|stapler)$")
+  (literal "/usr/bin/stapler")
+  ;; GitHub's command-line tool, as Homebrew installs it.
+  (literal "/opt/homebrew/bin/gh")
+  (literal "/usr/local/bin/gh")
+  (regex #"/Cellar/gh/")
+  ;; git: the system's, the command-line tools', Xcode's and Homebrew's,
+  ;; linked into its Cellar.
+  (literal "/usr/bin/git")
+  (literal "/Library/Developer/CommandLineTools/usr/bin/git")
+  (literal "/Applications/Xcode.app/Contents/Developer/usr/bin/git")
+  (literal "/opt/homebrew/bin/git")
+  (regex #"/Cellar/git/"))
