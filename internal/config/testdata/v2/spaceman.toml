@@ -1,0 +1,13 @@
+schema = 2
+name = "spaceman"
+
+[[app]]
+path = "Spaceman.app"
+identifier = "com.example.Spaceman"
+entitlements = "Spaceman/Spaceman.entitlements"
+build = ["scripts/bundle {dir} {version} {temp}"]
+
+[package]
+name = "Spaceman-{version}.zip"
+
+[output.cask]

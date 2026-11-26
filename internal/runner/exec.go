@@ -37,12 +37,15 @@ type Exec struct {
 	Env []string
 }
 
-var _ Finder = Exec{}
+var (
+	_ Finder     = Exec{}
+	_ Withholder = Exec{}
+)
 
 // Withhold is e with the variables named left out of the environment every
 // command inherits from it, as the signing keychain's password is: a command
 // that names one in its own Env passes it on purpose.
-func (e Exec) Withhold(names ...string) Exec {
+func (e Exec) Withhold(names ...string) Runner {
 	kept := slices.DeleteFunc(slices.Clone(e.Env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
 		return slices.Contains(names, name)

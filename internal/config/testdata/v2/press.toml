@@ -1,0 +1,17 @@
+schema = 2
+name = "press"
+
+[binary]
+kind = "go"
+identifier = "com.example.press"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/press/internal/buildinfo.Version={version}" -o {out} ./cmd/press'
+version = "press version {version}"
+
+[package]
+name = "press_{version}_{os}_{arch}.tar.gz"
+checksums = "press_{version}_checksums.txt"
+
+# packaging/homebrew/press.rb: stitch's private-release download strategy
+# while the repo is private.
+[output.formula]

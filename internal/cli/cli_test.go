@@ -3,6 +3,7 @@ package cli_test
 import (
 	"bytes"
 	"context"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -156,16 +157,19 @@ func TestRun_EveryVerbsHelpFits80Columns(t *testing.T) {
 	}
 }
 
-func TestRun_EachVerbIsntBuiltYet(t *testing.T) {
+func TestRun_EachVerbNeedsTheAccountsConfig(t *testing.T) {
 	t.Parallel()
 	for _, verb := range verbs[:len(verbs)-1] {
 		t.Run(verb, func(t *testing.T) {
 			t.Parallel()
+			home := t.TempDir()
 
-			code, stdout, stderr := run(t.Context(), t, verb)
+			code, stdout, stderr := runIn(t.Context(), t, home, verb)
 
-			if want := "press: press " + verb + " isn't built yet\n"; code != 1 || stdout != "" || stderr != want {
-				t.Errorf("press %s = %d, stdout %q, stderr %q, want 1, %q", verb, code, stdout, stderr, want)
+			want := "press: press has no account config at " + filepath.Join(home, ".config", "press", "account.toml") + "\n" +
+				"fix: write one with schema = 2, [apple] team, and [app_store_connect] key_id and issuer (docs/phase-2-plan.md §2.2); PRESS_CONFIG_DIR names another folder\n"
+			if code != 3 || stdout != "" || stderr != want {
+				t.Errorf("press %s = %d, stdout %q, stderr %q, want 3, %q", verb, code, stdout, stderr, want)
 			}
 		})
 	}
@@ -269,11 +273,17 @@ func TestShow_SaysTheFixOnALineOfItsOwn(t *testing.T) {
 // its exit code and what it wrote to stdout and stderr.
 func run(ctx context.Context, t *testing.T, args ...string) (code int, stdout, stderr string) {
 	t.Helper()
+	return runIn(ctx, t, t.TempDir(), args...)
+}
+
+// runIn is run, with home as the home folder.
+func runIn(ctx context.Context, t *testing.T, home string, args ...string) (code int, stdout, stderr string) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	code = cli.Run(ctx, cli.Process{
 		Args:   args,
 		Getenv: func(string) string { return "" },
-		Home:   t.TempDir(),
+		Home:   home,
 		Temp:   t.TempDir(),
 		Dir:    t.TempDir(),
 		Stdout: &out,

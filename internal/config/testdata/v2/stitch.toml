@@ -1,0 +1,18 @@
+schema = 2
+name = "stitch"
+
+# The production build, no build tag, so no demo world is linked.
+[binary]
+kind = "go"
+identifier = "com.example.stitch"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/stitch/internal/buildinfo.Stamp={version}" -o {out} ./cmd/stitch'
+version = "{version}"
+
+[package]
+name = "stitch_{version}_{os}_{arch}.tar.gz"
+checksums = "stitch_{version}_checksums.txt"
+
+# packaging/homebrew/stitch.rb carries the private-release download
+# strategy and version_scheme 1, as the tap's file does today.
+[output.formula]

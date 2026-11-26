@@ -29,11 +29,35 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - `internal/failure`: typed errors (`failure.Error{Kind, What, Fix, Err}`) and `ExitCode`, the one
   table of exit codes: 0 done, 1 failed, 2 usage, 3 config, 4 waiting, 130 interrupted.
 - `internal/logs`: the run's transcript, every line said to stderr and the run's log; pruning.
-- `internal/runner`: the one place a process starts (`Command`, `Result`, `Runner`, `Exec`,
-  `WithLog`, `Must`); `internal/runner/runnertest` is its scripted fake for unit tests.
+- `internal/runner`: the one place a process starts (`Command`, `Result`, `Runner`, `Withholder`,
+  `Exec`, `WithLog`, `Must`); `internal/runner/runnertest` is its scripted fake for unit tests.
 - `internal/format` words values (durations, times); `internal/shell` quotes a command line as a
-  shell reads it. Each is the one owner of its words.
+  shell reads it, and splits one as Python's `shlex` does. Each is the one owner of its words.
 - `internal/buildinfo`: the version, stamped with `-ldflags "-X …/internal/buildinfo.Version=…"`.
+- `internal/config`: `.press.toml` in schemas 1 and 2, `account.toml` and `machine.toml`, each
+  read strictly: the first unknown key in the file, or a value of the wrong type, is refused.
+- `internal/version`: versions and tags, mint's among them; plain and marketing versions; build
+  numbers.
+- `internal/mintcfg`: `.mint.toml`'s `version_file` and `version_pattern`; `Unversioned`, which
+  tells mint's bookkeeping from a change.
+- `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
+  ignored paths, diffs.
+- `internal/work`: a project's work folder, its lock and `state.json`, written byte for byte as
+  the Python press wrote it; keeping and pruning.
+- `internal/keychain`: the signing keychain: unlocking it, the search list, the one identity of a
+  kind and its team, the trial signing.
+- `internal/bundle`: app bundles: `Info.plist` values, identifier and version checks.
+- `internal/job`: `Job`, everything a step is handed.
+- `internal/pipeline`: the step and check tables; `Check`, `Prepare`, a step alone and `Upload`;
+  the worktree a build runs in, of the one commit whose config it read, and the files it's given.
+- `internal/devid`: the Developer ID steps.
+- `internal/release`: Developer ID upload: fits, rebuild, upload, telling the tap.
+- `internal/tap`: rendering templates, patching schema 1 tap files, the payload.
+- `internal/github`: gh: releases, assets, latest, dispatches, runs, repo contents.
+- `internal/appstore`: the App Store steps and upload.
+- `internal/fakemac`: a stateful simulated Mac for the pipeline's tests, and for tests alone: a
+  `runner.Withholder` and `runner.Finder` with a repository, a keychain and what codesign sealed,
+  each program in a file of its own.
 - `internal/testguard`: the test guard and the source guards (Test isolation).
 
 ## The seams
@@ -69,8 +93,10 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
   a daemon that let the output go, as git's credential cache does, is left to run. Accepted: an
   orphan in a session or group of its own that holds the output escapes the kill (its reads are
   closed all the same), and with `Input` the hold can run to two waits.
-- **The signing keychain's password reaches no command:** once F2 has read `password_variable`,
-  the runner is `Exec.Withhold(name)`, so no child, nor the build scripts Xcode logs, inherits it.
+- **The signing keychain's password reaches no command:** once `machine.toml`'s
+  `password_variable` is read, every command runs through the runner's `Withhold(name)`, so no
+  child, nor the build scripts Xcode logs, inherits it. A runner that isn't a
+  `runner.Withholder` is refused before any command runs.
 - **A wait with an exit kind of its own** (Apple's notarising or processing, the tap's run: exit 4)
   counts its own time and fails with `failure.Waitingf`. It is never a context deadline passed
   through `Must`: that reads as the run's interrupt, or the command's failure, and loses exit 4.

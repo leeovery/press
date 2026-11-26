@@ -1,0 +1,11 @@
+# How press ships Ferry: an App Store project, archived with Xcode's cloud
+# signing and uploaded to TestFlight for internal testing. `mint release`
+# runs press check, press prepare before the tag and press upload after it
+# (.mint.toml). The team and the App Store Connect key are the Mac's, in
+# press's own config.
+name = "Ferry"
+
+[appstore]
+project = "Ferry.xcodeproj"
+scheme = "Ferry"
+internal_only = true

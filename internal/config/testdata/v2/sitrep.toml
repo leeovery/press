@@ -1,0 +1,26 @@
+schema = 2
+name = "sitrep"
+
+# SitRep.app, laid out unsigned by app/bundle, then signed inside out,
+# notarised and stapled. It may send Apple Events (Ghostty).
+[[app]]
+path = "SitRep.app"
+identifier = "com.example.sitrep"
+entitlements = "app/SitRep.entitlements"
+build = ["app/bundle {dir} {version}"]
+
+# The CLI, compiled by Bun, maps memory for its JIT.
+[[app.inside]]
+path = "Contents/Resources/Plugin/bin/sitrep"
+identifier = "com.example.sitrep.cli"
+entitlements = "app/CLI.entitlements"
+
+[[app.inside]]
+path = "Contents/Helpers/SitRepNotices.app"
+identifier = "com.example.sitrep.notices"
+
+# The zip the cask downloads; its .sha256 stays in the kept folder.
+[package]
+name = "SitRep-{version}.zip"
+
+[output.cask]

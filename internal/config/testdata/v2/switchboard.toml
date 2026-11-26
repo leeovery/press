@@ -1,0 +1,24 @@
+schema = 2
+name = "switchboard"
+
+# The notifications' app, signed as it's built, then zipped into the tree
+# before the binaries build; Apple notarises it beside them.
+[[app]]
+path = "Switchboard.app"
+identifier = "com.example.switchboard.notify"
+build = ["scripts/notify-app {dir} {version} --release"]
+embed = "internal/notify/app/Switchboard.app.zip"
+
+[binary]
+kind = "go"
+identifier = "com.example.switchboard"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -tags notifyapp -ldflags "-s -w -X main.version={version}" -o {out} ./cmd/switchboard'
+tags = ["notifyapp"]
+version = "switchboard version {version}"
+
+[package]
+name = "switchboard_{version}_{os}_{arch}.tar.gz"
+checksums = "switchboard_{version}_checksums.txt"
+
+[output.formula]

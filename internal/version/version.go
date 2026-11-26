@@ -1,0 +1,81 @@
+// Package version is the one owner of what a release's version is: its shape,
+// where it comes from when none is given, its tag, the version an app carries
+// without its pre-release suffix, and App Store Connect's build numbers.
+package version
+
+import (
+	"regexp"
+	"strings"
+	"time"
+
+	"github.com/leeovery/press/internal/failure"
+)
+
+// The shapes a version takes. A release's is 1.2.3, or 1.2.3 with a
+// pre-release suffix; an App Store project's own MARKETING_VERSION, as Apple
+// reads it, is up to three numbers.
+const (
+	releasePattern   = `[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?`
+	marketingPattern = `[0-9]+(?:\.[0-9]+){0,2}`
+)
+
+var (
+	release   = regexp.MustCompile(`^` + releasePattern + `$`)
+	marketing = regexp.MustCompile(`^` + marketingPattern + `$`)
+	named     = regexp.MustCompile(`^(?:` + releasePattern + `|` + marketingPattern + `)$`)
+)
+
+// buildNumber is the layout of App Store Connect's build number: the local
+// time to the minute, yyMMddHHmm, which rises with every upload.
+const buildNumber = "0601021504"
+
+// Check refuses a version press can't release: none, or one not shaped as
+// 1.2.3 or 1.2.3-check.
+func Check(v string) error {
+	if v == "" {
+		return failure.Fail("no version", "mint gives it as MINT_NEW_VERSION; by hand, give it, as press prepare 0.0.0-check")
+	}
+	if !release.MatchString(v) {
+		return failure.Failf("%s isn't a version, as 1.2.3 or 1.2.3-check", v)
+	}
+	return nil
+}
+
+// IsMarketing reports whether s is a version Apple reads as an app's
+// MARKETING_VERSION: up to three numbers, as 1.2 or 1.2.3.
+func IsMarketing(s string) bool { return marketing.MatchString(s) }
+
+// IsRelease reports whether s names a release: a version, or an App Store
+// project's own marketing version, as a kept release's folder and its log
+// are named.
+func IsRelease(s string) bool { return named.MatchString(s) }
+
+// Plain is v without its pre-release suffix: the version an app's Info.plist
+// carries, which Apple reads as numbers.
+func Plain(v string) string {
+	plain, _, _ := strings.Cut(v, "-")
+	return plain
+}
+
+// Prerelease reports whether v has a pre-release suffix, as 1.2.3-rc.1 has.
+func Prerelease(v string) bool { return strings.Contains(v, "-") }
+
+// Resolve is the version and tag a run is of: given, tagged v<given>; else
+// mint's, MINT_NEW_VERSION, tagged MINT_VERSION_TAG or v<version>. With no
+// version, the tag is MINT_VERSION_TAG's alone, as the Python press had it.
+func Resolve(given string, getenv func(string) string) (version, tag string) {
+	if given != "" {
+		return given, "v" + given
+	}
+	version, tag = getenv("MINT_NEW_VERSION"), getenv("MINT_VERSION_TAG")
+	if tag == "" && version != "" {
+		tag = "v" + version
+	}
+	return version, tag
+}
+
+// BuildNumber is App Store Connect's build number for an archive made at t:
+// the time in loc, the Mac's zone, to the minute, as yyMMddHHmm.
+func BuildNumber(t time.Time, loc *time.Location) string {
+	return t.In(loc).Format(buildNumber)
+}

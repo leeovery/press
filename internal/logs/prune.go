@@ -7,18 +7,21 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
+
+	"github.com/leeovery/press/internal/version"
 )
 
 // keepFor is how long a log is kept, as a kept release is.
 const keepFor = 30 * 24 * time.Hour
 
-// release is what a release's log is named after: a version, or an App Store
-// project's own marketing version of up to three numbers.
-const release = `(?:[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?|[0-9]+(?:\.[0-9]+){0,2})`
-
 // stamp is the layout of the time in a log's name that isn't a release's.
 const stamp = "20060102-150405"
+
+// run is the rest of the name of a log that isn't a release's, after the
+// project's name: the verb and the time it began.
+var run = regexp.MustCompile(`^-[a-z]+-[0-9]{8}-[0-9]{6}$`)
 
 // ReleasePath is a release's log, in the logs folder dir: one every verb of
 // the release shares, named after the project and the version.
@@ -45,11 +48,10 @@ func Prune(dir, name, keep string, now time.Time) error {
 	if err != nil {
 		return fmt.Errorf("prune the logs: %w", err)
 	}
-	mine := regexp.MustCompile(`^` + regexp.QuoteMeta(name) + `(?:-` + release + `|-[a-z]+-[0-9]{8}-[0-9]{6})?\.log$`)
 	var errs []error
 	for _, e := range entries {
 		path := filepath.Join(dir, e.Name())
-		if path == keep || !e.Type().IsRegular() || !mine.MatchString(e.Name()) {
+		if path == keep || !e.Type().IsRegular() || !mine(e.Name(), name) {
 			continue
 		}
 		info, err := e.Info()
@@ -68,4 +70,22 @@ func Prune(dir, name, keep string, now time.Time) error {
 		return fmt.Errorf("prune the logs: %w", err)
 	}
 	return nil
+}
+
+// mine reports whether file is a log of the project name: a release's,
+// <name>-<version>.log, another run's, <name>-<verb>-<yyyymmdd-hhmmss>.log,
+// or <name>.log.
+func mine(file, name string) bool {
+	rest, ok := strings.CutPrefix(file, name)
+	if !ok {
+		return false
+	}
+	if rest, ok = strings.CutSuffix(rest, ".log"); !ok {
+		return false
+	}
+	if rest == "" || run.MatchString(rest) {
+		return true
+	}
+	v, ok := strings.CutPrefix(rest, "-")
+	return ok && version.IsRelease(v)
 }

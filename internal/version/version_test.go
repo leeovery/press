@@ -1,0 +1,150 @@
+package version_test
+
+import (
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/version"
+)
+
+func TestCheck_Versions(t *testing.T) {
+	t.Parallel()
+	for _, v := range []string{"1.2.3", "0.0.0-check", "1.2.3-rc.1", "10.20.30-beta-2"} {
+		t.Run(v, func(t *testing.T) {
+			t.Parallel()
+			if err := version.Check(v); err != nil {
+				t.Errorf("Check(%q) = %v, want nil", v, err)
+			}
+		})
+	}
+}
+
+func TestCheck_RefusesWhatIsntAVersion(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		in       string
+		wantWhat string
+		wantFix  string
+	}{
+		{name: "none", in: "", wantWhat: "no version", wantFix: "mint gives it as MINT_NEW_VERSION; by hand, give it, as press prepare 0.0.0-check"},
+		{name: "two numbers", in: "1.2", wantWhat: "1.2 isn't a version, as 1.2.3 or 1.2.3-check"},
+		{name: "a tag", in: "v1.2.3", wantWhat: "v1.2.3 isn't a version, as 1.2.3 or 1.2.3-check"},
+		{name: "an empty suffix", in: "1.2.3-", wantWhat: "1.2.3- isn't a version, as 1.2.3 or 1.2.3-check"},
+		{name: "a trailing space", in: "1.2.3 ", wantWhat: "1.2.3  isn't a version, as 1.2.3 or 1.2.3-check"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			err := version.Check(tt.in)
+
+			e, ok := errors.AsType[*failure.Error](err)
+			if !ok || e.Kind != failure.KindFailed {
+				t.Fatalf("Check(%q) = %v, want a failure", tt.in, err)
+			}
+			if e.What != tt.wantWhat || e.Fix != tt.wantFix {
+				t.Errorf("Check(%q) = %q, fix %q, want %q, fix %q", tt.in, e.What, e.Fix, tt.wantWhat, tt.wantFix)
+			}
+		})
+	}
+}
+
+func TestResolve_TheVersionAndTagFromMint(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name        string
+		given       string
+		env         map[string]string
+		wantVersion string
+		wantTag     string
+	}{
+		{name: "given", given: "1.2.3", env: map[string]string{"MINT_NEW_VERSION": "9.9.9"}, wantVersion: "1.2.3", wantTag: "v1.2.3"},
+		{name: "mint's", env: map[string]string{"MINT_NEW_VERSION": "2.0.0"}, wantVersion: "2.0.0", wantTag: "v2.0.0"},
+		{name: "mint's with its tag", env: map[string]string{"MINT_NEW_VERSION": "2.0.0", "MINT_VERSION_TAG": "release-2.0.0"}, wantVersion: "2.0.0", wantTag: "release-2.0.0"},
+		{name: "mint's tag without its version", env: map[string]string{"MINT_VERSION_TAG": "v2.0.0"}, wantTag: "v2.0.0"},
+		{name: "none"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			v, tag := version.Resolve(tt.given, func(name string) string { return tt.env[name] })
+
+			if v != tt.wantVersion || tag != tt.wantTag {
+				t.Errorf("Resolve(%q) with %v = %q, %q, want %q, %q", tt.given, tt.env, v, tag, tt.wantVersion, tt.wantTag)
+			}
+		})
+	}
+}
+
+func TestBuildNumber_IsTheLocalTimeToTheMinute(t *testing.T) {
+	t.Parallel()
+	london, err := time.LoadLocation("Europe/London")
+	if err != nil {
+		t.Fatal(err)
+	}
+	at := time.Date(2026, 11, 25, 21, 33, 59, 0, time.UTC)
+
+	if got, want := version.BuildNumber(at, london), "2611252133"; got != want {
+		t.Errorf("BuildNumber(%v, London) = %q, want %q", at, got, want)
+	}
+	summer := time.Date(2026, 7, 1, 23, 30, 0, 0, time.UTC)
+	if got, want := version.BuildNumber(summer, london), "2607020030"; got != want {
+		t.Errorf("BuildNumber(%v, London) = %q, want %q, the next day by the Mac's clock", summer, got, want)
+	}
+}
+
+func TestPlain_DropsThePrereleaseSuffix(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		in, want       string
+		wantPrerelease bool
+	}{
+		{in: "1.2.3", want: "1.2.3"},
+		{in: "1.2.3-rc.1", want: "1.2.3", wantPrerelease: true},
+		{in: "0.0.0-check-2", want: "0.0.0", wantPrerelease: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			t.Parallel()
+			if got := version.Plain(tt.in); got != tt.want {
+				t.Errorf("Plain(%q) = %q, want %q", tt.in, got, tt.want)
+			}
+			if got := version.Prerelease(tt.in); got != tt.wantPrerelease {
+				t.Errorf("Prerelease(%q) = %v, want %v", tt.in, got, tt.wantPrerelease)
+			}
+		})
+	}
+}
+
+func TestIsRelease_AVersionOrAnAppStoreProjectsOwn(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		in            string
+		wantRelease   bool
+		wantMarketing bool
+	}{
+		{in: "1.2.3", wantRelease: true, wantMarketing: true},
+		{in: "1.2.3-rc.1", wantRelease: true},
+		{in: "0.2", wantRelease: true, wantMarketing: true},
+		{in: "2026", wantRelease: true, wantMarketing: true},
+		{in: "1.2.3.4"},
+		{in: "notes"},
+		{in: "v1.2.3"},
+		{in: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.in, func(t *testing.T) {
+			t.Parallel()
+			if got := version.IsRelease(tt.in); got != tt.wantRelease {
+				t.Errorf("IsRelease(%q) = %v, want %v", tt.in, got, tt.wantRelease)
+			}
+			if got := version.IsMarketing(tt.in); got != tt.wantMarketing {
+				t.Errorf("IsMarketing(%q) = %v, want %v", tt.in, got, tt.wantMarketing)
+			}
+		})
+	}
+}

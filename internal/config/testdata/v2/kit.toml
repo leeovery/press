@@ -1,0 +1,32 @@
+# How press builds, signs and ships kit: mint runs press check, press
+# prepare before the tag and press upload after it (.mint.toml).
+schema = 2
+name = "kit"
+
+# kit.app posts kit's notifications and holds its Full Disk Access: laid out
+# by cmd/kitapp, its executable built for both chips and joined. It ships in
+# each archive beside kit, for the formula to put in libexec.
+[[app]]
+path = "kit.app"
+identifier = "com.example.kit"
+build = [
+  "go run ./cmd/kitapp {out} {version} {team}",
+  "swiftc -O -target arm64-apple-macos12 -o {temp}/kit-arm64 internal/macapp/kit.swift",
+  "swiftc -O -target x86_64-apple-macos12 -o {temp}/kit-x86_64 internal/macapp/kit.swift",
+  "lipo -create -output {out}/Contents/MacOS/kit {temp}/kit-arm64 {temp}/kit-x86_64",
+]
+
+[binary]
+kind = "go"
+identifier = "com.example.kit.cli"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X main.version={version}" -o {out} ./cmd/kit'
+version = "kit version {version}"
+
+[package]
+name = "kit_{version}_{os}_{arch}.tar.gz"
+checksums = "kit_{version}_checksums.txt"
+
+# Formula/kit.rb in the tap, written whole from packaging/homebrew/kit.rb on
+# each release that is the latest and no pre-release.
+[output.formula]

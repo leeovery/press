@@ -1,0 +1,22 @@
+# How press builds, signs and ships Stitch: `press prepare` before mint tags
+# a release, `press upload` after (.mint.toml's hooks), which then tells the
+# tap: the stitch formula in leeovery/homebrew-tools is the Go Stitch's, an
+# archive for each chip, and the bash Stitch is its stitch-bash formula.
+name = "stitch"
+
+# The production build, no build tag, so no demo world is linked: press
+# checks the binary carries exactly binary.tags, here none.
+[binary]
+identifier = "com.example.stitch"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/stitch/internal/buildinfo.Stamp={version}" -o {out} ./cmd/stitch'
+version = "{version}"
+
+[package]
+name = "stitch_{version}_{os}_{arch}.tar.gz"
+checksums = "stitch_{version}_checksums.txt"
+
+# press upload dispatches the tap's update-formula workflow with the version
+# and each archive's sha256, then waits on its run.
+[tap]
+kind = "formula"

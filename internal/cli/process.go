@@ -36,6 +36,9 @@ type Process struct {
 	// cloned from http.DefaultTransport, and ASCBase the API's base URL.
 	HTTP    *http.Client
 	ASCBase string
+	// TrialProgram is the small binary press signs a copy of to prove it
+	// signs with no dialog.
+	TrialProgram string
 	// Alive reports whether the process pid is running, for a work folder's
 	// lock; PID is press's own.
 	Alive func(pid int) bool

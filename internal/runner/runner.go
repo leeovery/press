@@ -100,6 +100,15 @@ type Runner interface {
 	Run(ctx context.Context, c Command) Result
 }
 
+// Withholder is a Runner that can leave variables out of the environment
+// every command it runs inherits, as press's runner must the signing
+// keychain's password.
+type Withholder interface {
+	Runner
+	// Withhold is the runner with the variables named left out.
+	Withhold(names ...string) Runner
+}
+
 // Finder finds a program by name in the folders of path, a PATH's value.
 type Finder interface {
 	Find(name, path string) (string, bool)

@@ -15,8 +15,13 @@ import (
 	"github.com/leeovery/press/internal/runner"
 )
 
-// ascBase is App Store Connect's API.
-const ascBase = "https://api.appstoreconnect.apple.com/v1/"
+const (
+	// ascBase is App Store Connect's API.
+	ascBase = "https://api.appstoreconnect.apple.com/v1/"
+	// trialProgram is the small binary press signs a copy of to prove it
+	// signs with no dialog.
+	trialProgram = "/usr/bin/true"
+)
 
 func main() { os.Exit(run()) }
 
@@ -36,21 +41,22 @@ func run() int {
 	// so; os.Getwd fails only when the folder press runs in has gone.
 	dir, _ := os.Getwd()
 	return cli.Run(ctx, cli.Process{
-		Args:    os.Args[1:],
-		Env:     env,
-		Getenv:  os.Getenv,
-		Home:    os.Getenv("HOME"),
-		Temp:    os.TempDir(),
-		Dir:     dir,
-		Stdout:  os.Stdout,
-		Stderr:  os.Stderr,
-		Zone:    time.Local,
-		Runner:  exec,
-		Finder:  exec,
-		HTTP:    &http.Client{Transport: transport()},
-		ASCBase: ascBase,
-		Alive:   alive,
-		PID:     os.Getpid(),
+		Args:         os.Args[1:],
+		Env:          env,
+		Getenv:       os.Getenv,
+		Home:         os.Getenv("HOME"),
+		Temp:         os.TempDir(),
+		Dir:          dir,
+		Stdout:       os.Stdout,
+		Stderr:       os.Stderr,
+		Zone:         time.Local,
+		Runner:       exec,
+		Finder:       exec,
+		HTTP:         &http.Client{Transport: transport()},
+		ASCBase:      ascBase,
+		Alive:        alive,
+		PID:          os.Getpid(),
+		TrialProgram: trialProgram,
 	})
 }
 

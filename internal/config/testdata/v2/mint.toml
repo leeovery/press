@@ -1,0 +1,18 @@
+schema = 2
+name = "mint"
+
+# darwin and linux, each archived; the darwin binaries are signed and
+# notarised, and the formula installs them.
+[binary]
+kind = "go"
+identifier = "com.example.mint"
+targets = ["darwin/arm64", "darwin/amd64", "linux/arm64", "linux/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X mint/internal/buildinfo.Version={version}" -o {out} ./cmd/mint'
+version = "{version}"
+version_flags = "--version --plain"
+
+[package]
+name = "mint_{version}_{os}_{arch}.tar.gz"
+checksums = "mint_{version}_checksums.txt"
+
+[output.formula]

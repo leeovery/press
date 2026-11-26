@@ -1,0 +1,15 @@
+# How press ships Ferry: archived with Xcode's cloud signing in a worktree
+# of the commit, and uploaded to TestFlight for internal testing.
+schema = 2
+name = "Ferry"
+
+# The team and bundle prefix, gitignored: copied into the worktree.
+worktree_include = ["Config/Local.xcconfig"]
+
+[xcode]
+project = "Ferry.xcodeproj"
+scheme = "Ferry"
+platform = "iOS"
+
+[output.testflight]
+internal_only = true
