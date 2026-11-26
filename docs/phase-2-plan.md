@@ -1470,3 +1470,18 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
     - a framework;
     - a relative link to code.
   - S signs that fixture with the checkout's press, then checks it with the real `codesign --verify --strict --deep`, `spctl` and notarisation. Any divergence the fake leaves is caught there before a release.
+- **Wave 2's reviews (26 Nov), what changes the plan:**
+  - **A:** an empty `GOAMD64=` (or `GOARM64`, `GOEXPERIMENT`, `GOFIPS140`) doesn't clear what `go env -w` set, so §4.3's "emptied" doesn't hold. `CheckGoflags` asks for all five and refuses any that's set; `checkSettings` refuses a `GOEXPERIMENT` or `GOFIPS140` line and a level other than `GOAMD64=v1` or `GOARM64=v8.0`. `GOTOOLCHAIN` stays accepted: a project's go.mod may name a newer toolchain.
+  - **C:** the tar flags gain `--options gzip:!timestamp`, so the same stage makes the same archive. The root-name check reads the archive's listing (`tar -tzf`, `zipinfo -1`), because unpacking folds `._` files back into xattrs.
+  - **D:** `MaxRendered` is 48,000, not `48 << 10`: 48 KiB base64'd is 65,536 characters, past GitHub's 65,535. The version line must read exactly `  version "<v>"`, as the workflow's `grep -qxF` checks it.
+  - **A dry run writes no `tap.json`** (§1.2). It prints the rendered file; the smoke test reads it from there.
+  - **`scripts/gate` vets and lints the smoke tag** (`go vet -tags smoke`, `golangci-lint run --build-tags smoke`), so a change can't break the smoke files unseen.
+- **Slice S's fix round runs once A to D have merged**, so it can use their packages:
+  - The ad-hoc refusal test matches only press's own lines: its temp folder's name holds "authority" and "team".
+  - Read the dry run's rendered file from its output. The tap round trip builds the payload with `tap.Payload`, refuses any event but `write-formula`, and asserts the run's title is `tap.RunTitle`'s.
+  - The real tools prove the bare darwin binaries notarised (`codesign --verify --check-notarization -R=notarized`). The dev-signing test checks every part, not just the app.
+  - The fixture gains a zip of the app and an embedded app. A part with no entitlements is checked to have none. The formula's sums are tied to their chips, and the expected names are literals.
+  - The App Store signer is checked with `codesign -d --extract-certificates` against `security find-identity`.
+  - Worktrees in real repos are cleared with press's own clear. `scripts/smoke` traps INT and TERM, and the sweep gets its own run, so a timeout can't strand them.
+  - The password paths fail rather than skip, unless told to skip. The harness's own commands don't get the password. `GH_REPO` and `GH_HOST` are dropped. The sweep's tag sort skips pre-releases.
+  - The three package tests (`codesign.Problems`, `gobuild.ReadInfo`, `archive.Tar` reproducible) are added.
