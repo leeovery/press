@@ -1,0 +1,17 @@
+# How press ships itself. Schema 1, the bootstrap form, because the Python
+# press reads it to release press 0.1.0; from 0.2.0 it is schema 2, with
+# packaging/homebrew/press.rb as the formula's template.
+name = "press"
+
+[binary]
+identifier = "io.github.leeovery.press"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/press/internal/buildinfo.Version={version}" -o {out} ./cmd/press'
+version = "press version {version}"
+
+[package]
+name = "press_{version}_{os}_{arch}.tar.gz"
+checksums = "press_{version}_checksums.txt"
+
+[tap]
+kind = "formula"

@@ -174,9 +174,22 @@ Ever. Only the smoke test, build tag `smoke`, runs real tools.
 
 ## Releasing
 
-Releases are the maintainer's alone: never tag or release. Today's Python press releases the first Go press
-(0.1.0); from then on the installed Go press releases the next, through mint (`./release`), its
-pre_tag running `scripts/gated` before `press prepare`. `docs/phase-2-plan.md` §6 holds the
-bootstrap and its recovery: for one verb, `go run ./cmd/press <verb> [<args>]` from a checkout at
-the fix; for a whole release, the checkout's press built into a folder put first on `PATH` before
-`./release`.
+Releases are the maintainer's alone: never tag or release. press ships through mint
+(`./release`, made by `mint init`) and the Homebrew tap, as the other tools do.
+
+- `.mint.toml`'s hooks run plain `press`, whichever is on `PATH`: `press check` in preflight;
+  in pre_tag `scripts/gated`, then `go run ./cmd/press check`, so the checkout's own press
+  checks its release before it ships, then `scripts/smoke`, then `press prepare`; `press
+  upload` in post_release. mint only warns when post_release fails, so `press upload
+  <version>`, run by hand, finishes the release.
+- Today's Python press releases the first Go press, 0.1.0, from `.press.toml` in schema 1, the
+  bootstrap form, released with `./release --set-version 0.1.0` (plain `./release` would
+  bump the untagged repo to 0.0.1), and tells the tap through its `update-formula.yml`, whose `press` branch
+  writes `Formula/press.rb`. From 0.2.0 the installed Go press releases the next, from a schema 2
+  `.press.toml` and the template `packaging/homebrew/press.rb`, through the tap's
+  `write-formula.yml`.
+- `scripts/smoke` must leave nothing in the tree that git doesn't ignore: `press prepare`
+  runs straight after it and refuses a checkout with changes.
+- `docs/phase-2-plan.md` §6 holds the bootstrap and its recovery: for one verb, `go run
+  ./cmd/press <verb> [<args>]` from a checkout at the fix; for a whole release, the checkout's
+  press built into a folder put first on `PATH` before `./release`, which mint's hooks inherit.

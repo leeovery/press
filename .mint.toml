@@ -1,0 +1,51 @@
+# .mint.toml — mint configuration. This file is fully OPTIONAL: every default is
+# compiled into mint, so an empty file is valid and changes nothing. Add a key only
+# to set a value that differs from the default.
+#
+# Config reference (every key, level, and default): https://github.com/leeovery/mint
+# AI-assisted setup (inspects your project and proposes config): run `mint setup`
+
+diff_exclude = ['go.sum']
+
+[release]
+diff_exclude = [
+    '.claude/**',
+    '.agntc/**',
+    'CLAUDE.md',
+    'DESIGN.md',
+    'docs/**',
+    'scripts/**',
+    'packaging/**',
+    '**/*_test.go',
+    '**/testdata/**',
+    'internal/testguard/**',
+    'internal/fakemac/**',
+    'internal/smoke/**',
+    'internal/runner/runnertest/**',
+    'internal/asc/asctest/**',
+    '.golangci.yml',
+    '.press.toml',
+    '.gitignore',
+    'release',
+    'tools/**',
+]
+
+[release.hooks]
+# No CI builds a release: it happens on this Mac, before the irreversible
+# tag and push. press check (preflight) fails in seconds where the signing
+# keychain won't open or the App Store Connect key won't sign in. Before the
+# tag: every gate (scripts/gated); the checkout's own press checks press's
+# release (go run ./cmd/press check), so a press that can't handle its own
+# release fails before it ships; the real-tools smoke test signs, notarises
+# and packages a fixture with this checkout's press; then press prepare
+# builds, signs, notarises and keeps press itself.
+preflight = ['press check']
+pre_tag = [
+    'scripts/gated',
+    'go run ./cmd/press check',
+    'scripts/smoke',
+    'press prepare',
+]
+# Uploads the kept archives and moves the formula on. mint only warns when
+# it fails, so press upload <version>, run by hand, finishes the release.
+post_release = ['press upload']
