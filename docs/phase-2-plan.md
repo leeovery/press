@@ -1445,3 +1445,20 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
 - **Before J, Lee checks** that `HOMEBREW_GITHUB_API_TOKEN` can read `leeovery/press`'s releases. A fine-grained token limited to the other private tools would fail `brew install leeovery/tools/press`.
 - **Slice Z adds a LICENSE (MIT).** The formula already says MIT.
 - **Outside this work, parked:** `update-formula.yml`'s bash-toolkit branch splices `client_payload` values straight into its script, not through `env:`.
+- **Slice F2 (26 Nov), corrections the build found:**
+  - §4.1's stub text would read "press: press: …". The stubs say `"devid.Build isn't built yet"`.
+  - §4.2: keychain, Developer ID, trial signing and notary apply to Developer ID projects, or to no project. E's `CheckMac` says the keychain lines for the App Store.
+  - §3.1's `work.Folder` gains Submit, Stage and Unpacked, which §4.7 and `DropBuilt` need.
+  - Slice A's refusal tests, and its HEAD-moving and checkout-changing tests, test F2's `tree.go`. F2 pins them as `TestTree_*`.
+  - F2 writes the stub `appstore/version.go`, which E owns and pipeline calls.
+  - V1 and V2 also differ in `WorktreeInclude` and `BuildInCheckout` for an App Store project.
+  - D adds tap's `RunTitle`, `File` and `MaxRendered`; F2 has no stubs for them.
+  - Where the skills overrule the plan:
+    - `IsRelease` and `IsMarketing` are functions;
+    - `Fill` and `FillShell`;
+    - enum constants carry their type's name;
+    - `Check` and `Prepare` take no bool, and rebuild is a `job.StepFunc`;
+    - `Job` has no `State`;
+    - `CheckItem.Run` returns `[]job.Finding`;
+    - JSON uses `encoding/json/v2`.
+- **For slice B:** fakemac's `codesign -d --entitlements` must print the plist laid out differently from the source file, as the real tool does, so only a comparison through `plutil -convert xml1` on both sides passes.
