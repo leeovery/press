@@ -1,6 +1,6 @@
 # press phase 2: the build plan
 
-Phase 2 rebuilds press as a Go CLI in this repository, `leeovery/press`, which goes public before its first release (slice P; Lee, 26 Nov). The decisions are in `DESIGN.md`, decisions 6 to 10, and this plan builds them. Phase 1's names (`docs/phase-1.md`) are used exactly as they are:
+Phase 2 rebuilds press as a Go CLI as `leeovery/press`, public before its first release (slice P; Lee, 26 Nov): a new public repo takes that name, its history starting at F1's commit, and this private one is kept as `leeovery/press-archive` (Lee, 28 Nov). The decisions are in `DESIGN.md`, decisions 6 to 10, and this plan builds them. Phase 1's names (`docs/phase-1.md`) are used exactly as they are:
 - `APPLE_SIGNING_PASSWORD`;
 - the signing keychain, `~/Library/Keychains/signing.keychain-db`;
 - kit's `apple-signing` step;
@@ -43,7 +43,7 @@ What it was written from:
   - issuer `00000000-0000-0000-0000-000000000000`;
   - `Example Ltd`, `Someone`, `com.example.*`, `/Users/someone`.
 
-  Real values live only in kit-config.
+  Real values live only in kit-config, and in the private archive, `leeovery/press-archive`.
 - **Errors say what's wrong and how to put it right,** in one message, as today's press does: "The signing keychain isn't first on the keychain search list, where codesign finds its key whatever --keychain names. kit status apple-signing says what's wrong, and kit apply puts it right."
   - Tests pin whole messages.
   - Wrap with `%w`, and handle an error once.
@@ -986,7 +986,7 @@ As today, under `<cache>/<name>/`:
 | R | press's own release files | press, homebrew-tools, kit-config | F1. The kit-config part waits for phase 1's Apple commit. | wave 2 |
 | S | Real-tools smoke test | press | F2 to start; passes only after H | written in wave 2, run after H |
 | H | Wiring and end-to-end | press | A, B, C, D, E | wave 3 |
-| P | Clean up, then public | press, kit-config | S; Lee's word to go public | before J |
+| P | Clean up, then public | press | S; Lee's word to go public | before J |
 | J | Bootstrap release 0.1.0 | press, done by hand | H, S passing, R merged, P done, phase 1 landed | after wave 3 |
 | K | kit-config moves to the formula | kit-config | J | after J |
 | L | press 0.2.0 releases itself on schema 2 | press, homebrew-tools | K, T | after K |
@@ -1216,7 +1216,7 @@ pre_tag = [
 post_release = ['press upload']
 ```
 
-  - `packaging/homebrew/press.rb`, the schema 2 template used from 0.2.0: stitch's `GitHubPrivateReleaseDownloadStrategy` (copied from `Formula/stitch.rb`), `desc "Builds, signs, notarises and ships a project's release on a Mac"`, `homepage "https://github.com/leeovery/press"`, `version "{{version}}"`, `license "MIT"`, `depends_on :macos`, `on_arm` and `on_intel` with `{{sha256_darwin_arm64}}` and `{{sha256_darwin_amd64}}`, `bin.install "press"`, and `test do assert_match "press version", shell_output("#{bin}/press --version") end`.
+  - `packaging/homebrew/press.rb`, the schema 2 template used from 0.2.0: a plain download from the release (it began with stitch's `GitHubPrivateReleaseDownloadStrategy`, which slice P dropped), `desc "Builds, signs, notarises and ships a project's release on a Mac"`, `homepage "https://github.com/leeovery/press"`, `version "{{version}}"`, `license "MIT"`, `depends_on :macos`, `on_arm` and `on_intel` with `{{sha256_darwin_arm64}}` and `{{sha256_darwin_amd64}}`, `bin.install "press"`, and `test do assert_match "press version", shell_output("#{bin}/press --version") end`.
   - `CLAUDE.md`'s Releasing section (§6).
 - **homebrew-tools:**
   - `Formula/press.rb`: the rendered template with `version "0.0.0"` and two sums of 64 zeros, as `Casks/spaceman.rb` was committed.
@@ -1358,13 +1358,14 @@ This one is done by hand. The steps are in §6.
 
 Lee, 26 Nov: press is public by its first release, so this comes before J. Only the README waits for the end.
 
-- **Scope:**
-  - Move `DESIGN.md`, `docs/phase-1*.md`, `docs/secrets-rename.md` and `tools/` out to kit-config, as `DESIGN.md` decision 10 says, and point `CLAUDE.md` at what stays.
-  - Scrub the Python press's history, before the first commit whose tree holds `go.mod` or `.agntc/manifest.json`.
-  - `scripts/personal-data-scan` then skips nothing.
+- **Scope (Lee, 28 Nov, replacing the first scope):**
+  - The private repo is renamed `leeovery/press-archive` and kept private, holding the history before F1, the old pull requests and the real values.
+  - A new public repo takes `leeovery/press`, which the module path, the formula and the tap need. Its history starts at F1's commit, the Go press's first: what came before is left out of it, kept in the archive. Lee rewrites the history and moves the repos himself, once this cleanup merges.
+  - The notes stay in press, cleaned, and nothing moves to kit-config: `DESIGN.md`, `docs/phase-1*.md`, `docs/secrets-rename.md` and `tools/`. Every real value in them is replaced with a placeholder, in the files at HEAD and in every revision since F1's commit, by `git filter-repo --replace-text` and `--replace-message`. The mapping holds the real values, so it's kept outside the repo.
+  - `scripts/personal-data-scan` then skips nothing but itself.
   - Add `LICENSE` (MIT).
   - `packaging/homebrew/press.rb` drops `GitHubPrivateReleaseDownloadStrategy` for a plain download. Check that the tap's bootstrap branch for press, in `update-formula`, needs no token either.
-- **Going public is Lee's act,** on his word, once the scan passes on the scrubbed history.
+- **Going public is Lee's act,** on his word, once the scan passes on the rewritten history.
 - **Depends on:** S merged.
 
 ### Z: README
@@ -1454,6 +1455,7 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
   - `scripts/smoke` (slice S) must leave nothing in the tree that git doesn't ignore, because `press prepare` runs straight after it.
 - **Before J, the repository is public** (slice P), so `brew install leeovery/tools/press` needs no token.
 - **Slice P adds a LICENSE (MIT).** The formula already says MIT.
+- **Slice P's scope (28 Nov, Lee's call):** press goes public as a new repo, `leeovery/press`, whose history starts at F1's commit, the Go press's first; the private repo is kept as `leeovery/press-archive`, with the history before F1, the old pull requests and the real values. The notes stay in the public repo, cleaned: every real value is a placeholder in every revision since then. The first scope's move of the notes to kit-config, and its scrub of the Python press's history in this repo, no longer apply.
 - **Outside this work, parked:** `update-formula.yml`'s bash-toolkit branch splices `client_payload` values straight into its script, not through `env:`.
 - **Slice F2 (26 Nov), corrections the build found:**
   - §4.1's stub text would read "press: press: …". The stubs say `"devid.Build isn't built yet"`.

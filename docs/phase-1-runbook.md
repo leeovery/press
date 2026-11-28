@@ -420,7 +420,7 @@ kit status
 
 Each once its proof has passed.
 
-- [x] **The old notary profiles** (2.2.2). Done 26 Nov: `notarytool` deleted, none left. Only `notarytool` is left, in the signing keychain. Nothing needs it: rootshell's script is upstream's and signs with its author's team.
+- [x] **The old notary profiles** (2.2.2). Done 26 Nov: `sitrep` was already gone, and `notarytool` was deleted from the signing keychain, so none is left. Nothing needed it: rootshell's script is upstream's and signs with its author's team.
 
 ```zsh
 for kc in ~/Library/Keychains/login.keychain-db ~/Library/Keychains/signing.keychain-db; do

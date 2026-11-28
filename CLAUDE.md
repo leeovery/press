@@ -172,14 +172,16 @@ scripts/personal-data-scan  # no personal data in the files or the history
 - **Nothing personal, ever,** in code, tests, fixtures, docs or commit messages: the repository
   goes public with its history. Use team `ABCDE12345`, App Store Connect key `KEY1234567`, issuer
   `00000000-0000-0000-0000-000000000000`, `Example Ltd`, `Someone`, `com.example.*` and
-  `/Users/someone`. Real values live in kit-config alone. `DESIGN.md`, `docs/phase-1*.md`,
-  `docs/secrets-rename.md` and `tools/` hold real values on purpose and are removed before the
-  repository goes public; `scripts/personal-data-scan` skips them and nothing else. The Python
-  press's history, before the first commit whose tree holds `go.mod` or `.agntc/manifest.json`,
-  is scrubbed then too. So the scan reads the commits that HEAD, a tag or a remote-tracking ref
-  reaches, from the Go press's first on, every commit message among them: what the checked-out
-  branch and its tags carry, and what GitHub held at the last fetch, but not another local
-  branch, so push from the branch scanned. It refuses a shallow repository.
+  `/Users/someone`. Real values live in kit-config, and in `leeovery/press-archive`, the old
+  repository, kept private with the history before F1 and the old pull requests. `DESIGN.md`,
+  `docs/phase-1*.md`, `docs/secrets-rename.md` and `tools/`, phase 1's records, hold placeholders
+  too, in every revision, and `scripts/personal-data-scan` skips nothing but itself. The public
+  repository, `leeovery/press`, which the module path, the formula and the tap need, starts at
+  the Go press's first commit, the first whose tree holds `go.mod` or `.agntc/manifest.json`.
+  The scan reads the commits that HEAD, a tag or a remote-tracking ref reaches, from the Go
+  press's first on, every commit message among them: what the checked-out branch and its tags
+  carry, and what GitHub held at the last fetch, but not another local branch, so push from the
+  branch scanned. It refuses a shallow repository.
 
 ## Test isolation
 

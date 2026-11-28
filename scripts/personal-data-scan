@@ -15,15 +15,9 @@
 set -euo pipefail
 
 # This script, which holds the patterns and the self-check's planted finds,
-# is left out of the scan, as are the design and phase 1's records, which
-# hold real values on purpose and are removed before the repository goes
-# public.
+# is left out of the scan, and nothing else is.
 excluded=(
 	":(exclude)scripts/personal-data-scan"
-	":(exclude)DESIGN.md"
-	":(exclude)docs/phase-1*.md"
-	":(exclude)docs/secrets-rename.md"
-	":(exclude)tools"
 )
 
 # The generic patterns: a name for reports, the pattern, and what a match may
@@ -99,9 +93,9 @@ tree_finds() {
 # the Go press's (a string, each hash between spaces), is the Go press's too:
 # its own tree holds go.mod or .agntc/manifest.json, or a parent given is
 # among them, so that nothing after the first drops out, even where go.mod
-# is moved or deleted. The Python press's history, before them, holds real
-# values on purpose and is scrubbed before the repository goes public, as the
-# skipped files are removed. A rebase changes none of this.
+# is moved or deleted. The Python press's history, before them, isn't read:
+# the public repository starts at the Go press's first commit, so holds none
+# of it. A rebase changes none of this.
 go_press() {
 	local found=$1 commit=$2 parent
 	shift 2
