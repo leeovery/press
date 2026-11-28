@@ -203,7 +203,8 @@ func TestSmoke_V1Sweep(t *testing.T) {
 }
 
 // buildsItsLatestRelease fails unless the checkout's press builds the
-// project in repo's latest release tag, from that tag's own config.
+// project in repo's latest release tag, from that tag's own config; a tag
+// from before the project had one is skipped.
 func buildsItsLatestRelease(t *testing.T, m *mac, repo string) {
 	t.Helper()
 	tags := m.run(t, runner.Command{Name: "git", Args: []string{
@@ -212,6 +213,9 @@ func buildsItsLatestRelease(t *testing.T, m *mac, repo string) {
 	tag, err := smoke.LatestRelease(tags)
 	if err != nil {
 		t.Fatalf("%s: %v", repo, err)
+	}
+	if m.run(t, runner.Command{Name: "git", Args: []string{"-C", repo, "ls-tree", "--name-only", tag, "--", ".press.toml"}}).Stdout == "" {
+		t.Skipf("%s: %s holds no .press.toml, so its first release through press is still to come", repo, tag)
 	}
 	source := tag + ":.press.toml"
 	p := loadProject(t, source, m.run(t, runner.Command{Name: "git", Args: []string{"-C", repo, "show", source}}).Stdout)

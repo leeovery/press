@@ -35,10 +35,12 @@ codesign -d --entitlements - --xml ~/cache/switchboard/work/embedded/Switchboard
 ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent ~/cache/switchboard/work/embedded/Switchboard.app ~/cache/switchboard/work/tree/internal/notify/app/Switchboard.app.zip
 sh -c 'go build -trimpath -tags notifyapp -ldflags "-s -w -X main.version=1.2.3" -o ~/cache/switchboard/work/out/darwin_arm64/switchboard ./cmd/switchboard'
 go version -m ~/cache/switchboard/work/out/darwin_arm64/switchboard
-arch -arm64 ~/cache/switchboard/work/out/darwin_arm64/switchboard --version
+lipo -archs ~/cache/switchboard/work/out/darwin_arm64/switchboard
 sh -c 'go build -trimpath -tags notifyapp -ldflags "-s -w -X main.version=1.2.3" -o ~/cache/switchboard/work/out/darwin_amd64/switchboard ./cmd/switchboard'
 go version -m ~/cache/switchboard/work/out/darwin_amd64/switchboard
-arch -x86_64 ~/cache/switchboard/work/out/darwin_amd64/switchboard --version
+lipo -archs ~/cache/switchboard/work/out/darwin_amd64/switchboard
+sysctl -in hw.optional.arm64
+arch -arm64 ~/cache/switchboard/work/out/darwin_arm64/switchboard --version
 git rev-parse HEAD
 git status --porcelain
 codesign --verify --strict ~/cache/switchboard/work/out/darwin_arm64/switchboard
@@ -65,13 +67,14 @@ codesign -dvv ~/cache/switchboard/work/out/darwin_arm64/switchboard
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/out/darwin_arm64/switchboard
 codesign -d --entitlements - --xml ~/cache/switchboard/work/out/darwin_arm64/switchboard
 go version -m ~/cache/switchboard/work/out/darwin_arm64/switchboard
+lipo -archs ~/cache/switchboard/work/out/darwin_arm64/switchboard
 arch -arm64 ~/cache/switchboard/work/out/darwin_arm64/switchboard --version
 codesign --verify --strict ~/cache/switchboard/work/out/darwin_amd64/switchboard
 codesign -dvv ~/cache/switchboard/work/out/darwin_amd64/switchboard
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/out/darwin_amd64/switchboard
 codesign -d --entitlements - --xml ~/cache/switchboard/work/out/darwin_amd64/switchboard
 go version -m ~/cache/switchboard/work/out/darwin_amd64/switchboard
-arch -x86_64 ~/cache/switchboard/work/out/darwin_amd64/switchboard --version
+lipo -archs ~/cache/switchboard/work/out/darwin_amd64/switchboard
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/switchboard/work/dist/switchboard_1.2.3_darwin_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/switchboard/work/stage switchboard
 tar -xzf ~/cache/switchboard/work/dist/switchboard_1.2.3_darwin_arm64.tar.gz -C ~/cache/switchboard/work/unpacked
 codesign --verify --strict ~/cache/switchboard/work/unpacked/switchboard
@@ -79,6 +82,7 @@ codesign -dvv ~/cache/switchboard/work/unpacked/switchboard
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/unpacked/switchboard
 codesign -d --entitlements - --xml ~/cache/switchboard/work/unpacked/switchboard
 go version -m ~/cache/switchboard/work/unpacked/switchboard
+lipo -archs ~/cache/switchboard/work/unpacked/switchboard
 arch -arm64 ~/cache/switchboard/work/unpacked/switchboard --version
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/switchboard/work/dist/switchboard_1.2.3_darwin_amd64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/switchboard/work/stage switchboard
 tar -xzf ~/cache/switchboard/work/dist/switchboard_1.2.3_darwin_amd64.tar.gz -C ~/cache/switchboard/work/unpacked
@@ -87,7 +91,7 @@ codesign -dvv ~/cache/switchboard/work/unpacked/switchboard
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/unpacked/switchboard
 codesign -d --entitlements - --xml ~/cache/switchboard/work/unpacked/switchboard
 go version -m ~/cache/switchboard/work/unpacked/switchboard
-arch -x86_64 ~/cache/switchboard/work/unpacked/switchboard --version
+lipo -archs ~/cache/switchboard/work/unpacked/switchboard
 git rev-parse HEAD
 git status --porcelain
 git worktree remove -f -f ~/cache/switchboard/work/tree

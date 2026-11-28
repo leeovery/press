@@ -6,6 +6,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/leeovery/press/internal/fakemac"
@@ -53,14 +54,28 @@ func TestShell_GoBuildStampsWhatGoWould(t *testing.T) {
 	want := fakemac.Built{
 		Go: map[string]string{
 			"GOOS": "darwin", "GOARCH": "amd64", "CGO_ENABLED": "0", "-tags": "a,b", "-trimpath": "true",
-			"-ldflags": "-s -w -X main.version=1.2.3", "GOAMD64": "v1",
-			"vcs": "git", "vcs.revision": fakemac.Commit, "vcs.modified": "false",
+			"GOAMD64": "v1", "vcs": "git", "vcs.revision": fakemac.Commit, "vcs.modified": "false",
 		},
+		Package: "example.com",
 		Archs:   []string{"x86_64"},
 		Version: "kit version 1.2.3",
 	}
-	if !maps.Equal(built.Go, want.Go) || !slices.Equal(built.Archs, want.Archs) || built.Version != want.Version {
+	if !maps.Equal(built.Go, want.Go) || built.Package != want.Package || !slices.Equal(built.Archs, want.Archs) || built.Version != want.Version {
 		t.Errorf("go build wrote %+v, want %+v", built, want)
+	}
+}
+
+func TestShell_GoBuildStampsLdflagsOnlyWithoutTrimpathAndNamesItsPackage(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	tree := worktree(t, m)
+	out := filepath.Join(t.TempDir(), "kit")
+	c := runner.Command{Name: "sh", Dir: tree, Args: []string{"-c", `go build -ldflags "-X main.version=1.2.3" -o ` + out + " ./cmd/kit"}}
+
+	built := goBuild(t, m, c, out)
+
+	if built.Go["-ldflags"] != "-X main.version=1.2.3" || built.Package != "example.com/cmd/kit" {
+		t.Errorf("go build without -trimpath of ./cmd/kit wrote %+v, want -ldflags stamped, built from example.com/cmd/kit", built)
 	}
 }
 
@@ -199,7 +214,7 @@ func TestGo_VersionMListsTheBuildAsGoDoes(t *testing.T) {
 
 	res := run(t, m, "go", "version", "-m", path)
 
-	want := path + ": go1.27\n\tpath\texample.com/cmd\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n" +
+	want := path + ": go1.27\n\tpath\texample.com\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n" +
 		"\tbuild\t-ldflags=\"-X main.version=1.2.3\"\n\tbuild\tGOARCH=arm64\n\tbuild\tGOOS=darwin\n\tbuild\tvcs.modified=false\n"
 	if res.Stdout != want {
 		t.Errorf("go version -m = %q, want %q", res.Stdout, want)
@@ -211,13 +226,28 @@ func TestGo_VersionMListsTheBuildAsGoDoes(t *testing.T) {
 	}
 }
 
-// archCase is a binary built for archs, run as chip on a Mac that's Intel,
-// or has no Rosetta, as intel and noRosetta say.
+func TestGo_VersionMNamesThePackageItWasBuiltFrom(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	path := filepath.Join(t.TempDir(), "kit")
+	if err := fakemac.WriteBuilt(path, fakemac.Built{Go: map[string]string{"GOOS": "darwin"}, Package: "example.com/kit/cmd/kit"}); err != nil {
+		t.Fatal(err)
+	}
+
+	res := run(t, m, "go", "version", "-m", path)
+
+	if want := path + ": go1.27\n\tpath\texample.com/kit/cmd/kit\n"; !strings.HasPrefix(res.Stdout, want) {
+		t.Errorf("go version -m = %q, want it to begin %q", res.Stdout, want)
+	}
+}
+
+// archCase is a binary built for archs, run as chip on a Mac that's Intel
+// where intel says so, else Apple silicon.
 type archCase struct {
-	name             string
-	intel, noRosetta bool
-	archs            []string
-	chip             string
+	name  string
+	intel bool
+	archs []string
+	chip  string
 }
 
 // runAs runs c's binary as c's chip on c's Mac, giving what it came to and
@@ -225,7 +255,7 @@ type archCase struct {
 func runAs(t *testing.T, c archCase) (runner.Result, string) {
 	t.Helper()
 	m := fakemac.New(t, t.TempDir())
-	m.Builds.Intel, m.Builds.NoRosetta = c.intel, c.noRosetta
+	m.Builds.Intel = c.intel
 	path := filepath.Join(t.TempDir(), "kit")
 	if err := fakemac.WriteBuilt(path, fakemac.Built{Archs: c.archs, Version: "kit version 1.2.3"}); err != nil {
 		t.Fatal(err)
@@ -237,7 +267,7 @@ func TestArch_RunsABinaryAsAChipTheMacRuns(t *testing.T) {
 	t.Parallel()
 	tests := []archCase{
 		{name: "Apple silicon runs its own", archs: []string{"arm64"}, chip: "arm64"},
-		{name: "Rosetta runs Intel's", archs: []string{"x86_64"}, chip: "x86_64"},
+		{name: "Apple silicon runs a universal binary as its own chip", archs: []string{"arm64", "x86_64"}, chip: "arm64"},
 		{name: "an Intel Mac runs its own", intel: true, archs: []string{"arm64", "x86_64"}, chip: "x86_64"},
 	}
 	for _, tt := range tests {
@@ -253,9 +283,10 @@ func TestArch_RunsABinaryAsAChipTheMacRuns(t *testing.T) {
 func TestArch_RefusesABinaryTheMacCantRunAsThatChip(t *testing.T) {
 	t.Parallel()
 	tests := []archCase{
-		{name: "no Rosetta, no Intel binary", noRosetta: true, archs: []string{"x86_64"}, chip: "x86_64"},
+		{name: "Apple silicon, without Rosetta, runs no Intel binary", archs: []string{"x86_64"}, chip: "x86_64"},
+		{name: "nor a universal binary as Intel's", archs: []string{"arm64", "x86_64"}, chip: "x86_64"},
 		{name: "an Intel Mac runs no Apple-silicon binary", intel: true, archs: []string{"arm64", "x86_64"}, chip: "arm64"},
-		{name: "not as a chip it isn't built for", archs: []string{"arm64"}, chip: "x86_64"},
+		{name: "not as a chip it isn't built for", intel: true, archs: []string{"arm64"}, chip: "x86_64"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

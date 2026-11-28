@@ -144,6 +144,27 @@ func TestPrepare_AnEmbeddedAppEndToEnd(t *testing.T) {
 	})
 }
 
+func TestPrepare_RunsOnlyTheBinaryForThisMacsChip(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		projectNamed(t, "kit", 2).on(t, b)
+
+		code, _, stderr := b.press(t.Context(), "prepare", "1.2.3")
+
+		if code != 0 {
+			t.Fatalf("press prepare 1.2.3 of kit on Apple silicon without Rosetta = %d, saying\n%s", code, stderr)
+		}
+		var chips []string
+		for _, argv := range b.m.Argvs("arch") {
+			chips = append(chips, argv[1])
+		}
+		if want := []string{"-arm64", "-arm64", "-arm64"}; !slices.Equal(chips, want) {
+			t.Errorf("press ran arch %q, want the arm64 binary alone run, as built, verified and unpacked: %q", chips, want)
+		}
+	})
+}
+
 // indexOf is the index of argv among argvs, -1 where it isn't there.
 func indexOf(argvs [][]string, argv ...string) int {
 	return slices.IndexFunc(argvs, func(a []string) bool { return slices.Equal(a, argv) })

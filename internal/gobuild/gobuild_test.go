@@ -7,6 +7,7 @@ import (
 	"path/filepath"
 	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/leeovery/press/internal/config"
@@ -72,9 +73,14 @@ func TestReadInfo_ReadsGoVersionM(t *testing.T) {
 	got, err := gobuild.ReadInfo(t.Context(), r, "/opt/homebrew/bin/kit")
 
 	want := gobuild.Info{
-		Target:   config.Target{OS: "darwin", Arch: "amd64"},
-		Tags:     []string{"demo", "notifyapp"},
-		CGO:      "0",
+		Package:   "example.com/kit/cmd/kit",
+		Toolchain: "go1.27.2",
+		Target:    config.Target{OS: "darwin", Arch: "amd64"},
+		Tags:      []string{"demo", "notifyapp"},
+		CGO:       "0",
+		Alike: map[string]string{
+			"-buildmode": "exe", "-compiler": "gc", "-tags": "notifyapp,demo", "-trimpath": "true", "DefaultGODEBUG": "tracebacklabels=0",
+		},
 		Stamped:  map[string]string{"GOAMD64": "v1"},
 		Revision: "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
 	}
@@ -100,6 +106,49 @@ func TestReadInfo_ABinaryGoDidntBuildSaysSo(t *testing.T) {
 	}
 }
 
+func TestInfo_UnlikeComparesWhatEveryTargetBuildsWithAlike(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, old, new string
+		want           gobuild.Unlike
+	}{
+		{name: "another package", old: "\tpath\texample.com/kit/cmd/kit", new: "\tpath\texample.com/kit/cmd/other", want: gobuild.Unlike{Got: "package example.com/kit/cmd/other", Want: "package example.com/kit/cmd/kit"}},
+		{name: "another toolchain", old: ": go1.27.2", new: ": go1.26.4", want: gobuild.Unlike{Got: "go1.26.4", Want: "go1.27.2"}},
+		{name: "other gcflags", old: "\tbuild\t-tags", new: "\tbuild\t-gcflags=\"all=-N -l\"\n\tbuild\t-tags", want: gobuild.Unlike{Got: `-gcflags="all=-N -l"`, Want: "no -gcflags"}},
+		{name: "the race detector", old: "\tbuild\t-tags", new: "\tbuild\t-race=true\n\tbuild\t-tags", want: gobuild.Unlike{Got: "-race=true", Want: "no -race"}},
+		{name: "another build mode", old: "-buildmode=exe", new: "-buildmode=pie", want: gobuild.Unlike{Got: "-buildmode=pie", Want: "-buildmode=exe"}},
+		{name: "other tags", old: "-tags=notifyapp,demo", new: "-tags=demo", want: gobuild.Unlike{Got: "-tags=demo", Want: "-tags=notifyapp,demo"}},
+		{name: "without -trimpath", old: "\tbuild\t-trimpath=true\n", new: "", want: gobuild.Unlike{Got: "no -trimpath", Want: "-trimpath=true"}},
+		{name: "another GODEBUG", old: "tracebacklabels=0", new: "tracebacklabels=1", want: gobuild.Unlike{Got: "DefaultGODEBUG=tracebacklabels=1", Want: "DefaultGODEBUG=tracebacklabels=0"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if !strings.Contains(versionM, tt.old) {
+				t.Fatalf("versionM holds no %q", tt.old)
+			}
+			got, differs := gobuild.ParseInfo(strings.Replace(versionM, tt.old, tt.new, 1)).Unlike(gobuild.ParseInfo(versionM))
+			if !differs || got != tt.want {
+				t.Errorf("Unlike() = %+v, %v, want %+v", got, differs, tt.want)
+			}
+		})
+	}
+}
+
+func TestInfo_UnlikePassesWhatATargetMaySetItsOwn(t *testing.T) {
+	t.Parallel()
+	other := strings.NewReplacer(
+		"GOARCH=amd64", "GOARCH=arm64", "GOAMD64=v1", "GOARM64=v8.0", "GOOS=darwin", "GOOS=linux",
+		"-ldflags=\"-s -w -X main.version=1.2.3\"", "-ldflags=\"-s -w -extldflags -static\"",
+		"CGO_ENABLED=0", "CGO_ENABLED=1\n\tbuild\tCC=clang\n\tbuild\tCXX=clang++\n\tbuild\tCGO_CFLAGS=-O2\n\tbuild\tCGO_LDFLAGS=-static",
+		"vcs.time=2026-11-20T10:00:00Z", "vcs.time=2026-11-21T10:00:00Z",
+	).Replace(versionM)
+
+	if got, differs := gobuild.ParseInfo(other).Unlike(gobuild.ParseInfo(versionM)); differs {
+		t.Errorf("Unlike() of another target's build = %+v, want none: its target, level, -ldflags, CC, CXX and CGO_ flags are its own", got)
+	}
+}
+
 func FuzzParseInfo(f *testing.F) {
 	f.Add(versionM)
 	f.Add("\tbuild\t-tags=,a,,b\n\tbuild\tGOOS\n\tbuild\t=x\n")
@@ -115,17 +164,17 @@ func TestRunVersion_RunsTheBinaryAsItsChip(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	path := filepath.Join(t.TempDir(), "kit")
-	if err := fakemac.WriteBuilt(path, fakemac.Built{Archs: []string{"x86_64"}, Version: "kit version 1.2.3"}); err != nil {
+	if err := fakemac.WriteBuilt(path, fakemac.Built{Archs: []string{"arm64", "x86_64"}, Version: "kit version 1.2.3"}); err != nil {
 		t.Fatal(err)
 	}
 
-	got, err := gobuild.RunVersion(t.Context(), m, gobuild.VersionRun{Path: path, Target: config.Target{OS: "darwin", Arch: "amd64"}, Flags: []string{"--version"}, Home: "/tmp/scratch"})
+	got, err := gobuild.RunVersion(t.Context(), m, gobuild.VersionRun{Path: path, Target: config.Target{OS: "darwin", Arch: "arm64"}, Flags: []string{"--version"}, Home: "/tmp/scratch"})
 
 	if err != nil || got != "kit version 1.2.3" {
 		t.Errorf("RunVersion() = %q, %v, want %q", got, err, "kit version 1.2.3")
 	}
 	c := m.Commands()[0]
-	if want := []string{"arch", "-x86_64", path, "--version"}; !slices.Equal(m.Argvs("arch")[0], want) || !c.CleanEnv || !slices.Equal(c.Env, []string{"HOME=/tmp/scratch", "PATH=/usr/bin:/bin"}) {
+	if want := []string{"arch", "-arm64", path, "--version"}; !slices.Equal(m.Argvs("arch")[0], want) || !c.CleanEnv || !slices.Equal(c.Env, []string{"HOME=/tmp/scratch", "PATH=/usr/bin:/bin"}) {
 		t.Errorf("RunVersion ran %s with %q, clean %v, want %q with HOME and a plain PATH alone", c, c.Env, c.CleanEnv, want)
 	}
 }
@@ -170,44 +219,58 @@ func versionRun(t *testing.T, m *fakemac.Mac, arch, chip string) (string, error)
 	return path, err
 }
 
-func TestCantRun_SaysRosettaOrIntel(t *testing.T) {
+func TestRunVersion_ABinaryTheMacCantRunSaysArchsReasonAlone(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name          string
-		set           func(*fakemac.Builds)
-		arch, chip    string
-		wantWhat, fix string
+		name        string
+		intel       bool
+		arch, chip  string
+		ranAs, said string
 	}{
-		{
-			name: "an Apple-silicon binary on an Intel Mac", set: func(b *fakemac.Builds) { b.Intel = true }, arch: "arm64", chip: "arm64",
-			wantWhat: "%s doesn't run on this Intel Mac, so its version can't be checked", fix: "a release needs an Apple-silicon Mac with Rosetta",
-		},
-		{
-			name: "an Intel binary without Rosetta", set: func(b *fakemac.Builds) { b.NoRosetta = true }, arch: "amd64", chip: "x86_64",
-			wantWhat: "%s needs Rosetta to run, so its version can't be checked", fix: "install it with softwareupdate --install-rosetta --agree-to-license",
-		},
-		{
-			name: "an amd64 target's binary built for arm64, on an Intel Mac", set: func(b *fakemac.Builds) { b.Intel = true }, arch: "amd64", chip: "arm64",
-			wantWhat: "%s didn't print its version, run as arch -x86_64 %[1]s --version: arch: posix_spawnp: %[1]s: Bad CPU type in executable",
-			fix:      "binary.version_flags are the flags that make it print its version",
-		},
-		{
-			name: "an amd64 target's binary that fails on Apple silicon with Rosetta", set: func(*fakemac.Builds) {}, arch: "amd64", chip: "arm64",
-			wantWhat: "%s didn't print its version, run as arch -x86_64 %[1]s --version: arch: posix_spawnp: %[1]s: Bad CPU type in executable",
-			fix:      "binary.version_flags are the flags that make it print its version",
-		},
+		{name: "an arm64 target's binary built for Intel, on Apple silicon without Rosetta", arch: "arm64", chip: "x86_64", ranAs: "-arm64"},
+		{name: "an amd64 target's binary built for arm64, on an Intel Mac", intel: true, arch: "amd64", chip: "arm64", ranAs: "-x86_64"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m := fakemac.New(t, t.TempDir())
-			tt.set(m.Builds)
+			m.Builds.Intel = tt.intel
 
 			path, err := versionRun(t, m, tt.arch, tt.chip)
 
 			e, isFailure := errors.AsType[*failure.Error](err)
-			if want := fmt.Sprintf(tt.wantWhat, path); !isFailure || e.What != want || e.Fix != tt.fix {
-				t.Errorf("RunVersion() error = %v, want %q, fix %q", err, want, tt.fix)
+			want := fmt.Sprintf("%s didn't print its version, run as arch %s %[1]s --version: arch: posix_spawnp: %[1]s: Bad CPU type in executable", path, tt.ranAs)
+			if !isFailure || e.What != want || e.Fix != "binary.version_flags are the flags that make it print its version" {
+				t.Errorf("RunVersion() error = %v, want %q", err, want)
+			}
+			if ran := m.Commands(); len(ran) != 1 {
+				t.Errorf("RunVersion ran %v, want the binary alone, no probe of the Mac after", ran)
+			}
+		})
+	}
+}
+
+func TestAppleSilicon_ReadsSysctl(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		answer  runner.Result
+		silicon bool
+		err     string
+	}{
+		{name: "Apple silicon", answer: runner.Result{Stdout: "1\n"}, silicon: true},
+		{name: "an Intel Mac, which has no such key", answer: runner.Result{}},
+		{name: "a sysctl that fails", answer: runner.Result{Code: 1, Stderr: "sysctl: unknown option"}, err: "sysctl can't say whether this Mac is Apple silicon: sysctl: unknown option"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			r := runnertest.New(t, runnertest.Answer{Argv: []string{"sysctl", "-in", "hw.optional.arm64"}, Result: tt.answer})
+
+			silicon, err := gobuild.AppleSilicon(t.Context(), r)
+
+			if gotErr := fmt.Sprint(err); silicon != tt.silicon || (tt.err == "" && err != nil) || (tt.err != "" && gotErr != tt.err) {
+				t.Errorf("AppleSilicon() = %v, %v, want %v, %q", silicon, err, tt.silicon, tt.err)
 			}
 		})
 	}

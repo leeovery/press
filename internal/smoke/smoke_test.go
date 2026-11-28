@@ -21,6 +21,7 @@ import (
 	"github.com/leeovery/press/internal/gobuild"
 	"github.com/leeovery/press/internal/keychain"
 	"github.com/leeovery/press/internal/runner"
+	"github.com/leeovery/press/internal/shell"
 	"github.com/leeovery/press/internal/smoke"
 )
 
@@ -244,20 +245,70 @@ func oneIdentity(t *testing.T, m *mac, kind string) smoke.Identity {
 	return found[0]
 }
 
-func TestSmoke_RosettaRunsTheAmd64Binary(t *testing.T) {
+func TestSmoke_OnlyTheNativeBinaryRunsAndTheOtherPassesByItsChipAndBuild(t *testing.T) {
 	m := realMac(t)
-	binary := filepath.Join(m.unpack(t, intelArchive), binaryName)
-
-	res := runner.Exec{}.Run(t.Context(), runner.Command{
-		Name:     "/usr/bin/arch",
-		Args:     []string{"-x86_64", binary, "--version"},
-		Env:      []string{"HOME=" + m.scratch(t), "PATH=/usr/bin:/bin"},
-		CleanEnv: true,
-	})
-
-	if got, want := strings.TrimSpace(res.Stdout), "smoke version "+version; !res.OK() || got != want {
-		t.Errorf("arch -x86_64 %s --version = %q (exit %d: %s), want %q; softwareupdate --install-rosetta puts Rosetta in", binary, got, res.Code, res.Stderr, want)
+	m.kept(t)
+	archives := map[string]string{"arm64": armArchive, "amd64": intelArchive}
+	other := map[string]string{"arm64": "amd64", "amd64": "arm64"}[runtime.GOARCH]
+	ran, unrun := config.Target{OS: "darwin", Arch: runtime.GOARCH}, config.Target{OS: "darwin", Arch: other}
+	built := filepath.Join(m.cache, "smoke", "work", "out", "darwin_"+other, binaryName)
+	runs, chipsRead, infoRead := 0, false, false
+	for _, argv := range loggedCommands(t, m) {
+		switch {
+		case filepath.Base(argv[0]) == binaryName, argv[0] == "arch" && (len(argv) < 2 || argv[1] != "-"+gobuild.Chip(ran)):
+			t.Errorf("press ran %q, want no binary run but the one for this Mac's chip, %s", argv, ran)
+		case argv[0] == "arch":
+			runs++
+		case slices.Equal(argv, []string{"lipo", "-archs", built}):
+			chipsRead = true
+		case slices.Equal(argv, []string{"go", "version", "-m", built}):
+			infoRead = true
+		}
 	}
+	if runs == 0 {
+		t.Errorf("press's log shows no run of the %s binary for its version", ran)
+	}
+	if !chipsRead || !infoRead {
+		t.Errorf("press's log shows lipo -archs %v and go version -m %v of %s, want press to have read both", chipsRead, infoRead, built)
+	}
+	binary := filepath.Join(m.unpack(t, archives[other]), binaryName)
+	if got := strings.Fields(m.run(t, runner.Command{Name: "lipo", Args: []string{"-archs", binary}}).Stdout); !slices.Equal(got, []string{gobuild.Chip(unrun)}) {
+		t.Errorf("lipo -archs %s = %q, want %s alone", binary, got, gobuild.Chip(unrun))
+	}
+	r := runner.Exec{Env: m.tools}
+	info, err := gobuild.ReadInfo(t.Context(), r, binary)
+	if err != nil {
+		t.Fatal(err)
+	}
+	native, err := gobuild.ReadInfo(t.Context(), r, filepath.Join(m.unpack(t, archives[runtime.GOARCH]), binaryName))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if unlike, differs := info.Unlike(native); info.Target != unrun || info.Revision != native.Revision || differs || info.CGO != native.CGO || info.Modified || native.Modified {
+		t.Errorf("ReadInfo(%s) = %+v, want it built for %s as the %s binary was, unmodified: %+v; unlike it in %+v", binary, info, unrun, ran, native, unlike)
+	}
+}
+
+// loggedCommands are the commands press logged in the release's log, each
+// as its argv: a line that doesn't split as a shell reads it is output that
+// happens to begin "$ ", and is skipped.
+func loggedCommands(t *testing.T, m *mac) [][]string {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join(m.logs, releaseLog))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var argvs [][]string
+	for line := range strings.Lines(string(text)) {
+		command, logged := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "$ ")
+		if !logged || strings.HasSuffix(command, " (secret)") {
+			continue
+		}
+		if argv, err := shell.Split(command); err == nil && len(argv) > 0 {
+			argvs = append(argvs, argv)
+		}
+	}
+	return argvs
 }
 
 func TestSmoke_DevSigningWorksOfflineOnEveryPart(t *testing.T) {
@@ -401,8 +452,9 @@ func TestSmoke_BuildInfoReadsARealRelease(t *testing.T) {
 				t.Fatal(err)
 			}
 			want := config.Target{OS: "darwin", Arch: arch}
-			if info.Target != want || !slices.Equal(info.Tags, []string{"notifyapp"}) || info.Revision != head || info.Modified || info.CGO != "0" {
-				t.Errorf("ReadInfo(%s) = %+v, want %v, tags notifyapp, revision %s, unmodified, CGO_ENABLED=0", name, info, want, head)
+			if info.Package != "example.com/smoke/cmd/smoke" || info.Target != want || !slices.Equal(info.Tags, []string{"notifyapp"}) ||
+				info.Revision != head || info.Modified || info.CGO != "0" || info.Alike["-trimpath"] != "true" {
+				t.Errorf("ReadInfo(%s) = %+v, want example.com/smoke/cmd/smoke for %v, tags notifyapp, revision %s, unmodified, CGO_ENABLED=0, -trimpath", name, info, want, head)
 			}
 		})
 	}

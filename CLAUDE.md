@@ -55,14 +55,19 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
   settings once a run.
 - `internal/pipeline`: the step and check tables; `Check`, `Prepare`, a step alone and `Upload`;
   the worktree a build runs in, of the one commit whose config it read, and the files it's given.
-- `internal/devid`: the Developer ID steps.
+- `internal/devid`: the Developer ID steps. Of a project's binaries, only the Mac's built for
+  this Mac's chip is run for its version, which proves that binary's version stamp alone. Every
+  other isn't run: a Mac binary is checked by its chip, and a go binary by its build info too,
+  which must name the release's commit and its own target and be built as the run one was. An
+  `other` binary has no build info, so one for another chip is checked by its chip alone.
 - `internal/codesign`: codesign: signing a part, deciding whether a part is already signed as asked,
   and its problems as the real tool prints them.
 - `internal/notary`: notarytool, signed in with the App Store Connect key alone: submit, wait, log,
   history.
 - `internal/gatekeeper`: stapling, the ticket, and Gatekeeper's verdict on a quarantined copy.
 - `internal/gobuild`: a Go build's environment, the `go env` settings a release refuses, reading a
-  binary's build info, and running it as its chip for its version.
+  binary's build info, whether this Mac is Apple silicon, and running a binary built for this
+  Mac's chip for its version: no Rosetta needed.
 - `internal/archive`: making the tar.gz and zip archives, reproducibly, and unpacking them.
 - `internal/release`: Developer ID upload: fits, rebuild, upload, telling the tap.
 - `internal/tap`: rendering templates, patching schema 1 tap files, the payload.

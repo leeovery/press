@@ -16,13 +16,22 @@ import (
 	"github.com/leeovery/press/internal/runner"
 )
 
+// built is a binary built for target at path, and the build settings go
+// stamped into it, none for an other binary.
+type built struct {
+	path   string
+	target config.Target
+	info   gobuild.Info
+}
+
 // buildBinary runs the binary's build command for t, then checks what it
-// built, as checkBuilt does.
-func buildBinary(ctx context.Context, j *job.Job, t config.Target) error {
+// built as CheckBinary does, and a go binary's stamp, so one built from
+// another commit is refused, naming it, before any binary is run.
+func buildBinary(ctx context.Context, j *job.Job, t config.Target) (built, error) {
 	p, b := j.Project, j.Project.Binary
 	out := j.Work.Binary(t, p.Name)
 	if err := os.MkdirAll(filepath.Dir(out), 0o700); err != nil {
-		return fmt.Errorf("make the folder %s for %s is built in: %w", p.Name, t, err)
+		return built{}, fmt.Errorf("make the folder %s for %s is built in: %w", p.Name, t, err)
 	}
 	values := templates(j, out)
 	values["os"], values["arch"] = t.OS, t.Arch
@@ -31,67 +40,102 @@ func buildBinary(ctx context.Context, j *job.Job, t config.Target) error {
 		env = gobuild.Env(*b, t)
 	}
 	if err := runBuild(ctx, j, config.FillShell(b.Build, values), env, fmt.Sprintf("%s's build for %s failed", p.Name, t)); err != nil {
-		return err
+		return built{}, err
 	}
 	if err := emptyTemp(j); err != nil {
-		return err
+		return built{}, err
 	}
 	if !files.IsRegular(out) {
-		return failure.Fail(fmt.Sprintf("the build for %s left no binary at %s", t, out), "the build writes the binary at {out}")
+		return built{}, failure.Fail(fmt.Sprintf("the build for %s left no binary at %s", t, out), "the build writes the binary at {out}")
 	}
-	if err := checkBuilt(ctx, j, out, t); err != nil {
-		return err
+	info, err := checkMade(ctx, j, out, t)
+	if err != nil {
+		return built{}, err
+	}
+	if b.Kind == config.BinaryKindGo {
+		if err := checkStamp(out, info, j.Commit); err != nil {
+			return built{}, err
+		}
 	}
 	j.Log.Sayf("Built %s for %s", p.Name, t)
-	return nil
+	return built{path: out, target: t, info: info}, nil
 }
 
-// checkBuilt checks the binary built for t at path as CheckBinary does,
-// and a go binary's stamp before it's run, so one built from another
-// commit is refused, naming it, before it ever runs.
-func checkBuilt(ctx context.Context, j *job.Job, path string, t config.Target) error {
-	info, err := checkMade(ctx, j, path, t)
+// checkBuilt checks the version of what's built: the binary built for this
+// Mac's chip is run for it, which proves the version it stamped, its own
+// alone. Every go binary must then be built as that one was, else as the
+// first built where none is for this Mac's chip, which runs none, as for
+// a linux binary. A go build under -trimpath records no -ldflags, so a
+// build stamping another version for one target alone isn't caught.
+func checkBuilt(ctx context.Context, j *job.Job, builds []built) error {
+	run, err := runTarget(ctx, j)
 	if err != nil {
 		return err
 	}
-	if j.Project.Binary.Kind == config.BinaryKindGo {
-		if err := checkStamp(path, info, j.Commit); err != nil {
+	like := builds[0]
+	if i := slices.IndexFunc(builds, func(b built) bool { return b.target == run }); i >= 0 {
+		like = builds[i]
+		if err := checkVersion(ctx, j, like.path, run); err != nil {
 			return err
 		}
 	}
-	return checkVersion(ctx, j, path, t)
+	if j.Project.Binary.Kind != config.BinaryKindGo {
+		return nil
+	}
+	for _, b := range builds {
+		if err := checkAlike(b, like); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // CheckBinary refuses the binary at path, built for t, where it isn't what
 // .press.toml asks for: a go binary's build settings must name t, exactly
-// binary.tags and binary.cgo, and no setting a release builds without; an
-// other binary's chips must hold t's; and, where it's a Mac's, run as its
-// chip with binary.version_flags it must print binary.version, of
-// j.Version. A linux binary is checked by its build settings alone.
+// binary.tags and binary.cgo, and no setting a release builds without; a
+// Mac binary's chips must hold t's; and, where it's built for this Mac's
+// chip, run with binary.version_flags it must print binary.version, of
+// j.Version. A binary for any other target isn't run, so is checked by its
+// build alone: Build proved it built as the one run was.
 func CheckBinary(ctx context.Context, j *job.Job, path string, t config.Target) error {
 	if _, err := checkMade(ctx, j, path, t); err != nil {
+		return err
+	}
+	run, err := runTarget(ctx, j)
+	if err != nil || t != run {
 		return err
 	}
 	return checkVersion(ctx, j, path, t)
 }
 
+// runTarget is the one target whose binary press runs for its version: the
+// Mac's, for this Mac's chip. Another Mac binary would need Rosetta, or an
+// Intel Mac, to run.
+func runTarget(ctx context.Context, j *job.Job) (config.Target, error) {
+	arch, err := hostArch(ctx, j)
+	return config.Target{OS: "darwin", Arch: arch}, err
+}
+
 // checkMade refuses the binary at path where it wasn't built as asked: a go
-// binary by its build settings, which it gives, an other binary for a Mac
-// by its chips. lipo reads Mach-O alone, so an other binary for linux is
-// checked by nothing but being there.
+// binary by its build settings, which it gives, a Mac binary by its chips
+// too. lipo reads Mach-O alone, so an other binary for linux is checked by
+// nothing but being there.
 func checkMade(ctx context.Context, j *job.Job, path string, t config.Target) (gobuild.Info, error) {
 	b := j.Project.Binary
-	if b.Kind != config.BinaryKindGo {
-		if !t.Darwin() {
-			return gobuild.Info{}, nil
+	var info gobuild.Info
+	if b.Kind == config.BinaryKindGo {
+		var err error
+		if info, err = gobuild.ReadInfo(ctx, j.Runner, path); err != nil {
+			return gobuild.Info{}, err
 		}
-		return gobuild.Info{}, checkChips(ctx, j, path, t)
+		if err := checkSettings(path, info, *b, t); err != nil {
+			return gobuild.Info{}, err
+		}
 	}
-	info, err := gobuild.ReadInfo(ctx, j.Runner, path)
-	if err != nil {
-		return gobuild.Info{}, err
+	if !t.Darwin() {
+		return info, nil
 	}
-	return info, checkSettings(path, info, *b, t)
+	return info, checkChips(ctx, j, path, t)
 }
 
 // checkSettings refuses a go binary built for other than t, with tags or
@@ -153,6 +197,21 @@ func checkStamp(path string, info gobuild.Info, commit string) error {
 	return nil
 }
 
+// checkAlike refuses the go binary b where it wasn't built as like was:
+// from the same package, by the same Go, with the settings every target
+// builds with alike. checkSettings and checkStamp hold the rest for every
+// binary: its own target, binary.tags and binary.cgo, and the commit,
+// unmodified.
+func checkAlike(b, like built) error {
+	if d, differs := b.info.Unlike(like.info); differs {
+		return failure.Fail(
+			fmt.Sprintf("%s was built with %s, not %s, as %s was", b.path, d.Got, d.Want, like.path),
+			"binary.build builds every target alike, but for its {os} and {arch}",
+		)
+	}
+	return nil
+}
+
 // checkChips refuses a Mac binary lipo doesn't name t's chip among those
 // it's built for.
 func checkChips(ctx context.Context, j *job.Job, path string, t config.Target) error {
@@ -167,12 +226,9 @@ func checkChips(ctx context.Context, j *job.Job, path string, t config.Target) e
 	return nil
 }
 
-// checkVersion refuses the Mac binary at path where, run as t's chip, it
-// doesn't print binary.version of j.Version. A linux binary isn't run.
+// checkVersion refuses the binary at path, built for t, this Mac's chip,
+// where run it doesn't print binary.version of j.Version.
 func checkVersion(ctx context.Context, j *job.Job, path string, t config.Target) error {
-	if !t.Darwin() {
-		return nil
-	}
 	b := j.Project.Binary
 	home, err := os.MkdirTemp(j.Temp, "press-home-")
 	if err != nil {

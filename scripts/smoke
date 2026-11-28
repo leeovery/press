@@ -60,7 +60,9 @@ forget() {
 }
 
 # clear_folder removes, by path, each worktree of the repository project
-# inside the folder folder; it fails where one couldn't be.
+# inside the folder folder; it fails where one couldn't be. The first worktree
+# git lists is the repository's own: never one press added, though the
+# fixture's lies inside the folder.
 clear_folder() {
 	local project=$1 folder=$2 tree failed=0
 	[ -d "$project" ] || return 0
@@ -76,7 +78,7 @@ clear_folder() {
 			say "forgetting the worktree $tree in $project, its folder gone"
 			forget "$project" "$tree" || failed=1
 		fi
-	done < <(git -C "$project" worktree list --porcelain | sed -n 's/^worktree //p')
+	done < <(git -C "$project" worktree list --porcelain | sed -n 's/^worktree //p' | tail -n +2)
 	return "$failed"
 }
 

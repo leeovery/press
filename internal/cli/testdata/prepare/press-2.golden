@@ -26,10 +26,12 @@ git rev-parse --path-format=absolute --git-common-dir
 git worktree add --quiet --detach ~/cache/press/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 sh -c 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/press/internal/buildinfo.Version=1.2.3" -o ~/cache/press/work/out/darwin_arm64/press ./cmd/press'
 go version -m ~/cache/press/work/out/darwin_arm64/press
-arch -arm64 ~/cache/press/work/out/darwin_arm64/press --version
+lipo -archs ~/cache/press/work/out/darwin_arm64/press
 sh -c 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/press/internal/buildinfo.Version=1.2.3" -o ~/cache/press/work/out/darwin_amd64/press ./cmd/press'
 go version -m ~/cache/press/work/out/darwin_amd64/press
-arch -x86_64 ~/cache/press/work/out/darwin_amd64/press --version
+lipo -archs ~/cache/press/work/out/darwin_amd64/press
+sysctl -in hw.optional.arm64
+arch -arm64 ~/cache/press/work/out/darwin_arm64/press --version
 git rev-parse HEAD
 git status --porcelain
 codesign --verify --strict ~/cache/press/work/out/darwin_arm64/press
@@ -55,13 +57,14 @@ codesign -dvv ~/cache/press/work/out/darwin_arm64/press
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/out/darwin_arm64/press
 codesign -d --entitlements - --xml ~/cache/press/work/out/darwin_arm64/press
 go version -m ~/cache/press/work/out/darwin_arm64/press
+lipo -archs ~/cache/press/work/out/darwin_arm64/press
 arch -arm64 ~/cache/press/work/out/darwin_arm64/press --version
 codesign --verify --strict ~/cache/press/work/out/darwin_amd64/press
 codesign -dvv ~/cache/press/work/out/darwin_amd64/press
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/out/darwin_amd64/press
 codesign -d --entitlements - --xml ~/cache/press/work/out/darwin_amd64/press
 go version -m ~/cache/press/work/out/darwin_amd64/press
-arch -x86_64 ~/cache/press/work/out/darwin_amd64/press --version
+lipo -archs ~/cache/press/work/out/darwin_amd64/press
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/press/work/dist/press_1.2.3_darwin_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/press/work/stage press
 tar -xzf ~/cache/press/work/dist/press_1.2.3_darwin_arm64.tar.gz -C ~/cache/press/work/unpacked
 codesign --verify --strict ~/cache/press/work/unpacked/press
@@ -69,6 +72,7 @@ codesign -dvv ~/cache/press/work/unpacked/press
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/unpacked/press
 codesign -d --entitlements - --xml ~/cache/press/work/unpacked/press
 go version -m ~/cache/press/work/unpacked/press
+lipo -archs ~/cache/press/work/unpacked/press
 arch -arm64 ~/cache/press/work/unpacked/press --version
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/press/work/dist/press_1.2.3_darwin_amd64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/press/work/stage press
 tar -xzf ~/cache/press/work/dist/press_1.2.3_darwin_amd64.tar.gz -C ~/cache/press/work/unpacked
@@ -77,7 +81,7 @@ codesign -dvv ~/cache/press/work/unpacked/press
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/press/work/unpacked/press
 codesign -d --entitlements - --xml ~/cache/press/work/unpacked/press
 go version -m ~/cache/press/work/unpacked/press
-arch -x86_64 ~/cache/press/work/unpacked/press --version
+lipo -archs ~/cache/press/work/unpacked/press
 git rev-parse HEAD
 git status --porcelain
 git worktree remove -f -f ~/cache/press/work/tree

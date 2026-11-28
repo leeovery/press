@@ -11,6 +11,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -19,6 +20,8 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leeovery/press/internal/format"
+	"github.com/leeovery/press/internal/logs"
 	"github.com/leeovery/press/internal/runner"
 )
 
@@ -115,19 +118,26 @@ func TestExec_FindsTheFirstExecutableOnThePath(t *testing.T) {
 
 func TestExec_ATimeoutIsCode124AndEndsTheGroup(t *testing.T) {
 	t.Parallel()
-	socket, ln := listen(t)
-	c := helper(t, "group", socket)
-	c.Timeout = 5 * time.Second
-
-	res := runner.Exec{Env: helperEnv(t)}.Run(t.Context(), c)
-
-	want := runner.Result{Code: runner.CodeTimedOut, Stderr: c.Name + " didn't finish within 5 seconds"}
-	if res != want {
-		t.Errorf("Run(group) = %+v, want %+v", res, want)
+	type run struct {
+		c   runner.Command
+		res runner.Result
+		ln  *net.UnixListener
 	}
-	held := accept(t, ln)
-	if got := readToTheEnd(t, held); got != "holding\n" {
-		t.Errorf("the group's child said %q before its end, want %q", got, "holding\n")
+
+	got, timeout := untilReady(t, func(timeout time.Duration, ready string) run {
+		socket, ln := listen(t)
+		c := helper(t, "group", socket, ready)
+		c.Timeout = timeout
+		return run{c: c, res: runner.Exec{Env: helperEnv(t)}.Run(t.Context(), c), ln: ln}
+	})
+
+	want := runner.Result{Code: runner.CodeTimedOut, Stderr: got.c.Name + " didn't finish within " + format.Seconds(timeout)}
+	if got.res != want {
+		t.Errorf("Run(group) = %+v, want %+v", got.res, want)
+	}
+	held := accept(t, got.ln)
+	if said := readToTheEnd(t, held); said != "holding\n" {
+		t.Errorf("the group's child said %q before its end, want %q", said, "holding\n")
 	}
 }
 
@@ -160,31 +170,39 @@ func TestExec_CancellingEndsTheGroup(t *testing.T) {
 func TestExec_WhatACommandLeftHoldingItsOutputEndsWithIt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		code    string
-		timeout time.Duration
-		want    runner.Result
+		name  string
+		code  string
+		timed bool
+		want  runner.Result
 	}{
 		{name: "exited 0", code: "0", want: runner.Result{Stdout: "hi\n"}},
 		{name: "exited 3", code: "3", want: runner.Result{Code: 3, Stdout: "hi\n"}},
 		// The deadline passes while the child holds the output, after the
 		// program has exited: no timeout of its.
-		{name: "exited 0 within its timeout", code: "0", timeout: time.Second, want: runner.Result{Stdout: "hi\n"}},
-		{name: "exited 3 within its timeout", code: "3", timeout: time.Second, want: runner.Result{Code: 3, Stdout: "hi\n"}},
+		{name: "exited 0 within its timeout", code: "0", timed: true, want: runner.Result{Stdout: "hi\n"}},
+		{name: "exited 3 within its timeout", code: "3", timed: true, want: runner.Result{Code: 3, Stdout: "hi\n"}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			socket, ln := listen(t)
-			c := helper(t, "orphan", socket, tt.code)
-			c.Timeout = tt.timeout
-
-			res := runner.Exec{Env: helperEnv(t)}.Run(t.Context(), c)
-
-			if res != tt.want {
-				t.Errorf("Run(orphan) = %+v, want %+v: a child holding its output doesn't change what the program came to", res, tt.want)
+			type run struct {
+				res runner.Result
+				ln  *net.UnixListener
 			}
-			readToTheEnd(t, accept(t, ln))
+
+			got, _ := untilReady(t, func(timeout time.Duration, ready string) run {
+				socket, ln := listen(t)
+				c := helper(t, "orphan", socket, tt.code, ready)
+				if tt.timed {
+					c.Timeout = timeout
+				}
+				return run{res: runner.Exec{Env: helperEnv(t)}.Run(t.Context(), c), ln: ln}
+			})
+
+			if got.res != tt.want {
+				t.Errorf("Run(orphan) = %+v, want %+v: a child holding its output doesn't change what the program came to", got.res, tt.want)
+			}
+			readToTheEnd(t, accept(t, got.ln))
 		})
 	}
 }
@@ -233,15 +251,20 @@ func TestExec_BothStreamsAreReadAsTheyCome(t *testing.T) {
 
 func TestExec_WhatAKilledCommandWroteIsAllKept(t *testing.T) {
 	t.Parallel()
-	log, read := openLog(t)
-	slow := &stallingLog{Log: log}
-	c := helper(t, "fill-then-wait")
-	c.Stream, c.Timeout = true, time.Second
+	var read func() []string
 
-	res := runner.WithLog(runner.Exec{Env: helperEnv(t)}, slow).Run(t.Context(), c)
+	res, timeout := untilReady(t, func(timeout time.Duration, ready string) runner.Result {
+		var log *logs.Log
+		log, read = openLog(t)
+		socket, ln := listen(t)
+		c := helper(t, "fill-then-wait", socket, ready)
+		c.Stream, c.Timeout = true, timeout
+		slow := &stallingLog{Log: log, stall: func() { awaitTheEnd(ln, timeout+time.Second) }}
+		return runner.WithLog(runner.Exec{Env: helperEnv(t)}, slow).Run(t.Context(), c)
+	})
 
 	if want := strings.Repeat(line47, filled); res.Code != runner.CodeTimedOut || res.Stdout != want {
-		t.Errorf("Run(fill-then-wait) = %d, %d bytes of stdout, want %d, all %d bytes written before the kill", res.Code, len(res.Stdout), runner.CodeTimedOut, len(want))
+		t.Errorf("Run(fill-then-wait), its timeout %v, = %d, %d bytes of stdout, want %d, all %d bytes written before the kill", timeout, res.Code, len(res.Stdout), runner.CodeTimedOut, len(want))
 	}
 	if got := len(read()); got != filled+3 {
 		t.Errorf("the log holds %d lines, want the command, the %d written, the timeout and the code", got, filled)
@@ -249,16 +272,36 @@ func TestExec_WhatAKilledCommandWroteIsAllKept(t *testing.T) {
 }
 
 // stallingLog is a log whose first line written stalls the copy of the
-// output past the command's timeout and kill, and back within killGrace, so
-// what the command wrote is still in the pipe when it's killed.
+// output until stall returns, once the command is killed, so what the
+// command wrote is still in the pipe when it's killed, and the copy has
+// all Exec's grace after the kill to drain it.
 type stallingLog struct {
 	runner.Log
-	once sync.Once
+	stall func()
+	once  sync.Once
 }
 
 func (l *stallingLog) Write(line string) {
-	l.once.Do(func() { time.Sleep(1500 * time.Millisecond) })
+	l.once.Do(l.stall)
 	l.Log.Write(line)
+}
+
+// awaitTheEnd waits for the helper's connection on ln to close, as it does
+// once the helper is killed, or for within to pass where the helper never
+// connected, or never ended.
+func awaitTheEnd(ln *net.UnixListener, within time.Duration) {
+	deadline := time.Now().Add(within)
+	if err := ln.SetDeadline(deadline); err != nil {
+		return
+	}
+	conn, err := ln.Accept()
+	if err != nil {
+		return
+	}
+	defer func() { _ = conn.Close() }()
+	if err := conn.SetReadDeadline(deadline); err == nil {
+		_, _ = io.Copy(io.Discard, conn)
+	}
 }
 
 func TestExec_ARunWhoseContextHasEndedRunsNothing(t *testing.T) {
@@ -455,9 +498,9 @@ func TestHelperProcess(t *testing.T) {
 		fmt.Print("one\ntwo")
 		fmt.Fprint(os.Stderr, "three\n") //nolint:forbidigo // the helper process writes its own stderr, which is what the test reads
 	case "group":
-		holdInAChild(t, args[1])
+		holdInAChild(t, args[1:]...)
 	case "hold":
-		hold(t, args[1])
+		hold(t, args[1], args[2:]...)
 	case "orphan":
 		leaveAChild(t, args[1], os.Stdout) //nolint:forbidigo // the child holds the helper process's own stdout, which is what the test is about
 		fmt.Print("hi\n")
@@ -465,6 +508,7 @@ func TestHelperProcess(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		markReady(t, args[3])
 		os.Exit(code) //nolint:forbidigo // the helper process exits with the code the test reads
 	case "daemon":
 		leaveAChild(t, args[1], nil)
@@ -483,10 +527,14 @@ func TestHelperProcess(t *testing.T) {
 	case "flood":
 		flood(t)
 	case "fill-then-wait":
+		conn := connect(t, args[1])
 		fmt.Print(strings.Repeat(line47, filled))
+		markReady(t, args[2])
 		<-t.Context().Done()
+		runtime.KeepAlive(conn)
 	case "say-then-wait":
 		fmt.Print("started\n")
+		markReady(t, args[1])
 		<-t.Context().Done()
 	default:
 		t.Fatalf("TestHelperProcess: %q names nothing to do", args[0])
@@ -600,33 +648,76 @@ func openTheTerminal() {
 }
 
 // holdInAChild starts this binary again, in this one's process group,
-// holding a connection to the socket, then waits to be killed.
-func holdInAChild(t *testing.T, socket string) {
+// holding a connection to the socket, args[0], and handing it any ready
+// file, then waits to be killed.
+func holdInAChild(t *testing.T, args ...string) {
 	t.Helper()
 	self, err := os.Executable()
 	if err != nil {
 		t.Fatal(err)
 	}
-	child := exec.CommandContext(t.Context(), self, "-test.run=^TestHelperProcess$", "-test.timeout=5m", "--", "hold", socket)
+	child := exec.CommandContext(t.Context(), self, append([]string{"-test.run=^TestHelperProcess$", "-test.timeout=5m", "--", "hold"}, args...)...)
 	if err := child.Start(); err != nil {
 		t.Fatal(err)
 	}
 	<-t.Context().Done()
 }
 
-// hold connects to the socket, says it's holding, then waits to be killed,
-// its end closing the connection.
-func hold(t *testing.T, socket string) {
+// connect connects to the socket, which the process's end closes.
+func connect(t *testing.T, socket string) net.Conn {
 	t.Helper()
 	var d net.Dialer
 	conn, err := d.DialContext(t.Context(), "unix", socket)
 	if err != nil {
 		t.Fatal(err)
 	}
+	return conn
+}
+
+// hold connects to the socket, says it's holding, makes the ready file
+// where it's given one, then waits to be killed, its end closing the
+// connection.
+func hold(t *testing.T, socket string, ready ...string) {
+	t.Helper()
+	conn := connect(t, socket)
 	if _, err := io.WriteString(conn, "holding\n"); err != nil {
 		t.Fatal(err)
 	}
+	for _, path := range ready {
+		markReady(t, path)
+	}
 	<-t.Context().Done()
+}
+
+// untilReady is what run gives, run with a timeout, and that timeout: a
+// second, then a second more each time the helper it runs was killed
+// before it made the file ready, as one slow to start under load is. So a
+// test of a timeout counts it, in effect, from the helper's start, and
+// passes the helper's own ready point by under a second: a second's steps,
+// not doubling, keep a deadline that must pass within Exec's 5-second hold
+// past the program's end within it.
+func untilReady[R any](t *testing.T, run func(timeout time.Duration, ready string) R) (R, time.Duration) {
+	t.Helper()
+	const most = 30 * time.Second
+	for timeout := time.Second; ; timeout += time.Second {
+		ready := filepath.Join(t.TempDir(), "ready")
+		got := run(timeout, ready)
+		if _, err := os.Stat(ready); err == nil {
+			return got, timeout
+		}
+		if timeout >= most {
+			t.Fatalf("the helper wasn't ready within a timeout of %v, tried a second at a time", most)
+		}
+	}
+}
+
+// markReady makes the file at path, saying the helper got as far as the
+// test needs it to before its timeout.
+func markReady(t *testing.T, path string) {
+	t.Helper()
+	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
 }
 
 // helper is a command running TestHelperProcess with args. Its own time limit

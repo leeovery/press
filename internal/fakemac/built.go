@@ -18,6 +18,9 @@ type Built struct {
 	// Go is the build settings go version -m shows, by name: GOOS, GOARCH,
 	// -tags, vcs.revision, vcs.modified, CGO_ENABLED.
 	Go map[string]string `json:"go,omitempty"`
+	// Package is the main package go version -m names it built from,
+	// example.com where it's "".
+	Package string `json:"package,omitempty"`
 	// Archs are the chips lipo -archs names.
 	Archs []string `json:"archs,omitempty"`
 	// Version is what the binary prints, run with its version flags.

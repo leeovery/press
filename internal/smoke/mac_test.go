@@ -30,6 +30,7 @@ const (
 	armArchive   = "smoke_0.0.1_darwin_arm64.tar.gz"
 	intelArchive = "smoke_0.0.1_darwin_amd64.tar.gz"
 	sumsFile     = "smoke_0.0.1_checksums.txt"
+	releaseLog   = "smoke-0.0.1.log"
 	binaryName   = "smoke"
 	appName      = "Smoke.app"
 	notifyName   = "SmokeNotify.app"
@@ -91,6 +92,7 @@ type mac struct {
 	module, record string
 	press          string
 	config         string
+	logs           string
 	// envConfig is a config folder naming no password file.
 	envConfig string
 	fixture   string
@@ -134,6 +136,7 @@ func newMac(ctx context.Context, real process) (*mac, error) {
 		module:    module,
 		press:     filepath.Join(root, "bin", "press"),
 		config:    filepath.Join(root, "config"),
+		logs:      filepath.Join(root, "logs"),
 		envConfig: filepath.Join(root, "config-env"),
 		fixture:   filepath.Join(root, "fixture"),
 		cache:     filepath.Join(root, "cache"),
@@ -173,7 +176,7 @@ func (m *mac) writeConfig(context.Context) error {
 	m.machine = machine
 	m.env = smoke.Env(m.environ, m.config)
 	m.tools = smoke.Env(m.environ, m.config, machine.PasswordVariable)
-	folders := smoke.Folders{Cache: m.cache, Logs: filepath.Join(m.root, "logs")}
+	folders := smoke.Folders{Cache: m.cache, Logs: m.logs}
 	if err := smoke.WriteConfig(real, m.config, m.home, smoke.Config{Folders: folders}); err != nil {
 		return err
 	}

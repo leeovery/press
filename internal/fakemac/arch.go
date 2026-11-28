@@ -32,13 +32,13 @@ func (m *Mac) arch(c runner.Command) runner.Result {
 	return ok(built.Version + "\n")
 }
 
-// runs reports whether the Mac runs a binary built for chip: an Intel Mac
-// no Apple-silicon one, an Apple-silicon Mac an Intel one through Rosetta.
+// runs reports whether the Mac runs a binary built for chip: its own chip's
+// alone, as an Apple-silicon Mac without Rosetta does.
 func (b *Builds) runs(chip string) bool {
 	if b.Intel {
 		return chip == "x86_64"
 	}
-	return chip == "arm64" || !b.NoRosetta
+	return chip == "arm64"
 }
 
 // sysctl simulates sysctl -in hw.optional.arm64, which says 1 on an

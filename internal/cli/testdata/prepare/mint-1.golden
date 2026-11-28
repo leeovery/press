@@ -24,14 +24,16 @@ git rev-parse --path-format=absolute --git-common-dir
 git worktree add --quiet --detach ~/cache/mint/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 sh -c 'go build -trimpath -ldflags "-s -w -X mint/internal/buildinfo.Version=1.2.3" -o ~/cache/mint/work/out/darwin_arm64/mint ./cmd/mint'
 go version -m ~/cache/mint/work/out/darwin_arm64/mint
-arch -arm64 ~/cache/mint/work/out/darwin_arm64/mint --version --plain
+lipo -archs ~/cache/mint/work/out/darwin_arm64/mint
 sh -c 'go build -trimpath -ldflags "-s -w -X mint/internal/buildinfo.Version=1.2.3" -o ~/cache/mint/work/out/darwin_amd64/mint ./cmd/mint'
 go version -m ~/cache/mint/work/out/darwin_amd64/mint
-arch -x86_64 ~/cache/mint/work/out/darwin_amd64/mint --version --plain
+lipo -archs ~/cache/mint/work/out/darwin_amd64/mint
 sh -c 'go build -trimpath -ldflags "-s -w -X mint/internal/buildinfo.Version=1.2.3" -o ~/cache/mint/work/out/linux_arm64/mint ./cmd/mint'
 go version -m ~/cache/mint/work/out/linux_arm64/mint
 sh -c 'go build -trimpath -ldflags "-s -w -X mint/internal/buildinfo.Version=1.2.3" -o ~/cache/mint/work/out/linux_amd64/mint ./cmd/mint'
 go version -m ~/cache/mint/work/out/linux_amd64/mint
+sysctl -in hw.optional.arm64
+arch -arm64 ~/cache/mint/work/out/darwin_arm64/mint --version --plain
 git rev-parse HEAD
 git status --porcelain
 codesign --verify --strict ~/cache/mint/work/out/darwin_arm64/mint
@@ -57,13 +59,14 @@ codesign -dvv ~/cache/mint/work/out/darwin_arm64/mint
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/mint/work/out/darwin_arm64/mint
 codesign -d --entitlements - --xml ~/cache/mint/work/out/darwin_arm64/mint
 go version -m ~/cache/mint/work/out/darwin_arm64/mint
+lipo -archs ~/cache/mint/work/out/darwin_arm64/mint
 arch -arm64 ~/cache/mint/work/out/darwin_arm64/mint --version --plain
 codesign --verify --strict ~/cache/mint/work/out/darwin_amd64/mint
 codesign -dvv ~/cache/mint/work/out/darwin_amd64/mint
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/mint/work/out/darwin_amd64/mint
 codesign -d --entitlements - --xml ~/cache/mint/work/out/darwin_amd64/mint
 go version -m ~/cache/mint/work/out/darwin_amd64/mint
-arch -x86_64 ~/cache/mint/work/out/darwin_amd64/mint --version --plain
+lipo -archs ~/cache/mint/work/out/darwin_amd64/mint
 go version -m ~/cache/mint/work/out/linux_arm64/mint
 go version -m ~/cache/mint/work/out/linux_amd64/mint
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/mint/work/dist/mint_1.2.3_darwin_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/mint/work/stage mint
@@ -73,6 +76,7 @@ codesign -dvv ~/cache/mint/work/unpacked/mint
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/mint/work/unpacked/mint
 codesign -d --entitlements - --xml ~/cache/mint/work/unpacked/mint
 go version -m ~/cache/mint/work/unpacked/mint
+lipo -archs ~/cache/mint/work/unpacked/mint
 arch -arm64 ~/cache/mint/work/unpacked/mint --version --plain
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/mint/work/dist/mint_1.2.3_darwin_amd64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/mint/work/stage mint
 tar -xzf ~/cache/mint/work/dist/mint_1.2.3_darwin_amd64.tar.gz -C ~/cache/mint/work/unpacked
@@ -81,7 +85,7 @@ codesign -dvv ~/cache/mint/work/unpacked/mint
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/mint/work/unpacked/mint
 codesign -d --entitlements - --xml ~/cache/mint/work/unpacked/mint
 go version -m ~/cache/mint/work/unpacked/mint
-arch -x86_64 ~/cache/mint/work/unpacked/mint --version --plain
+lipo -archs ~/cache/mint/work/unpacked/mint
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/mint/work/dist/mint_1.2.3_linux_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/mint/work/stage mint
 tar -xzf ~/cache/mint/work/dist/mint_1.2.3_linux_arm64.tar.gz -C ~/cache/mint/work/unpacked
 go version -m ~/cache/mint/work/unpacked/mint

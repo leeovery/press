@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leeovery/press/internal/format"
 	"github.com/leeovery/press/internal/logs"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/runner/runnertest"
@@ -113,22 +114,28 @@ func TestWithLog_WhyACommandDidntRunOrFinishReachesTheLog(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			log, read := openLog(t)
-			slow := helper(t, "say-then-wait")
-			slow.Timeout = time.Second
-			missing := runner.Command{Name: "press-test-missing"}
-			slow.Stream, missing.Stream = tt.stream, tt.stream
-			logged := runner.WithLog(runner.Exec{Env: append(helperEnv(t), "PATH="+t.TempDir())}, log)
+			missing := runner.Command{Name: "press-test-missing", Stream: tt.stream}
+			type run struct {
+				slow   runner.Command
+				logged []string
+			}
 
-			logged.Run(t.Context(), slow)
-			logged.Run(t.Context(), missing)
+			got, timeout := untilReady(t, func(timeout time.Duration, ready string) run {
+				log, read := openLog(t)
+				slow := helper(t, "say-then-wait", ready)
+				slow.Stream, slow.Timeout = tt.stream, timeout
+				logged := runner.WithLog(runner.Exec{Env: append(helperEnv(t), "PATH="+t.TempDir())}, log)
+				logged.Run(t.Context(), slow)
+				logged.Run(t.Context(), missing)
+				return run{slow: slow, logged: read()}
+			})
 
 			want := []string{
-				"$ " + slow.String(), "started", slow.Name + " didn't finish within 1 seconds", "(exit 124)",
+				"$ " + got.slow.String(), "started", got.slow.Name + " didn't finish within " + format.Seconds(timeout), "(exit 124)",
 				"$ press-test-missing", "press-test-missing: command not found", "(exit 127)",
 			}
-			if got := read(); !slices.Equal(got, want) {
-				t.Errorf("the log holds\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+			if !slices.Equal(got.logged, want) {
+				t.Errorf("the log holds\n%s\nwant\n%s", strings.Join(got.logged, "\n"), strings.Join(want, "\n"))
 			}
 		})
 	}

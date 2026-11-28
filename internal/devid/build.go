@@ -21,7 +21,8 @@ type EmbedFunc func(ctx context.Context, j *job.Job, app config.App, built strin
 // Build builds each app, then each binary, in the worktree, of j.Commit,
 // handing each embedded app to embed, so it's in the tree before the
 // binaries build. Each is checked as it's built: an app's version and
-// identifier, a binary's build and version.
+// identifier, a binary's build; then the binaries' version, as checkBuilt
+// checks it.
 func Build(ctx context.Context, j *job.Job, embed EmbedFunc) error {
 	p := j.Project
 	j.Log.Sayf("Building %s %s from %s", p.Name, j.Version, j.Commit)
@@ -33,12 +34,15 @@ func Build(ctx context.Context, j *job.Job, embed EmbedFunc) error {
 	if p.Binary == nil {
 		return nil
 	}
+	var builds []built
 	for _, t := range p.Binary.Targets {
-		if err := buildBinary(ctx, j, t); err != nil {
+		b, err := buildBinary(ctx, j, t)
+		if err != nil {
 			return err
 		}
+		builds = append(builds, b)
 	}
-	return nil
+	return checkBuilt(ctx, j, builds)
 }
 
 // templates are the values a build command writing out fills its templates

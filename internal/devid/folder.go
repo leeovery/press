@@ -77,11 +77,16 @@ func folderParts(ctx context.Context, j *job.Job) (located, error) {
 	return l, nil
 }
 
-// hostArch is this Mac's chip, as Go names it.
+// hostKey is the memo's key for this Mac's chip.
+type hostKey struct{}
+
+// hostArch is this Mac's chip, as Go names it, asked once a run.
 func hostArch(ctx context.Context, j *job.Job) (string, error) {
-	silicon, err := gobuild.AppleSilicon(ctx, j.Runner)
-	if err != nil || !silicon {
-		return "amd64", err
-	}
-	return "arm64", nil
+	return job.Remember(j.Memo, hostKey{}, func() (string, error) {
+		silicon, err := gobuild.AppleSilicon(ctx, j.Runner)
+		if err != nil || !silicon {
+			return "amd64", err
+		}
+		return "arm64", nil
+	})
 }

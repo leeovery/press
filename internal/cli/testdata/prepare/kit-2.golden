@@ -32,10 +32,12 @@ plutil -extract CFBundleShortVersionString raw -o - ~/cache/kit/work/out/apps/ki
 plutil -extract CFBundleIdentifier raw -o - ~/cache/kit/work/out/apps/kit.app/Contents/Info.plist
 sh -c 'go build -trimpath -ldflags "-s -w -X main.version=1.2.3" -o ~/cache/kit/work/out/darwin_arm64/kit ./cmd/kit'
 go version -m ~/cache/kit/work/out/darwin_arm64/kit
-arch -arm64 ~/cache/kit/work/out/darwin_arm64/kit --version
+lipo -archs ~/cache/kit/work/out/darwin_arm64/kit
 sh -c 'go build -trimpath -ldflags "-s -w -X main.version=1.2.3" -o ~/cache/kit/work/out/darwin_amd64/kit ./cmd/kit'
 go version -m ~/cache/kit/work/out/darwin_amd64/kit
-arch -x86_64 ~/cache/kit/work/out/darwin_amd64/kit --version
+lipo -archs ~/cache/kit/work/out/darwin_amd64/kit
+sysctl -in hw.optional.arm64
+arch -arm64 ~/cache/kit/work/out/darwin_arm64/kit --version
 git rev-parse HEAD
 git status --porcelain
 codesign --verify --strict --deep ~/cache/kit/work/out/apps/kit.app
@@ -80,13 +82,14 @@ codesign -dvv ~/cache/kit/work/out/darwin_arm64/kit
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/out/darwin_arm64/kit
 codesign -d --entitlements - --xml ~/cache/kit/work/out/darwin_arm64/kit
 go version -m ~/cache/kit/work/out/darwin_arm64/kit
+lipo -archs ~/cache/kit/work/out/darwin_arm64/kit
 arch -arm64 ~/cache/kit/work/out/darwin_arm64/kit --version
 codesign --verify --strict ~/cache/kit/work/out/darwin_amd64/kit
 codesign -dvv ~/cache/kit/work/out/darwin_amd64/kit
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/out/darwin_amd64/kit
 codesign -d --entitlements - --xml ~/cache/kit/work/out/darwin_amd64/kit
 go version -m ~/cache/kit/work/out/darwin_amd64/kit
-arch -x86_64 ~/cache/kit/work/out/darwin_amd64/kit --version
+lipo -archs ~/cache/kit/work/out/darwin_amd64/kit
 ditto ~/cache/kit/work/out/apps/kit.app ~/cache/kit/work/stage/kit.app
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/kit/work/dist/kit_1.2.3_darwin_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/kit/work/stage kit kit.app
 tar -xzf ~/cache/kit/work/dist/kit_1.2.3_darwin_arm64.tar.gz -C ~/cache/kit/work/unpacked
@@ -105,6 +108,7 @@ codesign -dvv ~/cache/kit/work/unpacked/kit
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/unpacked/kit
 codesign -d --entitlements - --xml ~/cache/kit/work/unpacked/kit
 go version -m ~/cache/kit/work/unpacked/kit
+lipo -archs ~/cache/kit/work/unpacked/kit
 arch -arm64 ~/cache/kit/work/unpacked/kit --version
 ditto ~/cache/kit/work/out/apps/kit.app ~/cache/kit/work/stage/kit.app
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/kit/work/dist/kit_1.2.3_darwin_amd64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/kit/work/stage kit kit.app
@@ -124,7 +128,7 @@ codesign -dvv ~/cache/kit/work/unpacked/kit
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/unpacked/kit
 codesign -d --entitlements - --xml ~/cache/kit/work/unpacked/kit
 go version -m ~/cache/kit/work/unpacked/kit
-arch -x86_64 ~/cache/kit/work/unpacked/kit --version
+lipo -archs ~/cache/kit/work/unpacked/kit
 git rev-parse HEAD
 git status --porcelain
 git worktree remove -f -f ~/cache/kit/work/tree

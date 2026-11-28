@@ -50,7 +50,7 @@ func goVersion(path string) runner.Result {
 		return failed(1, path+": could not read Go build info from "+path+": unrecognized file format")
 	}
 	var out strings.Builder
-	out.WriteString(path + ": go1.27\n\tpath\texample.com/cmd\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n")
+	out.WriteString(path + ": go1.27\n\tpath\t" + cmp.Or(built.Package, "example.com") + "\n\tbuild\t-buildmode=exe\n\tbuild\t-compiler=gc\n")
 	for _, key := range settingsOrder(built.Go) {
 		value := built.Go[key]
 		if strings.ContainsAny(value, " \t\"") {

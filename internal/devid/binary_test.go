@@ -84,21 +84,179 @@ func TestBuild_TheStampIsCheckedAgainstTheCommitBuiltNotHead(t *testing.T) {
 	}
 }
 
-func TestBuild_ChecksEachBinarysVersionByItsChip(t *testing.T) {
+func TestBuild_RunsOnlyTheBinaryForThisMacsChip(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name  string
+		intel bool
+		run   config.Target
+		chip  string
+	}{
+		{name: "Apple silicon, without Rosetta", run: darwinARM, chip: "-arm64"},
+		{name: "an Intel Mac", intel: true, run: darwinAMD, chip: "-x86_64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := stamping(t)
+			m.Builds.Intel = tt.intel
+			j, _ := buildable(t, m, strings.Replace(kit, `version = "kit version {version}"`, "version = \"kit version {version}\"\nversion_flags = \"version --plain\"", 1))
+
+			if err := devid.Build(t.Context(), j, noEmbed(t)); err != nil {
+				t.Fatalf("Build() error = %v", err)
+			}
+
+			want := [][]string{{"arch", tt.chip, j.Work.Binary(tt.run, "kit"), "version", "--plain"}}
+			if got := m.Argvs("arch"); !slices.EqualFunc(got, want, slices.Equal) {
+				t.Errorf("Build ran %q, want the binary for this Mac's chip alone run, with its version flags: %q", got, want)
+			}
+			lipo := [][]string{{"lipo", "-archs", j.Work.Binary(darwinARM, "kit")}, {"lipo", "-archs", j.Work.Binary(darwinAMD, "kit")}}
+			if got := m.Argvs("lipo"); !slices.EqualFunc(got, lipo, slices.Equal) {
+				t.Errorf("Build ran %q, want each Mac binary's chips named by lipo: %q", got, lipo)
+			}
+		})
+	}
+}
+
+func TestBuild_WithNoBinaryForThisMacsChipNoneIsRun(t *testing.T) {
 	t.Parallel()
 	m := stamping(t)
-	j, _ := buildable(t, m, strings.Replace(kit, `version = "kit version {version}"`, "version = \"kit version {version}\"\nversion_flags = \"version --plain\"", 1))
+	j, _ := buildable(t, m, strings.Replace(kit, `"darwin/arm64", `, "", 1))
 
 	if err := devid.Build(t.Context(), j, noEmbed(t)); err != nil {
-		t.Fatalf("Build() error = %v", err)
+		t.Fatalf("Build() of darwin/amd64 and linux/amd64 on Apple silicon error = %v", err)
 	}
+	if ran := m.Argvs("arch"); len(ran) != 0 {
+		t.Errorf("Build ran %q, want nothing run, as for a linux binary", ran)
+	}
+}
 
-	want := [][]string{
-		{"arch", "-arm64", j.Work.Binary(darwinARM, "kit"), "version", "--plain"},
-		{"arch", "-x86_64", j.Work.Binary(darwinAMD, "kit"), "version", "--plain"},
+func TestBuild_WithNoBinaryForThisMacsChipEachIsBuiltAsTheFirstWas(t *testing.T) {
+	t.Parallel()
+	m := stamping(t)
+	text := strings.Replace(kit, `"darwin/arm64", `, "", 1)
+	j, _ := buildable(t, m, strings.Replace(text, "./cmd/kit'", "./cmd/kit-{os}'", 1))
+
+	err := devid.Build(t.Context(), j, noEmbed(t))
+
+	refused(t, err,
+		j.Work.Binary(linuxAMD, "kit")+" was built with package example.com/cmd/kit-linux, not package example.com/cmd/kit-darwin, as "+j.Work.Binary(darwinAMD, "kit")+" was",
+		"binary.build builds every target alike, but for its {os} and {arch}",
+	)
+	if ran := m.Argvs("arch"); len(ran) != 0 {
+		t.Errorf("Build ran %q, want nothing run", ran)
 	}
-	if got := m.Argvs("arch"); !slices.EqualFunc(got, want, slices.Equal) {
-		t.Errorf("Build ran %q, want each Mac binary run as its chip with its version flags, the linux one not run: %q", got, want)
+}
+
+func TestBuild_AMacBinaryForAnotherChipIsCheckedByLipo(t *testing.T) {
+	t.Parallel()
+	m := stamping(t)
+	j, _ := buildable(t, m, kit)
+	m.On(fakemac.Argv("lipo", "-archs", j.Work.Binary(darwinAMD, "kit")), fakemac.Gives(runner.Result{Stdout: "arm64\n"}))
+
+	err := devid.Build(t.Context(), j, noEmbed(t))
+
+	refused(t, err, j.Work.Binary(darwinAMD, "kit")+" is built for arm64, not x86_64", "build it for darwin/amd64, as {os} and {arch} name it")
+}
+
+func TestBuild_ABinaryNotRunMustBeBuiltAsTheOneRunWas(t *testing.T) {
+	t.Parallel()
+	const other = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+	const alike = "binary.build builds every target alike, but for its {os} and {arch}"
+	tests := []struct {
+		name     string
+		target   config.Target
+		old, new string
+		what     func(path, ran string) string
+		fix      string
+	}{
+		{
+			name: "another commit", target: darwinAMD, old: fakemac.Commit, new: other,
+			what: func(path, _ string) string {
+				return path + " was built from " + other + ", not " + fakemac.Commit + ", the commit this release builds"
+			},
+			fix: "build it in the worktree press made, not another checkout",
+		},
+		{
+			name: "changes beside the commit", target: darwinAMD, old: "vcs.modified=false", new: "vcs.modified=true",
+			what: func(path, _ string) string {
+				return path + " was built with changes beside " + fakemac.Commit + ": go stamped it vcs.modified=true"
+			},
+			fix: "the build writes nothing into the worktree that git doesn't ignore: write it to {temp} or {out}, or have git ignore it",
+		},
+		{
+			name: "another target", target: darwinAMD, old: "GOARCH=amd64", new: "GOARCH=arm64",
+			what: func(path, _ string) string { return path + " was built for darwin/arm64, not darwin/amd64" },
+			fix:  "build it with the GOOS and GOARCH press sets for each target",
+		},
+		{
+			name: "other tags", target: darwinAMD, old: "\tbuild\t-trimpath", new: "\tbuild\t-tags=demo\n\tbuild\t-trimpath",
+			what: func(path, _ string) string { return path + " was built with tags demo, not none, as binary.tags says" },
+			fix:  "binary.tags lists exactly the tags the build passes to go build",
+		},
+		{
+			name: "other cgo", target: darwinAMD, old: "CGO_ENABLED=0", new: "CGO_ENABLED=1",
+			what: func(path, _ string) string { return path + " was built with CGO_ENABLED=1, not 0, as binary.cgo says" },
+			fix:  "build it with the CGO_ENABLED press sets",
+		},
+		{
+			name: "another package", target: darwinAMD, old: "\tpath\texample.com/cmd/kit\n", new: "\tpath\texample.com/other\n",
+			what: func(path, ran string) string {
+				return path + " was built with package example.com/other, not package example.com/cmd/kit, as " + ran + " was"
+			},
+			fix: alike,
+		},
+		{
+			name: "another toolchain", target: darwinAMD, old: ": go1.27\n", new: ": go1.26.4\n",
+			what: func(path, ran string) string {
+				return path + " was built with go1.26.4, not go1.27, as " + ran + " was"
+			},
+			fix: alike,
+		},
+		{
+			name: "other gcflags", target: darwinAMD, old: "\tbuild\t-trimpath", new: "\tbuild\t-gcflags=\"all=-N -l\"\n\tbuild\t-trimpath",
+			what: func(path, ran string) string {
+				return path + ` was built with -gcflags="all=-N -l", not no -gcflags, as ` + ran + " was"
+			},
+			fix: alike,
+		},
+		{
+			name: "without -trimpath", target: darwinAMD, old: "\tbuild\t-trimpath=true\n", new: "",
+			what: func(path, ran string) string {
+				return path + " was built with no -trimpath, not -trimpath=true, as " + ran + " was"
+			},
+			fix: alike,
+		},
+		{
+			name: "a linux binary from another package", target: linuxAMD, old: "\tpath\texample.com/cmd/kit\n", new: "\tpath\texample.com/other\n",
+			what: func(path, ran string) string {
+				return path + " was built with package example.com/other, not package example.com/cmd/kit, as " + ran + " was"
+			},
+			fix: alike,
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := stamping(t)
+			j, _ := buildable(t, m, kit)
+			path, ran := j.Work.Binary(tt.target, "kit"), j.Work.Binary(darwinARM, "kit")
+			m.On(fakemac.Argv("go", "version", "-m", path), func(c runner.Command) runner.Result {
+				res := m.Simulate(c)
+				if !strings.Contains(res.Stdout, tt.old) {
+					t.Errorf("go version -m of %s says %q, without %q to replace", path, res.Stdout, tt.old)
+				}
+				res.Stdout = strings.Replace(res.Stdout, tt.old, tt.new, 1)
+				return res
+			})
+
+			err := devid.Build(t.Context(), j, noEmbed(t))
+
+			refused(t, err, tt.what(path, ran), tt.fix)
+			if got := m.Argvs("arch"); slices.ContainsFunc(got, func(argv []string) bool { return argv[2] == path }) {
+				t.Errorf("Build ran %q, want %s never run", got, path)
+			}
+		})
 	}
 }
 
@@ -404,7 +562,7 @@ func TestBuild_AFailedBuildSaysWhatItSaid(t *testing.T) {
 	refused(t, err, "kit's build for darwin/arm64 failed: cmd/kit/main.go:3:1: syntax error", "")
 }
 
-func TestCheckBinary_ChecksAMacBinaryByItsBuildAndVersionWhateverItsCommit(t *testing.T) {
+func TestCheckBinary_RunsTheBinaryForThisMacsChipWhateverItsCommit(t *testing.T) {
 	t.Parallel()
 	m := stamping(t)
 	j, _ := buildable(t, m, kit)
@@ -412,7 +570,7 @@ func TestCheckBinary_ChecksAMacBinaryByItsBuildAndVersionWhateverItsCommit(t *te
 		t.Fatal(err)
 	}
 	path := filepath.Join(t.TempDir(), "kit")
-	built, err := fakemac.ReadBuilt(j.Work.Binary(darwinAMD, "kit"))
+	built, err := fakemac.ReadBuilt(j.Work.Binary(darwinARM, "kit"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -422,11 +580,32 @@ func TestCheckBinary_ChecksAMacBinaryByItsBuildAndVersionWhateverItsCommit(t *te
 	}
 	ran := len(m.Argvs("arch"))
 
-	if err := devid.CheckBinary(t.Context(), j, path, darwinAMD); err != nil {
-		t.Errorf("CheckBinary() of kit for darwin/amd64 error = %v", err)
+	if err := devid.CheckBinary(t.Context(), j, path, darwinARM); err != nil {
+		t.Errorf("CheckBinary() of kit for darwin/arm64 error = %v", err)
 	}
-	if len(m.Argvs("arch")) != ran+1 {
-		t.Errorf("CheckBinary ran %q, want the binary run for its version", m.Argvs("arch")[ran:])
+	if want := [][]string{{"arch", "-arm64", path, "--version"}}; !slices.EqualFunc(m.Argvs("arch")[ran:], want, slices.Equal) {
+		t.Errorf("CheckBinary ran %q, want the binary run for its version: %q", m.Argvs("arch")[ran:], want)
+	}
+}
+
+func TestCheckBinary_AMacBinaryForAnotherChipByItsBuildAlone(t *testing.T) {
+	t.Parallel()
+	m := stamping(t)
+	j, _ := buildable(t, m, kit)
+	if err := devid.Build(t.Context(), j, noEmbed(t)); err != nil {
+		t.Fatal(err)
+	}
+	path := j.Work.Binary(darwinAMD, "kit")
+	ran, named := len(m.Argvs("arch")), len(m.Argvs("lipo"))
+
+	if err := devid.CheckBinary(t.Context(), j, path, darwinAMD); err != nil {
+		t.Errorf("CheckBinary() of kit for darwin/amd64 on Apple silicon without Rosetta error = %v", err)
+	}
+	if got := m.Argvs("arch")[ran:]; len(got) != 0 {
+		t.Errorf("CheckBinary ran %q, want an Intel binary never run", got)
+	}
+	if want := [][]string{{"lipo", "-archs", path}}; !slices.EqualFunc(m.Argvs("lipo")[named:], want, slices.Equal) {
+		t.Errorf("CheckBinary ran %q, want its chips named by lipo: %q", m.Argvs("lipo")[named:], want)
 	}
 }
 

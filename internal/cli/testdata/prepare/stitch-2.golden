@@ -26,10 +26,12 @@ git rev-parse --path-format=absolute --git-common-dir
 git worktree add --quiet --detach ~/cache/stitch/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
 sh -c 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/stitch/internal/buildinfo.Stamp=1.2.3" -o ~/cache/stitch/work/out/darwin_arm64/stitch ./cmd/stitch'
 go version -m ~/cache/stitch/work/out/darwin_arm64/stitch
-arch -arm64 ~/cache/stitch/work/out/darwin_arm64/stitch --version
+lipo -archs ~/cache/stitch/work/out/darwin_arm64/stitch
 sh -c 'go build -trimpath -ldflags "-s -w -X github.com/leeovery/stitch/internal/buildinfo.Stamp=1.2.3" -o ~/cache/stitch/work/out/darwin_amd64/stitch ./cmd/stitch'
 go version -m ~/cache/stitch/work/out/darwin_amd64/stitch
-arch -x86_64 ~/cache/stitch/work/out/darwin_amd64/stitch --version
+lipo -archs ~/cache/stitch/work/out/darwin_amd64/stitch
+sysctl -in hw.optional.arm64
+arch -arm64 ~/cache/stitch/work/out/darwin_arm64/stitch --version
 git rev-parse HEAD
 git status --porcelain
 codesign --verify --strict ~/cache/stitch/work/out/darwin_arm64/stitch
@@ -55,13 +57,14 @@ codesign -dvv ~/cache/stitch/work/out/darwin_arm64/stitch
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/stitch/work/out/darwin_arm64/stitch
 codesign -d --entitlements - --xml ~/cache/stitch/work/out/darwin_arm64/stitch
 go version -m ~/cache/stitch/work/out/darwin_arm64/stitch
+lipo -archs ~/cache/stitch/work/out/darwin_arm64/stitch
 arch -arm64 ~/cache/stitch/work/out/darwin_arm64/stitch --version
 codesign --verify --strict ~/cache/stitch/work/out/darwin_amd64/stitch
 codesign -dvv ~/cache/stitch/work/out/darwin_amd64/stitch
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/stitch/work/out/darwin_amd64/stitch
 codesign -d --entitlements - --xml ~/cache/stitch/work/out/darwin_amd64/stitch
 go version -m ~/cache/stitch/work/out/darwin_amd64/stitch
-arch -x86_64 ~/cache/stitch/work/out/darwin_amd64/stitch --version
+lipo -archs ~/cache/stitch/work/out/darwin_amd64/stitch
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/stitch/work/dist/stitch_1.2.3_darwin_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/stitch/work/stage stitch
 tar -xzf ~/cache/stitch/work/dist/stitch_1.2.3_darwin_arm64.tar.gz -C ~/cache/stitch/work/unpacked
 codesign --verify --strict ~/cache/stitch/work/unpacked/stitch
@@ -69,6 +72,7 @@ codesign -dvv ~/cache/stitch/work/unpacked/stitch
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/stitch/work/unpacked/stitch
 codesign -d --entitlements - --xml ~/cache/stitch/work/unpacked/stitch
 go version -m ~/cache/stitch/work/unpacked/stitch
+lipo -archs ~/cache/stitch/work/unpacked/stitch
 arch -arm64 ~/cache/stitch/work/unpacked/stitch --version
 tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/stitch/work/dist/stitch_1.2.3_darwin_amd64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/stitch/work/stage stitch
 tar -xzf ~/cache/stitch/work/dist/stitch_1.2.3_darwin_amd64.tar.gz -C ~/cache/stitch/work/unpacked
@@ -77,7 +81,7 @@ codesign -dvv ~/cache/stitch/work/unpacked/stitch
 codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/stitch/work/unpacked/stitch
 codesign -d --entitlements - --xml ~/cache/stitch/work/unpacked/stitch
 go version -m ~/cache/stitch/work/unpacked/stitch
-arch -x86_64 ~/cache/stitch/work/unpacked/stitch --version
+lipo -archs ~/cache/stitch/work/unpacked/stitch
 git rev-parse HEAD
 git status --porcelain
 git worktree remove -f -f ~/cache/stitch/work/tree

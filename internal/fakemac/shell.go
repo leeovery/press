@@ -5,6 +5,7 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
 	"slices"
@@ -26,9 +27,9 @@ type Builds struct {
 	// GoEnv are the settings go env -w set, by name, which go reads where
 	// the variable is empty or unset.
 	GoEnv map[string]string
-	// Intel is a Mac without Apple silicon; NoRosetta one that can't run an
-	// Intel binary.
-	Intel, NoRosetta bool
+	// Intel is a Mac without Apple silicon. Neither Mac has Rosetta, so each
+	// runs its own chip's binaries alone.
+	Intel bool
 
 	builders map[string]Builder
 }
@@ -110,8 +111,8 @@ func (m *Mac) shell(c runner.Command) runner.Result {
 
 // goBuilding is a go build's settings, from its flags and environment.
 type goBuilding struct {
-	out, ldflags, tags string
-	trimpath, noVCS    bool
+	out, ldflags, tags, pkg string
+	trimpath, noVCS         bool
 }
 
 // goBuild simulates go build with args, writing the binary -o names: built
@@ -134,7 +135,7 @@ func (m *Mac) goBuild(c runner.Command, args []string) runner.Result {
 		"GOOS":        target.OS,
 		"GOARCH":      target.Arch,
 		"CGO_ENABLED": cmp.Or(env["CGO_ENABLED"], "1"),
-	}, Version: m.prints(g.ldflags)}
+	}, Version: m.prints(g.ldflags), Package: g.importPath()}
 	g.stamp(built.Go)
 	m.Builds.stampSettings(env, target, built.Go)
 	if !g.noVCS {
@@ -157,7 +158,7 @@ func (m *Mac) goBuild(c runner.Command, args []string) runner.Result {
 
 // read reads go build's flags among args: -o, -ldflags and -tags with their
 // values, as the next word or after =, and -trimpath and -buildvcs=false;
-// any other word is a package, or a flag the Mac doesn't model.
+// any other word is the package, or a flag the Mac doesn't model.
 func (g *goBuilding) read(args []string) error {
 	for i := 0; i < len(args); i++ {
 		name, value, given := strings.Cut(args[i], "=")
@@ -188,6 +189,7 @@ func (g *goBuilding) read(args []string) error {
 			if strings.HasPrefix(name, "-") {
 				return errors.New("fakemac doesn't model go build's flag " + name)
 			}
+			g.pkg = args[i]
 		}
 	}
 	return nil
@@ -213,9 +215,16 @@ func tagList(value string) (string, error) {
 	return strings.Join(tags, ","), nil
 }
 
-// stamp sets the flags go build stamps into what it builds.
+// importPath is the import path of the package go build builds, in the
+// module example.com: ./cmd/kit is example.com/cmd/kit.
+func (g goBuilding) importPath() string {
+	return path.Join("example.com", strings.TrimPrefix(cmp.Or(g.pkg, "."), "./"))
+}
+
+// stamp sets the flags go build stamps into what it builds: -ldflags not
+// under -trimpath, which can hold a path, as real go does (go.dev/issue/52372).
 func (g goBuilding) stamp(settings map[string]string) {
-	if g.ldflags != "" {
+	if g.ldflags != "" && !g.trimpath {
 		settings["-ldflags"] = g.ldflags
 	}
 	if g.tags != "" {
