@@ -1,6 +1,6 @@
 # press phase 2: the build plan
 
-Phase 2 rebuilds press as a Go CLI as `leeovery/press`, public before its first release (slice P; Lee, 26 Nov): a new public repo takes that name, its history starting at F1's commit, and the old private repo is deleted (Lee, 28 Nov). The decisions are in `DESIGN.md`, decisions 6 to 10, and this plan builds them. Phase 1's names (`docs/phase-1.md`) are used exactly as they are:
+Phase 2 rebuilds press as a Go CLI as `leeovery/press`, public before its first release (slice P; Lee, 26 Nov): a new public repo takes that name, its history starting at F1's commit, and the old private repo is deleted (Lee, 28 Nov). The decisions are in `DESIGN.md`, decisions 6 to 11, and this plan builds them. Decision 11 (Lee, 30 Nov) makes press building blocks, its process config: §9 builds it, and wins where §1 to §8 differ, each marked where it changes. Phase 1's names (`docs/phase-1.md`) are used exactly as they are:
 - `APPLE_SIGNING_PASSWORD`;
 - the signing keychain, `~/Library/Keychains/signing.keychain-db`;
 - kit's `apple-signing` step;
@@ -55,11 +55,13 @@ What it was written from:
   - `t.Parallel()` except where a test changes the process;
   - every wait in a `testing/synctest` bubble.
 - **One slice, one branch, one PR** into main in its own repo, marked ready, with the gates passing.
-- **Schema 1 is frozen.** Code that reads it changes only to fix a bug proven against a real old tag. Schema 2 keys are only ever added, never renamed.
+- **Schema 1 is frozen.** Code that reads it changes only to fix a bug proven against a real old tag. Schema 2 keys are only ever added, never renamed, once a project uses it: until then, §9.2 redefines it in place (decision 11).
 
 ## 1. The CLI
 
 ### 1.1 Verbs
+
+**§9.4 replaces this table:** `prepare` and `upload` go for `press run <workflow> <version>`, and `archive`, `github-release`, `tap` and `testflight` join the blocks. The version comes only from the command line.
 
 Today's names are kept. Mint runs `check` in preflight, `prepare` in pre_tag and `upload` in post_release.
 
@@ -87,7 +89,7 @@ Today's names are kept. Mint runs `check` in preflight, `prepare` in pre_tag and
 | Flag | Verbs | Meaning |
 |---|---|---|
 | `--dev` | sign, verify | No secure timestamp, no ticket, no Gatekeeper: for builds that never leave the Mac. sitrep's `app/build` and spaceman's `scripts/build` run `press sign --dev <folder>`, and that keeps working unchanged. |
-| `--dry-run` | upload | Says what would go up, be built again or be sent to the tap, and sends nothing. |
+| `--dry-run` | upload | Says what would go up, be built again or be sent to the tap, and sends nothing. Under §9.4, it's the publishing blocks' and `press run`'s, for a workflow of publishing blocks alone. |
 | `--help`, `-h` | all | The verb's help, on stdout, exit 0. |
 | `--version` | root | Same as `press version`. |
 
@@ -96,6 +98,8 @@ Today's names are kept. Mint runs `check` in preflight, `prepare` in pre_tag and
 - Help texts fit 80 columns.
 
 ### 1.3 Environment
+
+**§9.1:** press reads no `MINT_*` variable. The version comes from the command line and the tag from the project's `tag`; whether press runs under mint no longer matters, as the tap reads its own file's version, not GitHub's latest release.
 
 | Variable | Read for |
 |---|---|
@@ -117,7 +121,7 @@ Only `cmd/press/main.go` reads the process. Everything below it is handed `Geten
 | 1 | Failed: the message says what's wrong and the fix. |
 | 2 | Usage: a command line press can't read. Help follows on stderr. |
 | 3 | Config: `.press.toml`, `account.toml` or `machine.toml` is missing, unreadable or invalid. The message names the file and the key. |
-| 4 | Waiting: Apple hasn't finished notarising or processing, or the tap's run is still going, within press's wait. Running the same command again picks it up. |
+| 4 | Waiting: Apple hasn't finished notarising or processing, or the tap's run is still going, within press's wait. Running the same command again picks it up. §9 drops the tap's run: the tap block pushes within the run. |
 | 130 | Interrupted: Ctrl-C or SIGTERM, wherever it lands. |
 
 `failure.ExitCode(err)` is the one table. Nothing else picks a code.
@@ -149,6 +153,7 @@ These carry over from today's press:
 | `.press.toml` | each project's root, committed | What the project builds and ships: its builds and its outputs. |
 | `account.toml` | `~/.config/press/` (or `$PRESS_CONFIG_DIR`) | Facts about Lee's Apple and GitHub accounts, the same on every Mac: the team, the identity kinds, the App Store Connect key, the tap. |
 | `machine.toml` | `~/.config/press/` (or `$PRESS_CONFIG_DIR`) | What can differ between Macs: the keychain path, the password's variable and file, the folders, and how this Mac puts things right. Optional: without it, every key takes its default. |
+| `processes.toml` | `~/.config/press/` (or `$PRESS_CONFIG_DIR`) | Named processes, each a set of workflows that are ordered lists of blocks (§9.2). Optional: needed only by a project that names a process. |
 
 - **Call:** two files in one folder, not one file with sections.
   - The account file holds only shared facts. So it is identical on every Mac and can be copied or shared whole.
@@ -186,11 +191,9 @@ issuer = "00000000-0000-0000-0000-000000000000"
 # key = "~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8"
 
 [tap]
-# The Homebrew tap a formula or cask output is written to, and the workflow
-# that writes it, started by a repository_dispatch of this event.
-repo = "leeovery/homebrew-tools"
-workflow = "write-formula.yml"
-event = "write-formula"
+# The Homebrew tap the tap block pushes a formula or cask to, from press's
+# own clone of it (§9.6). The files' paths take their defaults.
+url = "git@github.com:example/homebrew-tap.git"
 ```
 
 | Key | Type | Default | Rule |
@@ -202,11 +205,12 @@ event = "write-formula"
 | `app_store_connect.key_id` | string | required | `^[A-Z0-9]{10}$`. This refuses phase 1's placeholder `NEWKEYID`, as phase 1 intends. |
 | `app_store_connect.issuer` | string | required | lower-case UUID |
 | `app_store_connect.key` | path | `~/.appstoreconnect/private_keys/AuthKey_<key_id>.p8` | absolute or from `~/` |
-| `tap.repo` | string | required if `[tap]` is there | `owner/name` |
-| `tap.workflow` | string | `"write-formula.yml"` | ends `.yml` or `.yaml` |
-| `tap.event` | string | `"write-formula"` | not empty |
+| `tap.url` | string | required if `[tap]` is there | a URL git clones (§9.2) |
+| `tap.formula` | string | `"Formula/{token}.rb"` | a path in the tap, `{token}` exactly once |
+| `tap.cask` | string | `"Casks/{token}.rb"` | as `tap.formula` |
 
-- `[tap]` is optional. A project with a formula or cask output fails `check` and `upload` without it, saying what to add.
+- `[tap]` is redefined by §9.2: `url` and the files' paths replace `repo`, `workflow` and `event`, as no workflow is dispatched.
+- `[tap]` is optional. A project whose process holds `tap` fails `check` and the block without it, saying what to add.
 - Unknown keys are refused, naming the file and the key.
 - In kit-config, slice R writes the real file. It copies `team` and `issuer` from kit-config's current `macbook/home/.config/press/config.toml`, and takes `key_id` from phase 1's hands-on session (the value that replaces `NEWKEYID`).
 
@@ -248,7 +252,7 @@ app_store_connect = "kit secret sync writes it from 1Password."
 
 ### 2.4 .press.toml, schema 2
 
-A project is a set of outputs, built by declared builds, in one worktree model.
+A project is a set of outputs, built by declared builds, in one worktree model. **§9.2 redefines schema 2 in place:** it adds `process`, `[workflows]`, `tag` and `bookkeeping`, and drops the outputs' `repo`.
 
 **Top-level keys:**
 
@@ -286,10 +290,9 @@ A project is a set of outputs, built by declared builds, in one worktree model.
 
 | Table | Key | Default | Rule |
 |---|---|---|---|
-| `[output.formula]` | `token` | `name` | `^[a-z0-9][a-z0-9-]*$`. The tap file is `Formula/<token>.rb`. |
+| `[output.formula]` | `token` | `name` | `^[a-z0-9][a-z0-9-]*$`. The tap file is `account.tap.formula` filled, `Formula/<token>.rb` by default. |
 | | `template` | `packaging/homebrew/<token>.rb` | the formula, with placeholders (§2.6), read from the commit built |
-| | `repo` | `account.tap.repo` | another tap |
-| `[output.cask]` | same three | | The tap file is `Casks/<token>.rb`. |
+| `[output.cask]` | same two | | The tap file is `account.tap.cask` filled, `Casks/<token>.rb` by default. |
 | `[output.testflight]` | `internal_only` | `false` | ExportOptions' `testFlightInternalTestingOnly` |
 | `[output.mac_app_store]` | | | Reserved, refused for now: "press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)." Exit 3. |
 
@@ -329,8 +332,8 @@ Schema 1 is decoded strictly against today's keys, with today's checks and messa
 | `[appstore]` with `project`, `scheme`, `internal_only` | `Xcode{Project, Scheme, Platform: iOS}`, `Outputs.TestFlight{InternalOnly}` and `BuildInCheckout: true`, which archives in the checkout and refuses a ref, exactly as today |
 | (nothing) | `WorktreeInclude: nil` |
 
-- Every project's schema 1 file keeps working for new releases too, until its own migration PR (slice M). So this path is in daily use for weeks, not only for old tags.
-- `press check` on a schema 1 file adds one line, `config  schema 1: press reads it as before; schema 2 is in docs/phase-2-plan.md §2.4`, and doesn't fail.
+- Every project's schema 1 file keeps working for new releases too, until its own migration PR (slice M). So this path is in daily use for weeks, not only for old tags. **§9 changes this:** schema 1 has no process, so `press run` refuses it, and the Python press releases a schema 1 project until it moves. The Go press still reads schema 1 for `press check`, each block run alone, and a rebuild of an old tag.
+- `press check` on a schema 1 file adds one line, `config  schema 1: press reads it as before; schema 2 is in docs/phase-2-plan.md §2.4`, and doesn't fail. Under §9 the line says that `press run` needs schema 2 (§9.2).
 
 ### 2.6 Tap templates
 
@@ -347,7 +350,7 @@ Placeholders use double braces, so Ruby's `#{version}` passes through untouched:
 Rules:
 - An unknown placeholder, or one the package can't fill, is refused at `check`.
 - The rendered file must contain `version "<version>"` on a line of its own.
-- The rendered file must be at most 48 KB, because GitHub caps a dispatch's `client_payload` at 65,535 characters and base64 adds a third.
+- The rendered file must be at most 48 KB, because GitHub caps a dispatch's `client_payload` at 65,535 characters and base64 adds a third. §9.6 drops this cap with the dispatch.
 
 Example, `packaging/homebrew/kit.rb`: today's `Formula/kit.rb` with three placeholders.
 
@@ -380,21 +383,24 @@ class Kit < Formula
 end
 ```
 
-- **Call:** press sends the whole rendered file, not the values.
+- **Call:** press sends the whole rendered file, not the values. Under §9.6, press writes it whole into its own clone of the tap and pushes it.
   - The workflow then holds no knowledge of any one tool.
   - A formula's description, caveats or download strategy changes in the project's repo and ships with the release that needs it.
   - A first release needs no placeholder file committed to the tap.
 
 ### 2.7 Schema 2 files for every project
 
-Each is a translation of today's file. Slice M commits them, one PR per repo, with each template copied from the tap's current file.
+Each is a translation of today's file, with §9.2's keys: the process it picks from the user's `processes.toml` (`go-tool`, `mac-app` or `ios-app`, as §9.2's example names them), and the bookkeeping mint commits between its build and its tag: `CHANGELOG.md` and `.mint.toml` whole, and the file its `.mint.toml` names as `version_file`, where it names one, with its `version_pattern` as the entry's `line`, so only that line may change (§9.5). The tag takes its default, `v{version}`. Slice M commits them, one PR per repo, with each template copied from the tap's current file.
 
 **kit**
 ```toml
-# How press builds, signs and ships kit: mint runs press check, press
-# prepare before the tag and press upload after it (.mint.toml).
+# How press builds, signs and ships kit: mint's hooks run press check, then
+# press run prepare before the tag and press run publish after it, each
+# given the version (.mint.toml).
 schema = 2
 name = "kit"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 # kit.app posts kit's notifications and holds its Full Disk Access: laid out
 # by cmd/kitapp, its executable built for both chips and joined. It ships in
@@ -429,6 +435,8 @@ checksums = "kit_{version}_checksums.txt"
 ```toml
 schema = 2
 name = "mint"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 # darwin and linux, each archived; the darwin binaries are signed and
 # notarised, and the formula installs them.
@@ -451,6 +459,13 @@ checksums = "mint_{version}_checksums.txt"
 ```toml
 schema = 2
 name = "sitrep"
+process = "mac-app"
+# The plugin's manifest carries the version mint writes, on that line alone.
+bookkeeping = [
+  "CHANGELOG.md",
+  ".mint.toml",
+  { path = ".claude-plugin/plugin.json", line = '"version": "{version}"' },
+]
 
 # SitRep.app, laid out unsigned by app/bundle, then signed inside out,
 # notarised and stapled. It may send Apple Events (Ghostty).
@@ -481,6 +496,14 @@ name = "SitRep-{version}.zip"
 ```toml
 schema = 2
 name = "spaceman"
+process = "mac-app"
+# mint writes the version into the Xcode project's MARKETING_VERSION: that
+# line alone may change, as the rest of the file is the build's settings.
+bookkeeping = [
+  "CHANGELOG.md",
+  ".mint.toml",
+  { path = "Spaceman.xcodeproj/project.pbxproj", line = "MARKETING_VERSION = {version};" },
+]
 
 [[app]]
 path = "Spaceman.app"
@@ -498,6 +521,8 @@ name = "Spaceman-{version}.zip"
 ```toml
 schema = 2
 name = "stitch"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 # The production build, no build tag, so no demo world is linked.
 [binary]
@@ -520,6 +545,8 @@ checksums = "stitch_{version}_checksums.txt"
 ```toml
 schema = 2
 name = "switchboard"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 # The notifications' app, signed as it's built, then zipped into the tree
 # before the binaries build; Apple notarises it beside them.
@@ -550,6 +577,14 @@ checksums = "switchboard_{version}_checksums.txt"
 # of the commit, and uploaded to TestFlight for internal testing.
 schema = 2
 name = "Ferry"
+process = "ios-app"
+# mint writes the version into the xcconfig's MARKETING_VERSION, on that
+# line alone.
+bookkeeping = [
+  "CHANGELOG.md",
+  ".mint.toml",
+  { path = "Config/Ferry.xcconfig", line = "MARKETING_VERSION = {version}" },
+]
 
 # The team and bundle prefix, gitignored: copied into the worktree.
 worktree_include = ["Config/Local.xcconfig"]
@@ -567,6 +602,8 @@ internal_only = true
 ```toml
 schema = 2
 name = "press"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 [binary]
 kind = "go"
@@ -606,6 +643,8 @@ kind = "formula"
 # tick
 schema = 2
 name = "tick"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 [binary]
 kind = "go"
 identifier = "io.github.leeovery.tick"
@@ -620,6 +659,8 @@ checksums = "tick_{version}_checksums.txt"
 # portal: main at the module's root; `portal version` prints its version.
 schema = 2
 name = "portal"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 [binary]
 kind = "go"
 identifier = "io.github.leeovery.portal"
@@ -634,6 +675,8 @@ checksums = "portal_{version}_checksums.txt"
 ```
 
 ## 3. The Go package layout
+
+§9 adds `internal/process` (the blocks and their order rules) and `internal/taprepo` (the tap's clone and push), and deletes `internal/mintcfg` (§9.8).
 
 ```
 cmd/press/main.go          reads the process once; builds the real runner; cli.Run; exits
@@ -767,13 +810,15 @@ internal/smoke             the real-tools smoke test (build tag smoke)
 ### 3.4 Lint
 
 - Copy go-quality's `references/golangci.yml` whole.
-- Its depguard `domain` files are `**/internal/config/*.go`, `**/internal/version/*.go`, `**/internal/mintcfg/*.go` and `**/internal/tap/*.go`, excluding tests. These never import `os/exec`, `net/http`, cobra, `internal/runner` or `internal/logs`.
+- Its depguard `domain` files are `**/internal/config/*.go`, `**/internal/version/*.go`, `**/internal/mintcfg/*.go` and `**/internal/tap/*.go`, excluding tests. §9 swaps `internal/mintcfg` for `internal/process`. These never import `os/exec`, `net/http`, cobra, `internal/runner` or `internal/logs`.
 - forbidigo's exclusions are `cmd/press/main.go` and `internal/testguard/`.
 - `exhaustive` covers press's own enums.
 
 ## 4. The pipelines
 
 ### 4.1 The step model
+
+**§9.3 replaces the two fixed tables:** a project's process, from config, lists the blocks, and `press run` runs a workflow of it. The steps below are the blocks' code, kept.
 
 A project's pipeline is data. `pipeline.Plan(p)` returns the steps of its route:
 
@@ -815,6 +860,8 @@ func appStore() []Step {
 
 ### 4.2 Check items
 
+**§9.3:** the items apply by the blocks a project's process holds, not by its route alone.
+
 `press check` prints today's two blocks, the Mac and the project. Its items are data, each applying to some projects:
 
 | Item | Label | Applies | Owner |
@@ -848,6 +895,8 @@ Today's rules carry over, renumbered here as steps:
 | keep | A HEAD build checks HEAD again. Needs `notarised` where anything is notarised. Writes `commit`, `notarised`, `included` (the sha256 of each worktree file) and `built-by` (`press version X`) into `dist`. Moves the release kept before aside to `<version>.replaced`, `dist` to `<cache>/<name>/<version>`, then removes the one aside. Prunes kept releases over 30 days old (only folders named as a version that hold a commit) and `<version>.served` folders alike, puts back a `<version>.replaced` where nothing else of its version is kept and removes it where something is, and clears the work folder and worktree. |
 
 ### 4.4 Developer ID upload (post_release)
+
+**§9 splits this:** steps 1 to 6 are the `github-release` block (§9.7), with step 4's bookkeeping the project's own list (§9.5); step 7 is the `tap` block, which pushes the file itself (§9.6), with no dispatch, no run to watch and no latest-release ask.
 
 1. Resolve the version and tag. Read the tag's `.press.toml` (`git show <tag>:.press.toml`, schema 1 or 2), else the checkout's.
 2. **No tag yet** (`--dry-run` of a check build): say what would go up and the rendered tap payload, as today.
@@ -888,6 +937,8 @@ The App Store Connect token is built in Go:
 **Call:** Go's crypto replaces openssl and curl. The standard library does it, one process fewer runs, and the token never touches an argv or a pipe. The smoke test proves Apple accepts it.
 
 ### 4.6 The tap: press's side and the workflow
+
+**Superseded by §9.6:** the tap block pushes the whole file from press's own clone of the tap, so the payload, the dispatch and `write-formula.yml` go (slice O). What follows is the record of what was built.
 
 **Payload** (`tap.Payload.JSON`), six keys under GitHub's limit of ten:
 ```json
@@ -986,14 +1037,15 @@ As today, under `<cache>/<name>/`:
 | R | press's own release files | press, homebrew-tools, kit-config | F1. The kit-config part waits for phase 1's Apple commit. | wave 2 |
 | S | Real-tools smoke test | press | F2 to start; passes only after H | written in wave 2, run after H |
 | H | Wiring and end-to-end | press | A, B, C, D, E | wave 3 |
-| P | Clean up, then public | press | S; Lee's word to go public | before J |
-| J | Bootstrap release 0.1.0 | press, done by hand | H, S passing, R merged, P done, phase 1 landed | after wave 3 |
-| K | kit-config moves to the formula | kit-config | J | after J |
-| L | press 0.2.0 releases itself on schema 2 | press, homebrew-tools | K, T | after K |
-| M | Each project to schema 2 | kit, mint, sitrep, spaceman, stitch, switchboard, ferry (one PR each) | L | wave 4, all in parallel |
-| N | tick and portal onto press | tick, portal | L | wave 4 |
-| O | Retire the old routes | homebrew-tools, mint, switchboard, tick | M, N | after wave 4 |
-| Z | README | press | O | last |
+| BB1 to BB6 | Building blocks (§9.8) | press, kit-config | H, S | after wave 3: BB1, then BB2, BB3 and BB4 in parallel, then BB5; BB6 with BB3 |
+| Z | README | press | BB5, BB6 | after building blocks |
+| P | Clean up, then public | press | S, Z; Lee's word to go public | after Z, before J |
+| J | Bootstrap release 0.1.0 | press, done by hand | H, S passing, R merged, BB1 to BB6, Z, P done, phase 1 landed | after P |
+| M | Each project to schema 2 | kit, mint, sitrep, spaceman, stitch, switchboard, ferry (one PR each) | J | written and proven after J, all in parallel; merged at K |
+| K | kit-config moves to the formula | kit-config | J, M's PRs and L's config ready | after J; M's and L's PRs merge with it |
+| L | press 0.2.0 releases itself on schema 2 | press | K | after K |
+| N | tick and portal onto press | tick, portal | L | after L |
+| O | Retire the old routes | homebrew-tools, mint, switchboard, tick | M, N released through press | last; the write-formula part any time after BB3 |
 
 Within wave 2, the press slices touch disjoint files by construction. F2 creates every shared file and stub, and each slice owns the files listed for it. A slice that finds it needs to change a file it doesn't own says so in its PR, and the orchestrator decides.
 
@@ -1293,11 +1345,14 @@ This one is done by hand. The steps are in §6.
   - `scripts/gate` passing;
   - `scripts/smoke` passing at the MacBook and once over SSH, with `SMOKE_APPSTORE=~/Code/ferry`, `SMOKE_TAP=1` and `SMOKE_SWEEP=1` once;
   - R merged in all three repos;
+  - building blocks (§9.8, BB1 to BB6) merged, and the real `account.toml`'s `[tap]` moved to `url` (BB6);
+  - the README (Z) merged;
   - P done: the repository is public;
   - phase 1's Apple commit landed with the real key ID.
 
 ### K: kit-config moves to the formula
 
+- **When (§9.9):** every project's schema 2 PR (M) and press's own (L) are written and proven, as no press releases a project once the Python press is gone but on schema 2. They merge straight after this commit's `kit apply`.
 - **Scope, one kit-config commit:**
   - Declare `leeovery/tools/press` among the plain `[homebrew formulae]` in `macbook/declarations`: press's repo is public by then (slice P), so it needs no token.
   - Remove `macbook/home/bin/press`, `macbook/home/bin/__pycache__/press*`, `macbook/home/.local/share/press/press_test.py` (and its folder) and `macbook/home/.config/press/config.toml`.
@@ -1307,41 +1362,42 @@ This one is done by hand. The steps are in §6.
   - `~/bin/press` is gone;
   - `command -v press` is `/opt/homebrew/bin/press`;
   - `press version` prints `press version 0.1.0`;
-  - `press check` passes in switchboard and ferry;
+  - once M's and L's PRs are merged, `press check <version>` passes in every project;
   - `kit status` is clean;
   - the Mac mini is unaffected.
-- **Depends on:** J.
+- **Depends on:** J, and M's and L's PRs ready.
 
 ### L: press 0.2.0 releases itself
 
 - **Scope:**
-  - press's `.press.toml` moves to schema 2 (§2.7), using `packaging/homebrew/press.rb`.
-  - `.mint.toml` is unchanged: its hooks run `press`, which is now Go.
-  - T must be merged.
-  - Release 0.2.0 with `./release`.
-  - The installed 0.1.0 releases it, and the formula is written whole by `write-formula.yml`.
+  - press's `.press.toml` moves to schema 2 (§2.7), using `packaging/homebrew/press.rb`, picking `go-tool` and listing its bookkeeping.
+  - `.mint.toml`'s hooks pass the version, as §9.4: `press check "$MINT_NEW_VERSION"` in preflight; in pre_tag `scripts/gated`, `go run ./cmd/press check "$MINT_NEW_VERSION"`, `scripts/smoke`, then `press run prepare "$MINT_NEW_VERSION"`; `press run publish "$MINT_NEW_VERSION"` in post_release.
+  - This PR merges at K, with M's.
+  - Release 0.2.0 with `./release`. The installed 0.1.0 releases it, and its tap block pushes the formula whole.
 - **Check:**
-  - the tap commit "Update press formula to v0.2.0" comes from the new workflow;
+  - the tap's commit "Update press formula to 0.2.0" is press's own push, made as this Mac's git user;
   - `brew upgrade press` installs 0.2.0;
   - its `press check` passes.
-- **Depends on:** K, T.
+- **Depends on:** K.
 
 ### M: Each project to schema 2
 
 - **Scope:** one PR per repo (kit, mint, sitrep, spaceman, stitch, switchboard, ferry):
-  - `.press.toml` as §2.7;
+  - `.press.toml` as §2.7, with its `process` and `bookkeeping`;
+  - `.mint.toml`'s hooks as §9.4, each given the version;
   - `packaging/homebrew/<token>.rb`, copied from the tap's current file with the version and sums replaced by placeholders;
   - the comments in `.mint.toml` and `CLAUDE.md` that name the notary profile or the Python press's config.
 - **The proof, in the PR:**
+  - Each with the installed formula by its path, `/opt/homebrew/bin/press`, as `~/bin/press` shadows it until K (§9.9).
   - The template rendered with the tap file's own version and sums equals the tap file byte for byte: `press check` prints the tap line, and a one-off render compared with `diff`.
-  - `press check` passes.
+  - `press check <version>` passes, saying the process.
   - For a Developer ID project, `press build 0.0.0-check` passes.
-  - For Ferry, `press build` passes in a worktree with `Config/Local.xcconfig` copied in.
-- **Depends on:** L. The repos run in parallel.
+  - For Ferry, `press archive` passes in a worktree with `Config/Local.xcconfig` copied in.
+- **Depends on:** J. The repos run in parallel. Merged at K, as §9.9 says.
 
 ### N: tick and portal onto press
 
-- **tick:** `.press.toml` (§2.7), `packaging/homebrew/tick.rb` from the tap's file, `.mint.toml` hooks `preflight = ['press check']`, `pre_tag` keeping its gates and adding `'press prepare'`, `post_release = ['press upload']`. Remove `.github/workflows/release.yml` and `.goreleaser.yaml`. Delete the repo's `CICD_PAT` secret with `gh secret delete CICD_PAT -R leeovery/tick`.
+- **tick:** `.press.toml` (§2.7), `packaging/homebrew/tick.rb` from the tap's file, `.mint.toml` hooks as §9.4: `preflight = ['press check "$MINT_NEW_VERSION"']`, `pre_tag` keeping its gates and adding `'press run prepare "$MINT_NEW_VERSION"'`, `post_release = ['press run publish "$MINT_NEW_VERSION"']`. Remove `.github/workflows/release.yml` and `.goreleaser.yaml`. Delete the repo's `CICD_PAT` secret with `gh secret delete CICD_PAT -R leeovery/tick`.
 - **portal:** `.press.toml` (§2.7), `packaging/homebrew/portal.rb`, `.mint.toml` hooks as above in place of `scripts/release-build` and `scripts/release-upload`. Remove `scripts/release-build`, `scripts/release-common` and `scripts/release-upload`, and their entries in `.mint.toml`'s `diff_exclude`.
 - **Both:** the first release under press is signed and notarised, which they never were before.
 - **Depends on:** L.
@@ -1349,14 +1405,15 @@ This one is done by hand. The steps are in §6.
 ### O: Retire the old routes
 
 - **Scope:**
-  - In homebrew-tools' `update-formula.yml`, remove the branches for kit, mint, switchboard, stitch, sitrep, spaceman, tick, portal and press. Keep bash-toolkit and stitch-bash, which press doesn't release.
+  - In homebrew-tools, remove `write-formula.yml`, `scripts/write-formula`, `scripts/write-formula-test` and the test workflow that runs it: press pushes the tap's files itself (§9.6), and nothing sends to them once BB3 merges.
+  - In `update-formula.yml`, remove the branches for kit, mint, switchboard, stitch, sitrep, spaceman, tick, portal and press. Keep bash-toolkit and stitch-bash, which press doesn't release.
   - Update the tap's `CLAUDE.md` and `README.md`.
   - Delete `CICD_PAT` from mint and switchboard with `gh secret delete CICD_PAT -R leeovery/<repo>` (decision 7).
-- **Depends on:** M and N, once each tool's first schema 2 release has written its file through `write-formula.yml`.
+- **Depends on:** the write-formula part on BB3 alone; the rest on M and N, once each tool has released through press.
 
 ### P: Clean up, then public
 
-Lee, 26 Nov: press is public by its first release, so this comes before J. Only the README waits for the end.
+Lee, 26 Nov: press is public by its first release, so this comes before J. Lee, 30 Nov: press goes public only once its README is done, so after Z (§9.9). Its cleanup is done; what's left is going public.
 
 - **Scope (Lee, 28 Nov, replacing the first scope):**
   - A new public repo takes `leeovery/press`, which the module path, the formula and the tap need. Its history starts at F1's commit, the Go press's first, and what came before is left out.
@@ -1365,13 +1422,13 @@ Lee, 26 Nov: press is public by its first release, so this comes before J. Only 
   - `scripts/personal-data-scan` then skips nothing but itself.
   - Add `LICENSE` (MIT).
   - `packaging/homebrew/press.rb` drops `GitHubPrivateReleaseDownloadStrategy` for a plain download. Check that the tap's bootstrap branch for press, in `update-formula`, needs no token either.
-- **Going public is Lee's act,** on his word, once the scan passes on the rewritten history.
-- **Depends on:** S merged.
+- **Going public is Lee's act,** on his word, once the scan passes on the rewritten history and the README is merged.
+- **Depends on:** S merged, and Z.
 
 ### Z: README
 
-- Write the README and docs following the readme-and-docs skill and the layout of Lee's other projects (decision 9).
-- **Depends on:** O.
+- Write the README and docs following the readme-and-docs skill and the layout of Lee's other projects (decision 9). It describes press as building blocks (decision 11): the blocks, processes, `press run`, and the four files.
+- **Depends on:** building blocks (BB5 and BB6). It comes before P and J (§9.9), no longer last.
 
 ## 6. The bootstrap
 
@@ -1381,20 +1438,21 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
    - Phase 1's Apple commit (4.1.4) is on the MacBook with the real key ID, and the Python press notarises with the App Store Connect key.
    - R has put `account.toml` and `machine.toml` in `~/.config/press/` (kit apply), `Formula/press.rb` (0.0.0) and the `press` branch in the tap.
    - H and S are merged, and the gates and smoke pass.
+   - Building blocks (§9) are merged, with BB6's `processes.toml` and `[tap]` in kit-config; the README is merged, and the repository is public.
 2. **Release 0.1.0:** in `~/Code/press`, on a clean main, run `./release --set-version 0.1.0` (plain `./release` would bump the untagged repo to 0.0.1). The Python press is on `PATH`.
    - **preflight:** the Python `press check` reads the schema 1 `.press.toml`.
    - **pre_tag:**
      1. `scripts/gated`.
-     2. `go run ./cmd/press check`: Go press checks its own schema 1 config, the Mac and the key.
+     2. `go run ./cmd/press check "$MINT_NEW_VERSION"`: Go press checks its own schema 1 config by its route, the Mac and the key, and that v0.1.0 is free. It reads no mint variable, so the hook passes the version (BB4).
      3. `scripts/smoke`.
      4. The Python `press prepare`, which builds press 0.1.0 for both chips in a worktree, signs it, notarises it and keeps it.
    - **then:** tag, push, and the GitHub release.
    - **post_release:** the Python `press upload` uploads the archives and checksums and dispatches `update-formula` with `tool=press`, which writes `Formula/press.rb` 0.1.0.
-3. **Switch the Mac over:** slice K installs the formula and removes the Python press.
-4. **The first self-release:** slice L releases 0.2.0 with the installed Go press, on schema 2, through `write-formula.yml`.
+3. **Switch the Mac over:** slice K installs the formula and removes the Python press, and every project's schema 2 PR merges with it, press's own among them (§9.9).
+4. **The first self-release:** slice L releases 0.2.0 with the installed Go press, on schema 2, through `press run prepare` and `press run publish`, its tap block pushing the formula.
 
 **Recovery:**
-- For one verb, from a checkout at the fix: `go run ./cmd/press <verb> [<args>]`, for example `go run ./cmd/press upload 0.2.1`.
+- For one block or workflow, from a checkout at the fix: `go run ./cmd/press <command> [<args>]`, for example `go run ./cmd/press run publish 0.2.1`, or `go run ./cmd/press tap 0.2.1` for the tap alone.
 - For a whole release with the checkout's press:
 
   ```
@@ -1413,8 +1471,11 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
 | Notarising and the App Store API now depend on the new key and on Go's ES256 token. | Phase 1 lands first. The smoke test notarises for real and asks App Store Connect for an app with the Go-signed token. |
 | Two presses read schema 1 for weeks. | Schema 1 is frozen in both: the Python press changes only for phase 1. Go press's tests read a copy of every real schema 1 file, and the smoke sweep builds each project's latest tag. |
 | A template renders differently from the tap file, so the first release rewrites the formula. | Slice M's proof is a byte-for-byte render, and the workflow's dry run shows the diff. |
-| The old and new workflows race to push. | One concurrency group; the push is rebased once. |
-| The dispatch payload is too large. | Rendered files are capped at 48 KB (stitch's is about 4 KB). |
+| The old and new workflows race to push. | One concurrency group; the push is rebased once. §9.6: press pushes itself, and a rejected push is redone from the fresh tip, up to 5 tries, never merging. |
+| The dispatch payload is too large. | Rendered files are capped at 48 KB (stitch's is about 4 KB). §9.6: no dispatch, no cap. |
+| The tap block pushes as this Mac's git user, so a missing name, a signing setting that asks, or a key that needs a passphrase stops it. | `press check`'s tap item reaches the tap first; `Exec` gives git no terminal, so a credential that would ask fails at once, saying so; every failure says `press tap <version>` finishes the release. |
+| Between the switch (K) and a project's schema 2 merge, nothing releases it. | Every PR is written and proven before K, and merged in the same sitting (§9.9). |
+| A version file listed whole would let a change to its other lines through. | A version file is listed with its line pattern (§9.5), so only that line may change, and only to the release's version. |
 | `vcs.modified` is true where a build writes an untracked file git doesn't ignore. | Includes must be ignored (checked at check and build). A build writing other untracked files into the tree is a bug the check exposes. The sweep finds any on real projects. |
 | A version check with a scratch home and plain PATH breaks a tool's output. | The sweep runs every real project's version check. |
 | The App Store archive in a fresh worktree resolves Swift packages again, and must find the team. | `-clonedSourcePackagesDirPath` keeps a cache. `Config/Local.xcconfig` is declared. The smoke builds Ferry in a worktree. |
@@ -1430,7 +1491,7 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
 4. tar archives are reproducible, and each kept archive unpacks to exactly the expected names with every part verifying.
 5. The Rosetta version check of the amd64 binary passes.
 6. `sign --dev` and `verify --dev` work offline, as sitrep's and spaceman's build scripts need.
-7. A rendered formula passes `ruby -c`, and a real `write-formula` dispatch in dry-run mode is found by its title and ends in success.
+7. A rendered formula passes `ruby -c`, and a real `write-formula` dispatch in dry-run mode is found by its title and ends in success. §9.6 replaces it: the tap block pushes a formula to a bare repository with the real git, and, with `SMOKE_TAP=1`, fetches the real tap and shows its diff, pushing nothing.
 8. Against Ferry, `press check` asks App Store Connect with the Go-signed token. `press build` archives in a worktree with `Config/Local.xcconfig`, and the archive's signing certificate is the identity the check tried.
 9. The schema 1 sweep builds the latest tag of kit, mint, sitrep, spaceman, stitch and switchboard from their schema 1 files, every version check passing.
 
@@ -1571,3 +1632,455 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
   - and at the build every go binary must match the run binary's, or the first built's where none is for this Mac's chip: its main package, its Go toolchain, and `-buildmode`, `-compiler`, `-gcflags`, `-asmflags`, `-pgo`, `-race`, `-msan`, `-asan`, `-tags`, `-trimpath` and `DefaultGODEBUG`. GOOS, GOARCH, a chip's level, `-ldflags`, and CC, CXX and the `CGO_` flags may differ by target, so aren't compared.
 
   The Rosetta and Intel-Mac refusals go, with the `arch -x86_64 /usr/bin/true` probe. A project with no Mac target for this Mac's chip runs nothing, as a linux-only one did. The smoke test's Rosetta run becomes a check that a real `press prepare` ran no Intel binary, read its chip and build info itself, and that it passes lipo and matches the native binary's build info.
+
+## 9. Building blocks (decision 11)
+
+Lee, 30 Nov: press is building blocks, config-driven even in its process, and knows no release tool (`DESIGN.md` decision 11). This section builds that on the press of §1 to §8. Where it differs from them, it wins, and they're marked where they change. It comes before the README, going public and 0.1.0 (§9.9).
+
+### 9.1 What goes, and what stays
+
+**Goes:**
+- **The verbs `prepare` and `upload`,** and with them `pipeline.Plan`'s two fixed tables, `pipeline.Prepare` and `pipeline.Upload`. `press run <workflow> <version>` and the blocks take their place (§9.4).
+- **Every read of a `MINT_*` variable.** None is schema 1's own: each is on every path, and schema 1 projects take them today as schema 2 ones do.
+  - `version.Resolve` reads `MINT_NEW_VERSION` for the version and `MINT_VERSION_TAG` for the tag, for `check`, `prepare` and `upload`, and through `appstore.ReleaseVersion`.
+  - `cli`'s job sets `UnderMint` from `MINT_NEW_VERSION`, by which the tap asks GitHub for the latest release 5 times rather than once.
+  - `cli`'s job has the repository leave `MINT_NOTES_FILE` out of the clean check and the unmoved check (`gitrepo.Repo.LeaveOut`).
+  - The help, `version.Check`'s fix and `appstore`'s no-version fix name `MINT_NEW_VERSION`.
+- **mint's files:** `internal/mintcfg` (`.mint.toml`'s `version_file` and `version_pattern`, `Unversioned`) and `gitrepo.BookkeepingOnly`, which read the tag's `.mint.toml` and allowed `CHANGELOG.md`, `.mint.toml` and the version file's version line between the build and the tag. The project's own list replaces them (§9.5).
+- **The tap's dispatch,** whole:
+  - `github`'s `Dispatch`, `Runs`, `RunState`, `FailedLog`, `Contents`, `Readable` and `Latest`;
+  - `tap`'s `Payload`, `NewDispatch`, `RunTitle`, `MaxRendered` and its 48,000-byte cap, which only a dispatch needed;
+  - `release`'s teller: finding the run, watching it, and reading a superseded release from its log;
+  - fakemac's `gh_tap.go`;
+  - `account.toml`'s `tap.repo`, `tap.workflow` and `tap.event`, and `[output.formula]` and `[output.cask]`'s `repo`;
+  - exit 4 for the tap's run. Exit 4 stays for Apple's notarising and processing.
+- **The tap's workflows,** once nothing sends to them (slice O): `write-formula.yml` with `scripts/write-formula` and its test, and `update-formula.yml`'s branches for the tools press releases.
+
+**Stays:**
+- Every block's own code: `devid`, `appstore`, `archive`, `codesign`, `notary`, `gatekeeper`, `keychain`, `work`, the worktree build, and `release`'s fits, rebuild and never-replace rules.
+- `tap.Render`, its checks of a rendered file, and `tap.Patch` for a schema 1 tag's file.
+- testguard still clears `MINT_*` before the tests: it keeps them from a mint shell's environment, and reads nothing.
+- **Schema 1,** read and translated as §2.5 says, frozen. It has no process, so `press run` refuses it (§9.4), but every block run alone takes it, as `press sign --dev <folder>` in sitrep's and spaceman's build scripts and the smoke test's sweep need, and a rebuild of an old tag reads it. `press check` checks it by its route, as today, but for the tap, which the Python press tells.
+
+### 9.2 The config
+
+#### processes.toml
+
+`~/.config/press/processes.toml`, or `$PRESS_CONFIG_DIR/processes.toml`, beside `account.toml`. The same on every Mac, and kit-config holds it.
+
+```toml
+# press's processes: named sets of workflows, each an ordered list of
+# blocks. A project picks one by name in its .press.toml.
+schema = 2
+
+# A command-line tool: built, signed, notarised and kept before the tag;
+# put on the GitHub release and the tap's formula after it.
+[go-tool]
+prepare = ["build", "sign", "notarise", "staple", "verify", "package", "sum", "keep"]
+publish = ["github-release", "tap"]
+
+# A Mac app shipped as a cask: the same blocks today, apart so either can
+# change alone.
+[mac-app]
+prepare = ["build", "sign", "notarise", "staple", "verify", "package", "sum", "keep"]
+publish = ["github-release", "tap"]
+
+# An iOS app: archived and kept before the tag, sent to TestFlight after it.
+[ios-app]
+prepare = ["archive", "keep"]
+publish = ["testflight"]
+```
+
+| Key | Type | Rule |
+|---|---|---|
+| `schema` | integer | required, `2` |
+| `[<process>]` | table | the process's name, `^[a-z0-9][a-z0-9-]*$` |
+| `<process>.<workflow>` | list of strings | the workflow's name, `^[a-z0-9][a-z0-9-]*$`; at least one block; each a block press has (§9.3), once |
+
+- The file is optional. A project that names a process fails without it, exit 3: "<project>'s .press.toml names process go-tool, and ~/.config/press has no processes.toml".
+- A process the project names that the file lacks fails, exit 3: "~/.config/press/processes.toml has no process go-tool, which <project>'s .press.toml names", with the fix naming the processes it has.
+- Unknown keys are refused, as in every file press reads. Order rules (§9.3) are checked once a project picks the process, since some depend on what it builds.
+- **Call:** a process holds blocks alone. Nothing in it says what's built, so one process serves every project of its kind.
+
+#### .press.toml, schema 2, redefined
+
+Schema 2 changes in place: no project uses it yet. Its keys from §2.4 stay, but `[output.formula]` and `[output.cask]` lose `repo` (the account's `[tap]` says where the tap is). These are added:
+
+| Key | Type | Default | Rule |
+|---|---|---|---|
+| `process` | string | none | names a process in `processes.toml`; not with `[workflows]` |
+| `[workflows]` | table of lists | none | `<workflow> = [<block>, …]`, as in `processes.toml`; not with `process` |
+| `tag` | string | `"v{version}"` | the release's tag: `{version}` exactly once, every other character among `A-Za-z0-9._/-` |
+| `bookkeeping` | list of entries | `[]` | the files a release may change between the build and the tag (§9.5). Each entry is a path, which may change whole, or `{ path = "…", line = "…" }`, whose file may change only on the lines `line` matches. Each path relative, inside the repo, free of `..` and globs, listed once, and never `.press.toml`; a `line` holds `{version}` exactly once, on one line, and names a file, not a folder. |
+
+```toml
+# How press builds and ships the project. Its process is the user's
+# go-tool (processes.toml); the version comes on the command line, as
+# press run prepare 1.2.3.
+schema = 2
+name = "example"
+process = "go-tool"
+
+# The release's tag: v1.2.3.
+tag = "v{version}"
+
+# What the release tool commits between the build and the tag. A tag that
+# changes nothing else publishes the kept build; anything else is built
+# again from the tag. The version file may change on its version line alone.
+bookkeeping = [
+  "CHANGELOG.md",
+  ".mint.toml",
+  { path = "internal/buildinfo/version.go", line = 'const Version = "{version}"' },
+]
+
+[binary]
+kind = "go"
+identifier = "com.example.tool"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -trimpath -ldflags "-s -w -X main.version={version}" -o {out} ./cmd/example'
+version = "example version {version}"
+
+[package]
+name = "example_{version}_{os}_{arch}.tar.gz"
+checksums = "example_{version}_checksums.txt"
+
+[output.formula]
+```
+
+A project writing its own lists, in place of `process`:
+
+```toml
+[workflows]
+prepare = ["build", "sign", "notarise", "staple", "verify", "package", "sum", "keep"]
+publish = ["github-release"]
+```
+
+Rules, each refused with exit 3 and its file and key named:
+- **`process` or `[workflows]`, never both.**
+  - **Call:** a project takes a process whole or writes its own. One that overrides a single workflow of a named process would read as two files at once, and `press check` couldn't say simply where it came from.
+- **Neither is allowed.** Such a project has no process: every block runs alone, and `press check` says `process  none: press run has nothing to run`.
+- **A formula or cask output** needs a workflow holding `tap`, and `tap` needs one of them. An output nothing ships is a mistake, not a choice.
+- **The name `taps`** is refused: `<cache>/taps` holds the taps' clones (§9.6).
+
+#### account.toml's [tap]
+
+```toml
+[tap]
+# The Homebrew tap the tap block pushes a formula or cask to. press keeps
+# its own clone of it in the cache, and pushes as this Mac's git does.
+url = "git@github.com:example/homebrew-tap.git"
+# Where each file lives in the tap. {token} is the output's token.
+# formula = "Formula/{token}.rb"
+# cask = "Casks/{token}.rb"
+```
+
+| Key | Type | Default | Rule |
+|---|---|---|---|
+| `tap.url` | string | required if `[tap]` is there | a URL git clones: `git@<host>:<path>`, `ssh://`, `https://`, or an absolute path, as the smoke test's bare repo is |
+| `tap.formula` | string | `"Formula/{token}.rb"` | a path in the tap, relative, free of `..`, with `{token}` exactly once |
+| `tap.cask` | string | `"Casks/{token}.rb"` | as `tap.formula` |
+
+- `[tap]` is optional. A project whose process holds `tap` fails `check` and the block without it, saying what to add.
+- The tap's clone is `<cache>/taps/<tap>`, `<tap>` being the URL's last part without `.git`, as `homebrew-tap`.
+
+#### Where a run reads each
+
+- **The process, the tag pattern and the bookkeeping the clean check leaves out** come from the config of the commit the run starts from: HEAD's, or the ref's for a build of a ref, as `press check` and a build read it today.
+- **What a release built and ships, and the bookkeeping its tag may change,** come from the tag's config where the tag holds one, else HEAD's, as today's upload reads them. A schema 1 tag lists no bookkeeping, so a kept build of it fits only a tag that changes nothing since.
+- **A rebuild of a tag** runs the blocks of HEAD's process (§9.3, the build workflow) on the tag's config. The process says how this Mac releases now; the tag says what the release is.
+
+### 9.3 The blocks
+
+| Block | Route | Takes | Makes | Today's code |
+|---|---|---|---|---|
+| `build` | Developer ID | the version, the commit (HEAD or the ref) and its config, `worktree_include` | the worktree; the apps and binaries in `work/out`, checked; `state.json` | `pipeline/tree.go` and `devid.Build` with `devid.Embed`: today's build step on the Developer ID route |
+| `sign` | Developer ID | what's built, or a folder | each part signed; `notarised` emptied | `devid.Sign`, `devid.SignFolder` |
+| `notarise` | Developer ID | the signed parts | Apple's acceptance; `notarised` set | `devid.Notarise` |
+| `staple` | Developer ID | the notarised apps | each shipped app stapled | `devid.Staple` |
+| `verify` | Developer ID | what's built, or a folder | nothing: it fails on what's wrong | `devid.Verify`, `devid.VerifyFolder` |
+| `package` | Developer ID | the signed parts | the archives in `dist`, checked unpacked | `devid.Package` |
+| `sum` | Developer ID | the archives | the checksums file, or a `.sha256` each | `devid.Sum` |
+| `keep` | both | `dist` | `<cache>/<name>/<version>`, with `commit`, `notarised`, `included` and `built-by`; old releases pruned | `devid.Keep` and `appstore.Keep`, by route |
+| `archive` | App Store | the version (or the project's own, for a test build), the commit, `worktree_include` | the `.xcarchive` and `.ipa` in `dist`, the signer checked | `appstore.Build`: today's build step on the App Store route |
+| `github-release` | Developer ID | the version, the tag, what's kept (§9.5) | the archives and sums on the tag's GitHub release; the sums as published, for `tap` | `release.Upload`, without telling the tap |
+| `tap` | Developer ID | the version, the sums `github-release` published or the kept release's, the template from the release's commit | the tap's file, pushed (§9.6) | `release.Tell`, rewritten; `tap.Render`, `tap.Patch` |
+| `testflight` | App Store | the version, the tag, the kept archive (§9.5) | the build uploaded, and processed by Apple | `appstore.Upload` |
+
+**Where a block splits or merges what's there:**
+- Today's `build` splits by route: `build` is Developer ID's, `archive` the App Store's. `press build` on an App Store project fails, pointing to `press archive`.
+- `upload` splits three ways: `github-release` and `tap` on the Developer ID route, `testflight` on the App Store's. `release.Upload` no longer calls the tap.
+- `keep` merges the two routes' keeps into one block. **Call:** Lee's list puts `keep` with Developer ID, but an App Store release is kept between its archive and its upload just the same, so the block serves both, dispatching on the route as the code does today.
+- `prepare` becomes a workflow of the user's, and `check`'s items follow the blocks a process holds (below).
+
+**Order rules,** checked when a project's process is resolved, each refused with exit 3, naming the file, the workflow and the block:
+1. **Each block once in a workflow,** and each of the project's route: `archive` and `testflight` only on an App Store project; `build`, `sign`, `notarise`, `staple`, `verify`, `package`, `sum`, `github-release` and `tap` only on a Developer ID one; `keep` on either.
+2. **Blocks keep their chain's order,** any of them left out:
+   - Developer ID: `build`, `sign`, `notarise`, `staple`, `verify`, `package`, `sum`, `keep`, `github-release`, `tap`;
+   - App Store: `archive`, `keep`, `testflight`.
+
+   So no notarise before sign, no publishing before keep, no tap before the release it points at.
+3. **A workflow that builds** (it holds `build` or `archive`) **holds everything its blocks need,** each before it:
+
+   | Block | Needs |
+   |---|---|
+   | `sign` | `build` |
+   | `notarise` | `sign` |
+   | `staple` | `notarise` |
+   | `verify` | `sign`; `staple` where an app ships |
+   | `package` | `sign`; `staple` where an app ships |
+   | `sum` | `package` |
+   | `keep` | `sum` and, where anything is notarised (`Project.NeedsNotarising`), `notarise`; on the App Store route, `archive` |
+   | `github-release`, `tap`, `testflight` | `keep` |
+
+   A workflow that doesn't build works on what's built or kept, as each block run alone does, and only rules 1 and 2 apply to it.
+4. **A process that publishes** (any workflow holds `github-release`, `tap` or `testflight`) **has exactly one workflow that builds and keeps.** Its blocks up to `keep` are the **build workflow**, which press runs again from a tag whose kept build doesn't fit (§9.5).
+5. **Outputs and blocks agree:** `tap` needs a formula or cask output, and a formula or cask output needs `tap` (§9.2).
+
+**Check items follow the blocks.** `press check` runs the items of every block of the process, once each; `press run` runs those of the workflow's blocks quietly before its first block, and a rebuild those of the build workflow:
+
+| Item | Applies |
+|---|---|
+| tools on PATH | `git` in a project; then each block's own: `build` `go` (a go binary) or `lipo` (an other); `sign` `codesign` and `security`; `notarise` and `staple` `xcrun`; `verify` `codesign`, `xcrun`, `spctl`, `xattr` and `ditto`; `package` `tar`, `ditto` and `plutil`; `github-release` `gh`; `archive` `xcodebuild`, `xcrun`, `security`, `codesign` and `plutil` |
+| keychain, Developer ID, trial signing | `sign`, and `build` where an app is embedded, as the build signs it |
+| notary sign-in | `notarise` |
+| App Store Mac | `archive` |
+| GOFLAGS | `build`, with a go binary |
+| config | in a project, with the process lines below |
+| App Store app | `archive`, `testflight` |
+| checkout | a process that builds: clean but for the bookkeeping, and the tag free |
+| worktree files | `build` or `archive`, with `worktree_include` given |
+| github | `github-release`: `origin` names a GitHub repository (§9.7) |
+| tap | `tap`: the tap answers, and the template fills (§9.6) |
+
+- Outside a project, `press check` checks the Mac as today: the tools, the keychain, the Developer ID identity, the trial signing and the notary sign-in.
+- A schema 1 project, with no process, is checked by its route as today, but for the tap item.
+- A schema 2 project with no process gets the config, checkout and worktree items alone.
+
+### 9.4 The commands
+
+| Command | Arguments | Does |
+|---|---|---|
+| `press check` | `[<version>]` | Checks the Mac and, in a project, its config, its process and its checkout, with the items of every block its process holds. It changes nothing. |
+| `press run` | `<workflow> <version> [<ref>] [--dry-run]` | Runs a workflow of the project's process, its blocks in order. |
+| `press build` | `[<version> [<ref>]]` | The `build` block alone. |
+| `press sign`, `press verify` | `[--dev] [<folder>]` | As today. |
+| `press notarise`, `press staple`, `press package`, `press sum`, `press keep` | | As today, on what's built. |
+| `press archive` | `[<version> [<ref>]]` | The `archive` block alone. With no version, a test build of the project's own `MARKETING_VERSION`, with no tag, as today's `press build` of an App Store project. |
+| `press github-release` | `<version> [--dry-run]` | The `github-release` block alone. |
+| `press tap` | `<version> [--dry-run]` | The `tap` block alone. |
+| `press testflight` | `<version> [--dry-run]` | The `testflight` block alone. |
+| `press version`, `press help` | | As today. |
+
+**`press run`:**
+1. It needs a project whose config, at HEAD or the ref, is schema 2 with a process. Schema 1 fails, exit 3: "<file> is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)". A schema 2 project with no process fails the same way, naming `process` and `[workflows]`.
+2. A workflow the process lacks is a usage error, exit 2, naming the ones it has.
+3. The version is required, checked as today, and its tag is the project's `tag` filled. A ref is allowed only for a workflow that builds; for any other it's a usage error.
+4. The release's log opens, as today's verbs share it.
+5. **A workflow that builds** holds the work folder, runs its check items quietly, then each block in order. A failure once the build began drops what this run built, as `prepare` did.
+6. **A workflow that doesn't build** runs its check items quietly, then each block. A publishing block that must build the tag again runs the build workflow, holding the work folder for it, as today's upload did.
+7. **`--dry-run`** is the publishing blocks': a workflow holding any other block refuses it, as a usage error. Each publishing block says what it would do, and sends, pushes and uploads nothing.
+8. Blocks hand each other what they made through the job: the version, the tag, the commit, and the sums `github-release` published, which `tap` fills the formula with.
+
+**`press check`** adds the process to the project's block:
+
+```
+example
+  config            schema 2 from HEAD, abc1234: example for darwin/arm64, darwin/amd64; formula
+  process           go-tool, from ~/.config/press/processes.toml
+    prepare         build, sign, notarise, staple, verify, package, sum, keep
+    publish         github-release, tap
+  tag               v1.2.3
+  bookkeeping       CHANGELOG.md, .mint.toml, internal/buildinfo/version.go
+  checkout          clean at abc1234, but for the bookkeeping; v1.2.3 is free
+  github            example/example, from origin
+  tap               example/homebrew-tap, Formula/example.rb from packaging/homebrew/example.rb
+```
+
+A project's own lists say `process           its own, from .press.toml`.
+
+**A mint hook** passes the version, as mint runs each hook with `sh -c`:
+
+```toml
+[release.hooks]
+preflight = ['press check "$MINT_NEW_VERSION"']
+pre_tag = ['press run prepare "$MINT_NEW_VERSION"']
+post_release = ['press run publish "$MINT_NEW_VERSION"']
+```
+
+**Exit codes** stay as §1.4 has them, but 4 no longer covers the tap's run: the tap block's push ends within the run.
+
+### 9.5 The reuse rule
+
+- **A kept build fits the tag** when it's whole (its commit, its sums, each archive matching, `notarised` where needed), its commit is an ancestor of the tag, and `git diff` between them changes nothing beyond the tag's `bookkeeping`:
+  - **a path** may change whole, and a listed folder covers what it holds;
+  - **a path with a line pattern** may change only on the lines the pattern matches, and only to the release's version. With the version blanked from each matching line, the file at the build's commit and at the tag read the same, byte for byte; the tag's file holds at least one matching line, each reading the pattern filled with the release's version. A file that's added or removed between them, or a pattern matching no line at the tag, doesn't fit.
+  - **How a line matches:** the pattern's text before `{version}`, then the version, then its text after; with nothing after, the version runs to the end of the line. It's `mintcfg.Unversioned`'s reading, made the project's own.
+- **Where it fits,** `github-release` and `testflight` publish it. **Where it doesn't,** they build the tag again with the build workflow (§9.3, rule 4) and check that build the same way before publishing, under today's rules: none if the release lists any of what press would upload, and a published file never replaced.
+- **None by default:** with no `bookkeeping`, any change since the build builds the tag again.
+- **The clean check and the unmoved check** leave the run's `bookkeeping` out, in place of `MINT_NOTES_FILE`: `git status` excludes each path as `:(top,literal,exclude)<path>`, and a path with a line pattern is then compared by itself, its working copy against HEAD's with the version blanked, so it may differ on its version line alone. So the files a release tool writes before the tag don't fail a build of HEAD, and a release tool's notes file in the checkout is listed there or kept out of it.
+- **Call (the orchestrator's, 30 Nov, within decision 11):** a `bookkeeping` entry may carry a line pattern. Lee settled that the project lists the files a release may change. Listed whole, a version file that is also build settings (spaceman's `project.pbxproj`, Ferry's `.xcconfig`) would let a settings change on a commit between an older kept build and the tag publish that older build. The pattern is the project's own words, as `version_pattern` was mint's, so press still knows no release tool. Every project whose `.mint.toml` names a `version_file` lists it in the pattern form (§2.7).
+
+### 9.6 The tap block
+
+1. **A pre-release** leaves the tap, said, as today.
+2. **The clone,** `<cache>/taps/<tap>`, held with a lock as a work folder is, so two releases on one Mac never share it at once:
+   - **None there:** `git clone <url> <clone>`.
+   - **Damaged:** it isn't a repository whose top is the clone, or `origin` isn't `tap.url`, or a reset or clean below fails. It's deleted and cloned again, once.
+   - **Each use:** `git fetch --prune origin`; the default branch from `git ls-remote --symref origin HEAD`; then `git checkout --force -B <branch> refs/remotes/origin/<branch>`, `git reset --hard refs/remotes/origin/<branch>` and `git clean -ffdx`. A fetch that fails fails the block, naming the tap: it's the network or the key, not a damaged clone.
+3. **The tap never goes back a version.** Where the tap's file holds `version "<v>"` newer than the release's, the release was superseded: said, and the tap left. A file of the token in the other folder (a formula where a cask is written) is refused, as the workflow refused it.
+4. **The file:** the template from the release's commit, filled with the sums (§9.4, step 8), or, for a schema 1 tag, the clone's file patched. Then `tap`'s checks: the version line, the class or cask line, the token, every Mac sum used. The size cap goes with the dispatch.
+5. **Write, then compare:** the whole file is written and staged. `git diff --cached --quiet` passing means the tap holds it already: said, and done.
+6. **A dry run** prints `git diff --cached`, then resets the clone, and pushes nothing.
+7. **Commit and push:** `git commit -m "Update <token> <formula|cask> to <version>"`, then `git push --porcelain origin HEAD:refs/heads/<branch>`.
+8. **A rejected push** (`[rejected]` for a non-fast-forward or fetch first) goes back to the fetch and reset, then 3 to 7 again: up to 5 tries in all, a second or two apart with jitter. Never a merge or a rebase. Any other push failure fails at once.
+9. **Every failure** says the release is uploaded and `press tap <version>` finishes it.
+
+- **Call:** press commits and pushes as this Mac's git does: the user's name, email and signing settings, and the URL's credentials (an ssh key in the agent, or gh's credential helper). `Exec` gives git no terminal, so a credential that would ask fails at once, saying so.
+- **Call:** `ruby -c` isn't run. It needs a Ruby press doesn't own. The template is proven byte for byte when a project moves (slice M), and `tap`'s checks catch the lines the tap needs.
+- **`press check`'s tap item:** `git ls-remote --symref <url> HEAD`, which reads and changes nothing, then the template filled with stand-in sums, as today.
+
+### 9.7 github-release
+
+- **The repository is the project's own,** read from `git remote get-url origin`: `git@github.com:<owner>/<name>`, `ssh://git@github.com/<owner>/<name>` or `https://github.com/<owner>/<name>`, with or without `.git`. Any other is refused, naming the URL. Every `gh release` call names it with `-R <owner>/<name>`, rather than leaving gh to guess among remotes.
+- Today's rules carry over whole (§4.4 steps 1 to 6 and §8, the release review): the release must exist, with the `gh release create <tag> --verify-tag` fix, as making a release, its title and notes is the release tool's; nothing is replaced, judged by bytes; a release that lists every asset is read, never built.
+- It hands `tap` the sums as published: the kept archives' where they went up, or the downloaded ones' where the release served them already.
+
+### 9.8 The slices
+
+| ID | Slice | Repo | Depends on | When |
+|---|---|---|---|---|
+| BB1 | Processes and the config | press | none | first, alone |
+| BB2 | The reuse rule from the config | press | BB1 | in parallel with BB3 and BB4 |
+| BB3 | The tap block pushes its own file | press | BB1 | in parallel with BB2 and BB4 |
+| BB4 | The version from the command line, and the tag pattern | press | BB1 | in parallel with BB2 and BB3 |
+| BB5 | The blocks as commands, and `press run` | press | BB2, BB3, BB4 | last, alone |
+| BB6 | The real `processes.toml` and `account.toml`'s `[tap]` | kit-config | BB1, BB3 merged | with BB3's merge, at Lee's word; may run beside BB5 |
+
+BB2, BB3 and BB4 touch disjoint files but for one line each in `internal/cli/verbs.go` (BB2 the notes file's leaving-out, BB3 `UnderMint`), and BB2 and BB4 each change one function of `internal/pipeline/run.go` and add to `internal/version` (BB2 a file of its own for `Line`, BB4 `version.go`). The second to merge resolves them.
+
+#### BB1: Processes and the config
+
+- **Scope:**
+  - `internal/process`, new, in depguard's domain: the blocks (`Block`, typed, with each one's route and needs, as data), `Workflow{Name string; Blocks []Block}`, `Process{Name, Source string; Workflows []Workflow}`, `Resolve(p config.Project, ps config.Processes) (Process, error)` with the order rules of §9.3, and `Process.BuildWorkflow()`.
+  - `internal/config`: `LoadProcesses(dir, home string) (Processes, error)`; `.press.toml` schema 2's `process`, `[workflows]`, `tag` and `bookkeeping`, and the name `taps` refused; `Project.Process`, `Project.Workflows`, `Project.Tag`, `Project.Bookkeeping []Bookkeeping` (`Bookkeeping{Path, Line string}`, `Line` "" for a whole path). Schema 1 leaves them zero.
+  - `version.Tag(pattern, version string) string`.
+  - `internal/config/testdata/v2/` gains each project's `process` and `bookkeeping` (§2.7); `testdata/processes.toml`.
+  - testguard watches the real `processes.toml` as it does `account.toml`; `.golangci.yml`'s depguard domain gains `internal/process`.
+- **Files:** those listed, with their tests. Nothing calls `Resolve` yet.
+- **Depends on:** nothing.
+- **Tests:**
+  - `TestLoadProcesses_ReadsEachProcess`, `TestLoadProcesses_NoFileIsNoProcesses`, `TestLoadProcesses_Refusals` (no schema, a bad process or workflow name, a workflow not a list of strings, an empty workflow, an unknown block, a block twice);
+  - `TestLoadProject_ReadsTheProcessKeys`, and `TestLoadProject_RefusesV2` gains rows: `process` with `[workflows]`, a tag without `{version}` or with it twice, a tag with a character outside the rule, a bookkeeping path absolute, with `..`, a glob, twice or `.press.toml`; a bookkeeping table with a key but `path` and `line`, a `line` without `{version}`, with it twice or holding a newline; the name `taps`;
+  - `TestResolve_ANamedProcess`, `TestResolve_TheProjectsOwnWorkflows`, `TestResolve_SaysWhereItCameFrom`, `TestResolve_ANamedProcessTheFileLacks`, `TestResolve_NoProcessesFile`;
+  - `TestResolve_OrderRules`, a table, each message pinned: a block of the other route; notarise before sign; tap before github-release; a building workflow without sum before keep; one without notarise where something's notarised; one without staple before package where an app ships; github-release after build without keep; a publishing process with no workflow that builds and keeps, and with two; tap without a formula or cask output; a formula output no workflow taps;
+  - `TestResolve_AWorkflowThatDoesntBuildIsCheckedForOrderAlone`;
+  - `TestBuildWorkflow_IsTheOneThatBuildsAndKeepsUpToKeep`;
+  - `TestTag_FillsThePattern`.
+- **Decisions:** §9.2, and §9.3's order rules.
+
+#### BB2: The reuse rule from the config
+
+- **Scope:**
+  - `internal/version`: `Line`, a line pattern holding `{version}`, with `Blank(text)`, the text with the version blanked from each line it matches, and `Holds(text, version)`, whether the text has at least one matching line and each reads that version. `mintcfg.Unversioned`'s reading, moved and made generic.
+  - `internal/gitrepo`: `BookkeepingOnly` and `versionLineOnly` go; `Beyond(ctx, commit, tag, version string, bookkeeping []config.Bookkeeping) (why string, err error)` says what the tag changes beyond the list (§9.5): through `ChangedBeyond` for every path, then, for each path with a line pattern that changed, both sides read with `Show` and compared blanked, and the tag's checked to hold the version. `LeaveOut(bookkeeping []config.Bookkeeping)` takes the run's bookkeeping, relative to the repository's top, in place of one notes file; `Clean` excludes each path, then compares each path with a line pattern, working copy against HEAD's, blanked.
+  - `internal/mintcfg` is deleted, and leaves `.golangci.yml`'s domain.
+  - `release/fits.go` and `appstore/fits.go` call `Beyond` with the tag's config's `bookkeeping`.
+  - The repository leaves the bookkeeping out once the run's config is read (`pipeline`'s `useProject`), and `cli`'s job no longer reads `MINT_NOTES_FILE`.
+  - `CLAUDE.md`'s lines on `mintcfg`, `version` and `gitrepo`.
+- **Files:** those listed, with their tests, `internal/version/line.go` the version package's alone; `internal/cli/notes_test.go` goes, its cases moving to the checkout's.
+- **Depends on:** BB1.
+- **Tests:**
+  - `TestLine_BlanksTheVersionOnEachMatchingLine` (a pattern with text after `{version}` and one without), `TestLine_HoldsTheVersionOnEveryMatchingLine`, `TestLine_MatchingNoLineHoldsNothing`;
+  - `TestBeyond_ATagChangingOnlyBookkeepingFits`, `TestBeyond_AnythingElseNamesWhatChanged`, `TestBeyond_NothingListedMeansAnyChange`, `TestBeyond_AListedFolderCoversWhatItHolds`, `TestBeyond_AWholePathMayChangeWhole`;
+  - `TestBeyond_ALinePatternAllowsTheVersionLineAlone`, `TestBeyond_ALinePatternRefusesAnotherLineChanged` (naming the file), `TestBeyond_ALinePatternRefusesAnotherVersion`, `TestBeyond_ALinePatternMatchingNoLineAtTheTagDoesntFit`, `TestBeyond_AFileAddedOrRemovedUnderALinePatternDoesntFit`;
+  - `TestClean_LeavesTheBookkeepingOut` (argv pinned, each path literal), `TestClean_ALinePatternFileMayDifferOnItsVersionLineAlone`, `TestClean_ALinePatternFileDifferingElsewhereIsAChange`, `TestEnsureUnmoved_ABookkeepingChangeIsNone`;
+  - `TestFits_ATagChangingOnlyBookkeepingFits` and `TestFits_ASchema1TagListsNone`, in `release` and `appstore`;
+  - `TestUpload_ATagChangingOnlyBookkeepingPublishesWhatsKept`, `TestUpload_ATagChangingMoreBuildsItAgain`, end to end through `cli.Run`;
+  - `TestCheck_TheCheckoutLeavesTheBookkeepingOut`, and that `MINT_NOTES_FILE` set leaves nothing out.
+- **Decisions:** §9.5.
+
+#### BB3: The tap block pushes its own file
+
+- **Scope:**
+  - `internal/taprepo`, new: the tap's clone (lock, clone, ready, damaged and cloned again), writing the file, the commit and the push with its bounded retry, and the dry run's diff (§9.6), all through the runner.
+  - `internal/config`: `account.toml`'s `[tap]` as §9.2 (`url`, `formula`, `cask`), `Tap.File(kind, token)`; `TapFor` goes; `[output.formula]` and `[output.cask]` lose `repo`.
+  - `internal/tap`: `payload.go` goes; `File` and `MaxRendered` go; `Render`, `Patch` and the file's checks stay.
+  - `internal/release`: `tell.go` rewritten on `taprepo` (§9.6 steps 1 to 9), the tap's version read from its file in place of GitHub's latest release, `UnderMint` gone from `job` and `cli`; `tapfile.go`'s `CheckTap` with `ls-remote`, and a schema 1 tag's file read from the clone. `release.Upload` still calls `Tell`, so this slice stands without BB5.
+  - `internal/github`: `dispatch.go`, `runs.go`, `contents.go` and `Latest` go.
+  - `internal/fakemac`: `gh_tap.go` goes; `git_tap.go`, a tap remote the fake git clones, fetches, lists and pushes to, refusing a push behind its tip, dispatched from `git.go`.
+  - The smoke test: the tap dry run diffs against a bare repository in the smoke folder, named by a `[tap] url` in its copied `account.toml`; `TestSmoke_TapDispatchRoundTrip` goes for `TestSmoke_TapPushesToABareRepo`, run by default with no network; `SMOKE_TAP=1` becomes a dry run against the real tap, fetched and diffed, nothing pushed. `scripts/smoke`'s notes.
+  - `CLAUDE.md`'s lines on `tap`, `github`, `release`, the exit-4 seam and the new package.
+- **Files:** those listed, with their tests, and `internal/config/{account.go, project.go, project2.go}`'s tap lines alone.
+- **Depends on:** BB1, for `project2.go`.
+- **Tests:**
+  - `TestLoadAccount_ReadsTheTap`, `TestLoadAccount_TheTapsPathsDefault`, and `TestLoadAccount_Refusals` gains: no url, a path without `{token}`, an absolute or `..` path, the old `repo`, `workflow` and `event` (unknown keys);
+  - `TestClone_ClonesWhereThereIsNone`, `TestClone_EachUseFetchesThenResetsAndCleansToTheDefaultBranch` (argv pinned), `TestClone_ADamagedCloneIsClonedAgain` (not a repository, another origin, a reset failing), `TestClone_AFetchThatFailsFailsAndKeepsTheClone`, `TestClone_IsHeldWhileInUse`;
+  - `TestPush_WritesCommitsAndPushesTheWholeFile`, `TestPush_AFileThatMatchesCommitsNothing`, `TestPush_ARejectedPushIsRedoneFromTheFreshTip`, `TestPush_GivesUpAfterFiveTries` (synctest), `TestPush_NeverMergesOrRebases`, `TestPush_AnyOtherFailureFailsAtOnce`, `TestPush_DryRunShowsTheDiffAndPushesNothing`;
+  - `TestTell_ANewerVersionInTheTapLeavesIt`, `TestTell_APrereleaseLeavesTheTap`, `TestTell_TheTokenInTheOtherFolderIsRefused`, `TestTell_PatchesASchema1TagsFileFromTheClone`, `TestTell_AFailureSaysTheReleaseIsUploadedAndHowToFinish`, `TestTell_ReadsNoMintVariable`;
+  - `TestCheckTap_ReachesTheTapAndFillsTheTemplateWritingNothing`.
+- **Decisions:** §9.6. homebrew-tools doesn't change here: `write-formula.yml` retires in O.
+
+#### BB4: The version from the command line, and the tag pattern
+
+- **Scope:**
+  - `version.Resolve` goes. Every verb takes the version given and fills the project's `tag` (BB1's `version.Tag`); with none, `check` checks without one, a Developer ID build fails "no version", and an App Store build takes the project's own, with no tag (`appstore.ReleaseVersion`).
+  - The fixes and the help name the command line, never `MINT_NEW_VERSION`: "no version" says "give it, as press prepare 1.2.3" (BB5 makes it `press run prepare 1.2.3`).
+  - press's `.mint.toml`: pre_tag's `go run ./cmd/press check` becomes `go run ./cmd/press check "$MINT_NEW_VERSION"`. The Python press's `press check`, `press prepare` and `press upload` hooks stay as they are: it releases 0.1.0, and reads mint's variables itself.
+  - The help's golden files, and `CLAUDE.md`'s lines on `version` and Releasing.
+- **Files:** `internal/version`, `internal/appstore/version.go`, `internal/pipeline/run.go`'s version and tag resolving, `internal/cli/help.go` and its golden files, `.mint.toml`, with their tests.
+- **Depends on:** BB1.
+- **Tests:**
+  - `TestTag_IsTheProjectsPatternFilled` (the default `v{version}` and another);
+  - `TestCheck_TakesTheVersionGivenAlone` and `TestPrepare_ReadsNoMintVariable` (`MINT_NEW_VERSION` and `MINT_VERSION_TAG` set in the getenv, and ignored);
+  - `TestReleaseVersion_GivenElseTheProjectsOwnWithNoTag`;
+  - `TestHelp_PinnedText`'s golden files.
+- **Decisions:** §9.4's version and tag. Check: `mint release --dry-run` reads the changed `.mint.toml`, and the hook, run by hand under `sh -c` with `MINT_NEW_VERSION=0.0.0-check`, passes.
+
+#### BB5: The blocks as commands, and press run
+
+- **Scope:**
+  - `internal/cli`: `run`, `archive`, `github-release`, `tap` and `testflight`; `prepare` and `upload` go; `build` on an App Store project points to `archive`; `cli.Verbs` to match; every help by hand, at 80 columns, with its golden file.
+  - `internal/pipeline`: the block table (each block's run, check items and whether it holds the work folder), `Run(ctx, j, workflow)`, `Alone(ctx, j, block)`, the check items by block (§9.3), `Check` saying the process, and the rebuild through the build workflow. `Plan`'s fixed tables, `Prepare` and `Upload` go.
+  - `internal/release`: `Upload` becomes the `github-release` block alone, naming the repository from `origin` (§9.7) and handing the published sums on in the job; `Tell` becomes the `tap` block, taking those sums, else the kept release's where it fits the tag, else refusing with `press run <publish> <version>`'s fix. `github.Client` gains `Repo`, passed as `-R`.
+  - `internal/appstore`: `Upload` becomes the `testflight` block.
+  - Every fix naming `press prepare` or `press upload` names the block or `press run`.
+  - The smoke test: the fixture's `.press.toml` writes its own `[workflows]`; `press run` in place of `prepare`; `scripts/smoke`'s notes.
+  - `CLAUDE.md`: what press is, the layout, the commands, Releasing.
+- **Files:** those listed, with their tests, and fixes anywhere, each named in the PR.
+- **Depends on:** BB2, BB3 and BB4.
+- **Tests:**
+  - `TestRun_EachProjectEndToEnd`, a table over the schema 2 testdata, running its prepare workflow then its publish workflow through `cli.Run` on fakemac and asctest, checking exit 0, what's kept, what's uploaded and pushed, and every command's argv in order;
+  - `TestRun_ASchema1ProjectHasNoProcess`, `TestRun_AProjectWithNoProcess`, `TestRun_AWorkflowTheProcessLacksIsUsage`, `TestRun_TheVersionIsRequired`, `TestRun_ARefOnlyForAWorkflowThatBuilds`, `TestRun_DryRunOnlyForPublishingBlocks`;
+  - `TestRun_AFailureAfterTheBuildDropsWhatItBuilt`, `TestRun_RunsOnlyTheWorkflowsCheckItems`;
+  - `TestRun_ARebuildRunsTheBuildWorkflowOnTheTagsConfig`, including a schema 1 tag;
+  - `TestBlocksAlone_MakeWhatTheirWorkflowDoes`, `TestBuild_AnAppStoreProjectPointsToArchive`;
+  - `TestCheck_SaysTheProcessAndWhereItCameFrom`, `TestCheck_ItemsFollowTheBlocks`, `TestCheck_Schema1IsCheckedByItsRouteButTheTap`;
+  - `TestGitHubRelease_NamesTheRepositoryFromOrigin`, `TestGitHubRelease_RefusesARemoteNotOnGitHub`, `TestTap_TakesTheSumsGitHubReleasePublished`, `TestTap_AloneTakesTheKeptReleaseThatFits`, `TestTap_AloneWithNothingFittingSaysToRunPublish`;
+  - `TestRawErrors_EveryOutsideFailureIsSaidInPresssWords` and `TestCLI_EveryVerbThroughTheRealDispatch`, over the new commands;
+  - `TestHelp_PinnedText`.
+- **Decisions:** §9.3, §9.4, §9.7.
+
+#### BB6: The real processes.toml and account.toml's [tap] (kit-config)
+
+- **Scope:** `macbook/home/.config/press/processes.toml` with Lee's processes (§9.2's shape), and `account.toml`'s `[tap]` as `url`, its `repo`, `workflow` and `event` gone. Pushed at Lee's word, as every kit-config change is.
+- **When:** with BB3's merge. From then the press on main refuses the old `[tap]` keys, so the real file moves before the next smoke run, or any `go run ./cmd/press` by hand.
+- **Check:** `kit apply`; `go run ./cmd/press check` passes in press's checkout and in a schema 2 project's; `scripts/smoke` passes.
+- **Depends on:** BB1 and BB3 merged.
+
+### 9.9 The rollout
+
+The order: this change (BB1 to BB6), then the README (Z), then public (P), then 0.1.0 (J). Then the Mac switches over with every project at once (K with M and L's config), press releases itself (L), and the old routes retire (O).
+
+- **Why every project moves at once:** press runs no schema 1 project, which has no process, and the Python press runs no schema 2 one. So each project's schema 2 PR is written and proven while the Python press still releases, and merged in the hour the Mac switches (K). Between the switch and a project's merge, it doesn't release.
+- **The proofs before the switch** use the installed formula by its path, `/opt/homebrew/bin/press`, which `~/bin/press` shadows until K: `brew install leeovery/tools/press` after J puts it there.
+
+The later slices of §5, as they now read:
+
+- **Z, README:** after BB5 and BB6, before P. It describes press as building blocks: the blocks, processes, the three files.
+- **P, public:** what's left is Lee's act, once Z is merged and the scan passes.
+- **J, 0.1.0:** after P, by the Python press, from the schema 1 `.press.toml`, as §6 says.
+- **M, each project to schema 2:** one PR per repo, after J: `.press.toml` as §2.7 (with `process` and `bookkeeping`), its template, and `.mint.toml`'s hooks as §9.4. The proof as before, with `/opt/homebrew/bin/press`: `press check <version>`, the template rendered byte for byte, and `press build 0.0.0-check` (`press archive` for Ferry). Merged at K.
+- **K, the switch:** kit-config declares the formula and removes the Python press, then M's PRs and L's config merge. The check as before, and `press check` passing in every project.
+- **L, press 0.2.0:** press's `.press.toml` to schema 2 (§2.7) and its hooks as §9.4, its PR merged at K. Then `./release` makes 0.2.0: the first release through `press run`, and the tap's commit "Update press formula to 0.2.0" is press's own push, made as this Mac's git user. The other projects release after it.
+- **N, tick and portal:** as before, with `process` and `bookkeeping`, and hooks as §9.4. After L.
+- **O, retire the old routes:** in homebrew-tools, `write-formula.yml`, `scripts/write-formula`, `scripts/write-formula-test` and the test workflow that runs it go; nothing has sent to them since BB3, so this part may come any time after it. `update-formula.yml`'s branches for kit, mint, switchboard, stitch, sitrep, spaceman, tick, portal and press go once each has released through press, bash-toolkit's and stitch-bash's staying. `CICD_PAT` goes from mint and switchboard (decision 7).

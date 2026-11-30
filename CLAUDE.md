@@ -5,8 +5,15 @@ Guidance for Claude Code working in this repository.
 press builds, signs, notarises and ships a project's release on a Mac. A project says what it
 builds and ships in `.press.toml`; `account.toml` and `machine.toml`, in `~/.config/press` or the
 folder `PRESS_CONFIG_DIR` names, say whose Apple and GitHub accounts it releases for and how this
-Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in pre_tag and
-`press upload` in post_release.
+Mac signs.
+
+press is becoming building blocks (`DESIGN.md` decision 11, `docs/phase-2-plan.md` §9): each
+block a command, a project's process an ordered list of them in config (`processes.toml`, or the
+project's own lists), run by `press run <workflow> <version>`. Press holds no process of its own,
+knows no release tool and reads no `MINT_*` variable; a release tool's hook passes the version,
+as `press run prepare "$MINT_NEW_VERSION"`. Until slices BB1 to BB5 land, the code is as this
+file describes it, with `prepare` and `upload`; lines marked (§9) say what changes, and each
+slice brings this file up to date as it lands.
 
 - `DESIGN.md` holds the decisions; `docs/phase-2-plan.md` is the build plan the Go press follows,
   slice by slice. Where this file and the plan differ, this file says why.
@@ -40,9 +47,9 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
 - `internal/config`: `.press.toml` in schemas 1 and 2, `account.toml` and `machine.toml`, each
   read strictly: the first unknown key in the file, or a value of the wrong type, is refused.
 - `internal/version`: versions and tags, mint's among them; plain and marketing versions; build
-  numbers.
+  numbers. (§9: the version only as given, and the tag the project's pattern filled.)
 - `internal/mintcfg`: `.mint.toml`'s `version_file` and `version_pattern`; `Unversioned`, which
-  tells mint's bookkeeping from a change.
+  tells mint's bookkeeping from a change. (§9: goes, for the project's own `bookkeeping` list.)
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
   ignored paths, diffs. Every git command runs with `LC_ALL=C`, so press reads git's words
   in English whatever the user's language; no other tool gets it.
@@ -55,6 +62,7 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
   settings once a run.
 - `internal/pipeline`: the step and check tables; `Check`, `Prepare`, a step alone and `Upload`;
   the worktree a build runs in, of the one commit whose config it read, and the files it's given.
+  (§9: the block table, `Run` of a workflow, a block alone, and check items by block.)
 - `internal/devid`: the Developer ID steps. Of a project's binaries, only the Mac's built for
   this Mac's chip is run for its version, which proves that binary's version stamp alone. Every
   other isn't run: a Mac binary is checked by its chip, and a go binary by its build info too,
@@ -69,9 +77,15 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
   binary's build info, whether this Mac is Apple silicon, and running a binary built for this
   Mac's chip for its version: no Rosetta needed.
 - `internal/archive`: making the tar.gz and zip archives, reproducibly, and unpacking them.
-- `internal/release`: Developer ID upload: fits, rebuild, upload, telling the tap.
-- `internal/tap`: rendering templates, patching schema 1 tap files, the payload.
-- `internal/github`: gh: releases, assets, latest, dispatches, runs, repo contents.
+- `internal/release`: Developer ID upload: fits, rebuild, upload, telling the tap. (§9: the
+  `github-release` and `tap` blocks; the tap pushed, never dispatched.)
+- `internal/tap`: rendering templates, patching schema 1 tap files, the payload. (§9: the
+  payload goes.)
+- `internal/github`: gh: releases, assets, latest, dispatches, runs, repo contents. (§9: releases
+  and assets alone, on the repository `origin` names.)
+- (§9, to come) `internal/process`: the blocks, their routes and needs, and a project's process
+  resolved and checked for order; `internal/taprepo`: press's own clone of the tap, its push and
+  bounded retry.
 - `internal/appstore`: the App Store steps and upload.
 - `internal/xcode`: xcodebuild: the build settings, archive and export, an archive's `Info.plist`
   and the platform its app is built for, and what xcodebuild's failures mean.
@@ -123,7 +137,8 @@ Mac signs. mint's hooks run it: `press check` in preflight, `press prepare` in p
   `password_variable` is read, every command runs through the runner's `Withhold(name)`, so no
   child, nor the build scripts Xcode logs, inherits it. A runner that isn't a
   `runner.Withholder` is refused before any command runs.
-- **A wait with an exit kind of its own** (Apple's notarising or processing, the tap's run: exit 4)
+- **A wait with an exit kind of its own** (Apple's notarising or processing, the tap's run: exit 4;
+  §9 drops the tap's run, as the tap block pushes within the run)
   counts its own time and fails with `failure.Waitingf`. It is never a context deadline passed
   through `Must`: that reads as the run's interrupt, or the command's failure, and loses exit 4.
 - **HTTP is in-process,** through the `*http.Client` main builds from a clone of
@@ -150,7 +165,8 @@ scripts/personal-data-scan  # no personal data in the files or the history
 
 `.golangci.yml` is go-quality's drop-in. Its depguard domain is `internal/config`,
 `internal/version`, `internal/mintcfg` and `internal/tap`, which never import `os/exec`,
-`net/http`, cobra, `internal/runner` or `internal/logs`. forbidigo lets `cmd/press/main.go` and
+`net/http`, cobra, `internal/runner` or `internal/logs` (§9: `internal/process` joins, and
+`internal/mintcfg` goes). forbidigo lets `cmd/press/main.go` and
 `internal/testguard` read and exit the process, and nothing else.
 
 ## House rules
@@ -166,7 +182,11 @@ scripts/personal-data-scan  # no personal data in the files or the history
   An outside tool's failure is said inside press's words (`runner.Must`). Wrap with `%w`, handle
   an error once, and pin whole messages in tests.
 - **Schema 1 is frozen.** Code that reads it changes only to fix a bug proven against a real old
-  tag. Schema 2 keys are only ever added, never renamed.
+  tag. Schema 2 keys are only ever added, never renamed, once a project uses it: until then
+  decision 11 redefines it in place (§9.2).
+- **No defaults built into press, and no block that runs an arbitrary shell command** (decision
+  11): a process is the user's config, never press's code, so per-project scripts don't creep
+  back.
 - **Comments are rare and earned:** only what the code can't say, such as a non-obvious
   constraint, or something that looks wrong but was proven right (say so). Never narration.
 - **Nothing personal, ever,** in code, tests, fixtures, docs or commit messages: the repository
@@ -230,21 +250,26 @@ Ever. Only the smoke test, build tag `smoke`, runs real tools.
 ## Releasing
 
 Releases are the maintainer's alone: never tag or release. press ships through mint
-(`./release`, made by `mint init`) and the Homebrew tap, as the other tools do.
+(`./release`, made by `mint init`) and the Homebrew tap, as the other tools do. The order
+(Lee, 30 Nov): building blocks (§9), then the README, then the repository goes public, then
+0.1.0.
 
 - `.mint.toml`'s hooks run plain `press`, whichever is on `PATH`: `press check` in preflight;
   in pre_tag `scripts/gated`, then `go run ./cmd/press check`, so the checkout's own press
   checks its release before it ships, then `scripts/smoke`, then `press prepare`; `press
   upload` in post_release. mint only warns when post_release fails, so `press upload
-  <version>`, run by hand, finishes the release.
+  <version>`, run by hand, finishes the release. The Go press reads no mint variable, so its
+  hook passes the version: `go run ./cmd/press check "$MINT_NEW_VERSION"` (slice BB4).
 - Today's Python press releases the first Go press, 0.1.0, from `.press.toml` in schema 1, the
   bootstrap form, released with `./release --set-version 0.1.0` (plain `./release` would
-  bump the untagged repo to 0.0.1), and tells the tap through its `update-formula.yml`, whose `press` branch
-  writes `Formula/press.rb`. From 0.2.0 the installed Go press releases the next, from a schema 2
-  `.press.toml` and the template `packaging/homebrew/press.rb`, through the tap's
-  `write-formula.yml`.
+  bump the untagged repo to 0.0.1), and tells the tap through its `update-formula.yml`, whose
+  `press` branch writes `Formula/press.rb`. From 0.2.0 the installed Go press releases the next,
+  from a schema 2 `.press.toml` that picks a process, with hooks `press check "$MINT_NEW_VERSION"`,
+  `press run prepare "$MINT_NEW_VERSION"` and `press run publish "$MINT_NEW_VERSION"`; its tap
+  block pushes `Formula/press.rb`, filled from `packaging/homebrew/press.rb`, to the tap itself.
 - `scripts/smoke` must leave nothing in the tree that git doesn't ignore: `press prepare`
-  runs straight after it and refuses a checkout with changes.
-- `docs/phase-2-plan.md` §6 holds the bootstrap and its recovery: for one verb, `go run
-  ./cmd/press <verb> [<args>]` from a checkout at the fix; for a whole release, the checkout's
-  press built into a folder put first on `PATH` before `./release`, which mint's hooks inherit.
+  (from 0.2.0, `press run prepare`) runs straight after it and refuses a checkout with changes.
+- `docs/phase-2-plan.md` §6 holds the bootstrap and its recovery: for one command, `go run
+  ./cmd/press <command> [<args>]` from a checkout at the fix; for a whole release, the
+  checkout's press built into a folder put first on `PATH` before `./release`, which mint's
+  hooks inherit.
