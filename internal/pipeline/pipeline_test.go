@@ -21,6 +21,7 @@ import (
 	"github.com/leeovery/press/internal/logs"
 	"github.com/leeovery/press/internal/pipeline"
 	"github.com/leeovery/press/internal/process"
+	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/work"
 )
 
@@ -1066,7 +1067,7 @@ func TestCheck_SaysAProcessOfTheProjectsOwnAndItsBookkeeping(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	signsATrialCopy(m)
-	j, said := newJob(t, m, withWorkflows(withVersionLine(kit), "prepare = [\"build\", \"sign\", \"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\nship = [\"github-release\", \"tap\"]\n"), nil)
+	j, said := newJob(t, m, withWorkflows(withVersionLine(kit), "prepare = [\"build\", \"sign\", \"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\npublish-release = [\"github-release\", \"tap\"]\ntap-alone-and-again = [\"tap\"]\n"), nil)
 
 	if err := checking(fakes()).Check(t.Context(), j); err != nil {
 		t.Fatalf("Check() error = %v", err)
@@ -1077,12 +1078,13 @@ func TestCheck_SaysAProcessOfTheProjectsOwnAndItsBookkeeping(t *testing.T) {
 		"  config            schema 2 from HEAD, aaaaaaa: kit for darwin/arm64, darwin/amd64; formula",
 		"  process           its own, from .press.toml",
 		"    prepare         build, sign, notarise, staple, verify, package, sum, keep",
-		"    ship            github-release, tap",
+		"    publish-release github-release, tap",
+		"    tap-alone-and-again  tap",
 		"  tag               v{version}",
 		"  bookkeeping       VERSION",
 		"  checkout          clean at aaaaaaa, but for the bookkeeping",
 	}
-	if got := said.lines(); !slices.Equal(got[5:13], want) {
+	if got := said.lines(); !slices.Equal(got[5:14], want) {
 		t.Errorf("Check() said\n%s\nwant the project's lines to begin\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 	}
 }
@@ -1477,4 +1479,54 @@ func onlyAdded(t *testing.T, before, after []string) []string {
 		}
 	}
 	return slices.DeleteFunc(slices.Clone(after), func(e string) bool { return slices.Contains(before, e) })
+}
+
+// A checkout holding .press.toml that HEAD doesn't, or with no commit yet,
+// is refused by press check and press run alike, saying to commit; a ref
+// whose commit holds no .press.toml is refused with no such fix.
+func TestCheckAndRun_AConfigNotCommittedSaysToCommitIt(t *testing.T) {
+	t.Parallel()
+	const commitIt = "commit .press.toml: press reads it from the commit it builds"
+	const firstCommit = "make the repository's first commit: press builds a commit, never the checkout as it stands"
+	old := strings.Repeat("b", 40)
+	tests := []struct {
+		name string
+		// tracked is HEAD's .press.toml, "" for none, beside the checkout's.
+		tracked  string
+		noCommit bool
+		ref      string
+		run      func(context.Context, *job.Job) error
+		what     string
+		fix      string
+	}{
+		{name: "press check", run: runCheck, what: "HEAD has no .press.toml, so press can't build it", fix: commitIt},
+		{name: "press run prepare", run: runPrepare, what: "HEAD has no .press.toml, so press can't build it", fix: commitIt},
+		{name: "press check, no commit yet", noCommit: true, run: runCheck, what: "HEAD names no commit to build", fix: firstCommit},
+		{name: "press run prepare, no commit yet", noCommit: true, run: runPrepare, what: "HEAD names no commit to build", fix: firstCommit},
+		{name: "press run prepare of a ref", tracked: kit, ref: "v0.9.0", run: runPrepare, what: "v0.9.0 has no .press.toml, so press can't build it"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, _ := newJob(t, m, tt.tracked, nil)
+			m.Repo.Write(".press.toml", kit)
+			m.Repo.Commits[old] = map[string]string{"README.md": "# kit\n"}
+			m.Repo.Tags["v0.9.0"] = old
+			if tt.noCommit {
+				m.On(fakemac.Argv("git", "rev-parse", "-q", "--verify", "HEAD^{commit}"), fakemac.Gives(runner.Result{Code: 1}))
+			}
+			j.Version, j.Ref = "0.9.0", tt.ref
+
+			err := tt.run(t.Context(), j)
+
+			refusedWith(t, err, tt.what, tt.fix)
+		})
+	}
+}
+
+func runCheck(ctx context.Context, j *job.Job) error { return checking(fakes()).Check(ctx, j) }
+
+func runPrepare(ctx context.Context, j *job.Job) error {
+	return (&recorder{}).tables(nil, nil).Run(ctx, j, "prepare")
 }

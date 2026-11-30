@@ -3,6 +3,7 @@ package job_test
 import (
 	"errors"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/leeovery/press/internal/config"
@@ -154,6 +155,47 @@ func TestBuildWorkflow_RefusedSayingHowToBuildByHand(t *testing.T) {
 			e, ok := errors.AsType[*failure.Error](err)
 			if !ok || e.What != tt.wantWhat || e.Fix != byHand {
 				t.Errorf("BuildWorkflow() = %v, want %q, fix %q", err, tt.wantWhat, byHand)
+			}
+		})
+	}
+}
+
+func TestFindingLines_PressChecksColumnsWrappedWithinTheWidth(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		finding job.Finding
+		width   int
+		want    []string
+	}{
+		{
+			name: "one line, as press check says it", finding: job.Finding{Label: "signing keychain", Text: "opens, first on the search list"},
+			want: []string{"  signing keychain  opens, first on the search list"},
+		},
+		{
+			name: "unwrapped however long", finding: job.Finding{Label: "tag", Text: strings.Repeat("v1.2.3 ", 12)},
+			want: []string{"  tag               " + strings.Repeat("v1.2.3 ", 12)},
+		},
+		{
+			name: "wrapped under its text", finding: job.Finding{Label: "account.toml", Text: "schema 2: team A1B2C3D4E5, App Store Connect key ABC123DEFG, tap git@github.com:acme/homebrew-tap.git"},
+			width: 80,
+			want: []string{
+				"  account.toml      schema 2: team A1B2C3D4E5, App Store Connect key ABC123DEFG,",
+				"                    tap git@github.com:acme/homebrew-tap.git",
+			},
+		},
+		{name: "a label alone", finding: job.Finding{Label: "  go-tool"}, width: 80, want: []string{"    go-tool"}},
+		{name: "text alone, under the one before", finding: job.Finding{Text: "fix: commit it"}, width: 80, want: []string{"                    fix: commit it"}},
+		{name: "a 16-rune label", finding: job.Finding{Label: "signing keychain", Text: "its text"}, want: []string{"  signing keychain  its text"}},
+		{name: "a 17-rune label, a 15-rune workflow's", finding: job.Finding{Label: "  publish-release", Text: "its text"}, want: []string{"    publish-release its text"}},
+		{name: "an 18-rune label", finding: job.Finding{Label: "an eighteen-rune-x", Text: "its text"}, want: []string{"  an eighteen-rune-x  its text"}},
+		{name: "a label past the column", finding: job.Finding{Label: "a label over eighteen", Text: "its text"}, width: 80, want: []string{"  a label over eighteen  its text"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := tt.finding.Lines(tt.width); !slices.Equal(got, tt.want) {
+				t.Errorf("%+v.Lines(%d) = %q, want %q", tt.finding, tt.width, got, tt.want)
 			}
 		})
 	}

@@ -35,6 +35,7 @@ them. `processes.toml` serves every project that picks a process from it.
 | Command | Reads |
 |---|---|
 | `press version`, `press help` | None |
+| `press agent` | All four if they're there, and needs none |
 | Any other block, run alone | `account.toml`, `machine.toml`, `.press.toml` |
 | `press check`, `press run` | Those three, and `processes.toml` |
 | `github-release`, `tap`, `testflight`, run alone | Those three, and `processes.toml` |

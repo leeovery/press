@@ -20,8 +20,11 @@ import (
 // verbs are press's verbs, each with arguments it takes.
 var verbs = []string{
 	"check", "run", "build", "sign", "notarise", "staple", "verify", "package", "sum", "keep",
-	"archive", "github-release", "tap", "testflight", "version",
+	"archive", "github-release", "tap", "testflight", "agent", "version",
 }
+
+// readsNoConfig are the verbs that run on a Mac with no config.
+var readsNoConfig = map[string]bool{"agent": true, "version": true}
 
 func TestRun_HelpGoesToStdoutAndExits0(t *testing.T) {
 	t.Parallel()
@@ -166,7 +169,10 @@ func TestRun_EveryVerbsHelpFits80Columns(t *testing.T) {
 func TestRun_EachVerbNeedsTheAccountsConfig(t *testing.T) {
 	t.Parallel()
 	var lines [][]string
-	for _, verb := range verbs[:len(verbs)-1] {
+	for _, verb := range verbs {
+		if readsNoConfig[verb] {
+			continue
+		}
 		args := []string{verb}
 		if verb == "run" {
 			args = append(args, "prepare")
@@ -263,6 +269,7 @@ func TestExecute_EachVerbIsCalledWithWhatItsCommandLineSays(t *testing.T) {
 		{args: []string{"tap", "--dry-run"}, want: called{"tap", cli.Call{DryRun: true}}},
 		{args: []string{"tap", "1.2.3", "--dry-run"}, want: called{"tap", cli.Call{Version: "1.2.3", DryRun: true}}},
 		{args: []string{"testflight", "1.2.3"}, want: called{"testflight", cli.Call{Version: "1.2.3"}}},
+		{args: []string{"agent"}, want: called{"agent", cli.Call{}}},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -443,3 +450,4 @@ func (v *recordingVerbs) Tap(_ context.Context, c cli.Call) error { return v.do(
 func (v *recordingVerbs) TestFlight(_ context.Context, c cli.Call) error {
 	return v.do("testflight", c)
 }
+func (v *recordingVerbs) Agent(_ context.Context, c cli.Call) error { return v.do("agent", c) }

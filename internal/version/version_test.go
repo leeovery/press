@@ -202,3 +202,13 @@ func TestNewer_ComparesByNumbersThenAReleaseOverItsPreRelease(t *testing.T) {
 		})
 	}
 }
+
+func TestTagPattern_IsTheProjectsElseTheDefault(t *testing.T) {
+	t.Parallel()
+	if got := version.TagPattern(""); got != version.DefaultTag {
+		t.Errorf("TagPattern(\"\") = %q, want %q", got, version.DefaultTag)
+	}
+	if got := version.TagPattern("release/v{version}"); got != "release/v{version}" {
+		t.Errorf("TagPattern(release/v{version}) = %q, want it as given", got)
+	}
+}

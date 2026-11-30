@@ -133,6 +133,10 @@ An app with `embed` ships only inside the binary. press signs it once it's built
 into the worktree at the `embed` path before the binary builds. `embed` is a path in the
 repository. press refuses an app with `embed` in a project with no `[binary]` to ship it inside.
 
+Keep the `embed` path untracked and ignored by git, with an ignored local copy for your own
+builds. A placeholder zip committed there is a change once press overwrites it, which stops a Go
+binary's build.
+
 Each `[[app.inside]]` is a part of the app. press signs the parts in the order listed and doesn't
 sort them, so list the deepest first:
 
@@ -298,6 +302,10 @@ To move a project to schema 2:
 - Turn `[tap]` into `[output.formula]` or `[output.cask]`. Commit its template at
   `packaging/homebrew/<token>.rb`, because schema 2 fills a template rather than the tap's file.
 - Make each `entitlements` and `embed` a path in the repository.
+- List in `worktree_include` each ignored file the build reads, such as a local `.xcconfig`.
+  Schema 2 builds in a fresh worktree, not in your checkout.
+- Check the tap. The Python press used the `repo` of a schema 1 `[tap]`, and press no longer
+  uses it. The tap is `[tap]` in `account.toml`, which serves every project on the Mac.
 - Turn `[appstore]` into `[xcode]` and `[output.testflight]`.
 - To use `press run`, add `process` or `[workflows]`. Without either, each block still runs
   alone.

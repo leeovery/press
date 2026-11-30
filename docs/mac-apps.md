@@ -99,6 +99,7 @@ Packaged Widget-1.4.0.zip
 ## Good to know
 
 - An app with `embed = "<path>"` ships only inside your binary. press signs it once it's built, and zips it into the worktree at that path before the binary builds. Apple notarises it beside the binary, and nothing staples it.
+- Keep the `embed` path untracked, and have git ignore it. Never commit a placeholder zip there: press overwrites it, and a changed tracked file stops a Go binary's build. Keep an ignored local copy for your own builds and tests.
 - A tool and an app can ship in one formula. Give a `[binary]` beside the `[[app]]`, and each archive holds both. The formula then installs the app, for example with `prefix.install "Widget.app"`.
 - A cask takes one archive, so the archive name holds no `{os}` or `{arch}`. The archive must hold an app that isn't embedded.
 - The Mac App Store isn't supported yet: press refuses `[output.mac_app_store]`.

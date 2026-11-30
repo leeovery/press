@@ -12,6 +12,10 @@ import (
 	"github.com/leeovery/press/internal/failure"
 )
 
+// DefaultPasswordVariable is the variable that holds the signing keychain's
+// password where machine.toml names none.
+const DefaultPasswordVariable = "APPLE_SIGNING_PASSWORD"
+
 // variableRule is an environment variable's name.
 var variableRule = regexp.MustCompile(`^[A-Za-z_][A-Za-z0-9_]*$`)
 
@@ -76,7 +80,7 @@ func LoadMachine(dir, home string) (Machine, error) {
 	m := Machine{
 		Path:             path,
 		Keychain:         signing.optStr("keychain", "~/Library/Keychains/signing.keychain-db"),
-		PasswordVariable: signing.optStr("password_variable", "APPLE_SIGNING_PASSWORD"),
+		PasswordVariable: signing.optStr("password_variable", DefaultPasswordVariable),
 		PasswordFile:     signing.optStr("password_file", ""),
 		Cache:            folders.optStr("cache", "~/Library/Caches/press"),
 		Logs:             folders.optStr("logs", "~/Library/Logs/press"),

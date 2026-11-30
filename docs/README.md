@@ -8,6 +8,8 @@ Every page, grouped by what you came to do. New to press? Start with [First rele
 - [First release](first-release.md): how to set up a Mac and a project, and ship a first release.
 - [Processes](processes.md): how to name your release steps once, and have each project pick them.
 - [Your release tool](release-tool.md): which two hooks your release tool needs, and where they go.
+- [`press agent`](commands/agent.md): what an agent runs to set press up, or change a release, for
+  you.
 
 ## Features
 

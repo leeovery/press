@@ -63,6 +63,7 @@ func NewRootCommand(verbs Verbs, out io.Writer) *cobra.Command {
 		newPublishCommand("github-release", githubReleaseHelp, verbs.GitHubRelease),
 		newPublishCommand("tap", tapHelp, verbs.Tap),
 		newPublishCommand("testflight", testflightHelp, verbs.TestFlight),
+		newAgentCommand(verbs.Agent, out),
 		newVersionCommand(out),
 	)
 	return root

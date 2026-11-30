@@ -10,13 +10,20 @@ import (
 // Dir is the folder account.toml and machine.toml are in: the one
 // PRESS_CONFIG_DIR names, from ~/ where it says so, else ~/.config/press.
 func Dir(getenv func(string) string, home string) string {
+	dir, _ := Folder(getenv, home)
+	return dir
+}
+
+// Folder is the config folder, as Dir finds it, and whether
+// PRESS_CONFIG_DIR named it.
+func Folder(getenv func(string) string, home string) (dir string, named bool) {
 	if given := getenv("PRESS_CONFIG_DIR"); given != "" {
 		if p, ok := expand(given, home); ok {
-			return p
+			return p, true
 		}
-		return given
+		return given, true
 	}
-	return filepath.Join(home, ".config", "press")
+	return filepath.Join(home, ".config", "press"), false
 }
 
 // expand is p with ~/ read as home, and whether it's then absolute: a

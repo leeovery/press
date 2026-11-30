@@ -211,40 +211,57 @@ func checkTrialSigning(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 // it came from and each workflow's blocks, the tag and the bookkeeping.
 func checkConfig(_ context.Context, j *job.Job) ([]job.Finding, error) {
 	p := j.Project
-	found := []job.Finding{{Label: "config", Text: fmt.Sprintf("schema %d from %s, %s: %s", p.Schema, cmp.Or(j.Ref, "HEAD"), gitrepo.Short(j.Commit), p.Describe())}}
+	found := ConfigFindings(p, cmp.Or(j.Ref, "HEAD"), j.Commit)
 	if p.Schema == 1 {
-		return append(found, job.Finding{Label: "config", Text: "schema 1: its blocks run alone, as before; press run needs schema 2 (" + failure.Doc("reference/press-toml.md") + ")"}), nil
+		return found, nil
 	}
-	found = append(found, processFindings(j)...)
-	found = append(found, job.Finding{Label: "tag", Text: cmp.Or(j.Tag, p.Tag)})
+	found = append(found, ProcessFindings(j.Process, j.Home)...)
+	return append(found, TagFindings(p, cmp.Or(j.Tag, p.Tag))...), nil
+}
+
+// ConfigFindings say p, read from ref, at commit, as press check says it:
+// what it builds and ships; and, for schema 1, that its blocks run alone.
+func ConfigFindings(p config.Project, ref, commit string) []job.Finding {
+	found := []job.Finding{{Label: "config", Text: fmt.Sprintf("schema %d from %s, %s: %s", p.Schema, ref, gitrepo.Short(commit), p.Describe())}}
+	if p.Schema == 1 {
+		found = append(found, job.Finding{Label: "config", Text: "schema 1: its blocks run alone, as before; press run needs schema 2 (" + failure.Doc("reference/press-toml.md") + ")"})
+	}
+	return found
+}
+
+// ProcessFindings say proc, as press check says it: its name and where it
+// came from, said from home as ~/, then each workflow's blocks.
+func ProcessFindings(proc process.Process, home string) []job.Finding {
+	from := proc.Name + ", from " + config.ShownPath(proc.Source, home)
+	switch {
+	case proc.IsZero():
+		return []job.Finding{{Label: "process", Text: "none: press run has nothing to run"}}
+	case proc.Name == "":
+		from = "its own, from " + configFile
+	}
+	found := []job.Finding{{Label: "process", Text: from}}
+	for _, w := range proc.Workflows {
+		found = append(found, WorkflowFinding("  ", w.Name, w.Blocks))
+	}
+	return found
+}
+
+// WorkflowFinding says the workflow name and its blocks, its label indented
+// by indent.
+func WorkflowFinding(indent, name string, blocks []config.Block) job.Finding {
+	return job.Finding{Label: indent + name, Text: config.JoinBlocks(blocks)}
+}
+
+// TagFindings say p's tag, tag, and its bookkeeping, as press check says
+// them.
+func TagFindings(p config.Project, tag string) []job.Finding {
+	found := []job.Finding{{Label: "tag", Text: tag}}
 	if len(p.Bookkeeping) > 0 {
 		paths := make([]string, len(p.Bookkeeping))
 		for i, b := range p.Bookkeeping {
 			paths[i] = b.Path
 		}
 		found = append(found, job.Finding{Label: "bookkeeping", Text: strings.Join(paths, ", ")})
-	}
-	return found, nil
-}
-
-// processFindings say j's process: its name and where it came from, then
-// each workflow's blocks.
-func processFindings(j *job.Job) []job.Finding {
-	proc := j.Process
-	switch {
-	case proc.IsZero():
-		return []job.Finding{{Label: "process", Text: "none: press run has nothing to run"}}
-	case proc.Name == "":
-		return workflowFindings(proc, "its own, from "+configFile)
-	}
-	return workflowFindings(proc, proc.Name+", from "+config.ShownPath(proc.Source, j.Home))
-}
-
-// workflowFindings say proc, from, then each of its workflows.
-func workflowFindings(proc process.Process, from string) []job.Finding {
-	found := []job.Finding{{Label: "process", Text: from}}
-	for _, w := range proc.Workflows {
-		found = append(found, job.Finding{Label: "  " + w.Name, Text: config.JoinBlocks(w.Blocks)})
 	}
 	return found
 }

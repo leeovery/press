@@ -1,5 +1,7 @@
 press builds, signs, notarises and ships a project's release on this Mac.
 
+An agent setting press up, or changing a release, runs press agent first.
+
 Usage:
   press check [<version>]          check the Mac can sign and notarise, and,
                                    in a project, that it's ready to release
@@ -20,6 +22,7 @@ Usage:
   press tap <version> [--dry-run]  push the formula or cask to the tap
   press testflight <version> [--dry-run]
                                    upload the kept release to TestFlight
+  press agent [<topic>]            the guide for an agent working with press
   press version                    print press's version
   press help [<verb>]              this help, or a verb's
 

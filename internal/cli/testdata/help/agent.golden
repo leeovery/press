@@ -1,0 +1,11 @@
+Usage: press agent [<topic>]
+
+Prints the guide for an agent, Claude or another, about to set press up on
+this Mac, or set up or change a project's release through it. It opens with
+the facts press reads: this Mac's config, and the project's where press
+runs in one. Then it says how press works, the rules an agent keeps, the
+checks to run after a change, and the topics. It reads, never writes, and
+needs no config, so it runs on a Mac press isn't set up on yet.
+
+With a topic, it prints that topic alone, found by the start of its name:
+setup, project, process, release or failures.

@@ -1,6 +1,7 @@
 package format_test
 
 import (
+	"slices"
 	"testing"
 	"time"
 
@@ -63,6 +64,28 @@ func TestTime_ReadsAsALogsHeaderSaysIt(t *testing.T) {
 			t.Parallel()
 			if got := format.Time(tt.at); got != tt.want {
 				t.Errorf("Time(%v) = %q, want %q", tt.at, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestWrap_FitsTheWidthAndNeverCutsAWord(t *testing.T) {
+	t.Parallel()
+	address := "https://github.com/leeovery/press/blob/main/docs/reference/account-toml.md"
+	tests := []struct {
+		name, text string
+		width      int
+		want       []string
+	}{
+		{name: "words", text: "one two three four", width: 9, want: []string{"one two", "three", "four"}},
+		{name: "a word wider than the width", text: "write one (" + address + "); PRESS_CONFIG_DIR names another", width: 30, want: []string{"write one", "(" + address + ");", "PRESS_CONFIG_DIR names another"}},
+		{name: "spaces run together", text: "  one   two  ", width: 80, want: []string{"one two"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := format.Wrap(tt.text, tt.width); !slices.Equal(got, tt.want) {
+				t.Errorf("Wrap(%q, %d) = %q, want %q", tt.text, tt.width, got, tt.want)
 			}
 		})
 	}

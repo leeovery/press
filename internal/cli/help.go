@@ -4,6 +4,8 @@ package cli
 
 const rootHelp = `press builds, signs, notarises and ships a project's release on this Mac.
 
+An agent setting press up, or changing a release, runs press agent first.
+
 Usage:
   press check [<version>]          check the Mac can sign and notarise, and,
                                    in a project, that it's ready to release
@@ -24,6 +26,7 @@ Usage:
   press tap <version> [--dry-run]  push the formula or cask to the tap
   press testflight <version> [--dry-run]
                                    upload the kept release to TestFlight
+  press agent [<topic>]            the guide for an agent working with press
   press version                    print press's version
   press help [<verb>]              this help, or a verb's
 
@@ -165,6 +168,19 @@ waits on Apple's processing.
 
 Flags:
   --dry-run   say what would be uploaded or built again, and send nothing
+`
+
+const agentHelp = `Usage: press agent [<topic>]
+
+Prints the guide for an agent, Claude or another, about to set press up on
+this Mac, or set up or change a project's release through it. It opens with
+the facts press reads: this Mac's config, and the project's where press
+runs in one. Then it says how press works, the rules an agent keeps, the
+checks to run after a change, and the topics. It reads, never writes, and
+needs no config, so it runs on a Mac press isn't set up on yet.
+
+With a topic, it prints that topic alone, found by the start of its name:
+setup, project, process, release or failures.
 `
 
 const versionHelp = `Usage: press version

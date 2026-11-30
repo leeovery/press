@@ -55,6 +55,7 @@ type Verbs interface {
 	GitHubRelease(ctx context.Context, call Call) error
 	Tap(ctx context.Context, call Call) error
 	TestFlight(ctx context.Context, call Call) error
+	Agent(ctx context.Context, call Call) error
 }
 
 // verbs does each verb through the pipeline, for the process p, its run

@@ -4,7 +4,7 @@ Each term press uses, in the one sense the docs use it. The terms are in alphabe
 
 **`account.toml`**: The config file of facts about your Apple account and your tap: the team ID, the
 App Store Connect key and the tap's git URL. It's the same on every Mac, and every command but
-`press version` and `press help` needs it.
+`press agent`, `press version` and `press help` needs it.
 
 **App**: A Mac app that a project builds, written as an `[[app]]` table in `.press.toml`, for
 example `Widget.app`. An app ships as itself unless it's an embedded app. Its parts are listed
