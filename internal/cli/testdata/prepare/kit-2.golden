@@ -10,18 +10,18 @@ security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (AB
 codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
 xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
 go env GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 GOFIPS140
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/kit.rb
 git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/kit.rb
 git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git worktree remove -f -f ~/cache/kit/work/tree
 git rev-parse --path-format=absolute --git-common-dir
 git worktree add --quiet --detach ~/cache/kit/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -40,7 +40,7 @@ lipo -archs ~/cache/kit/work/out/darwin_amd64/kit
 sysctl -in hw.optional.arm64
 arch -arm64 ~/cache/kit/work/out/darwin_arm64/kit --version
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 codesign --verify --strict --deep ~/cache/kit/work/out/apps/kit.app
 codesign --verify --strict --deep ~/cache/kit/work/out/apps/kit.app
 plutil -extract CFBundleIdentifier raw -o - ~/cache/kit/work/out/apps/kit.app/Contents/Info.plist
@@ -131,5 +131,5 @@ codesign -d --entitlements - --xml ~/cache/kit/work/unpacked/kit
 go version -m ~/cache/kit/work/unpacked/kit
 lipo -archs ~/cache/kit/work/unpacked/kit
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git worktree remove -f -f ~/cache/kit/work/tree

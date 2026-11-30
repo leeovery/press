@@ -138,12 +138,14 @@ func (r *project2) readTap(o table, kind TapKind) *TapOutput {
 }
 
 // checkPaths refuses a path key lists that isn't a plain path inside the
-// repository, or one listed twice.
+// repository, or one listed twice. A glob's characters and a backslash,
+// which escapes the next in a pathspec, are refused, so git reads each
+// path as written.
 func checkPaths(d *doc, key string, paths []string) {
 	seen := make(map[string]bool)
 	for _, p := range paths {
-		if !inRepo(p) || strings.ContainsAny(p, "*?[") {
-			d.failFix("give each relative, inside the repository, with no .. and no glob", "%s holds %s, which isn't a path inside the repository", key, p)
+		if !inRepo(p) || strings.ContainsAny(p, `*?[\`) {
+			d.failFix("give each relative, inside the repository, with no .., glob or backslash", "%s holds %s, which isn't a path inside the repository", key, p)
 		}
 		if seen[p] {
 			d.fail("%s lists %s twice", key, p)
@@ -215,7 +217,7 @@ func readLine(t table) Bookkeeping {
 	switch {
 	case t.d.err != nil:
 	case b.Path == "" && b.Line == "":
-		t.d.failFix(`give it a path, as "CHANGELOG.md" or { path = "VERSION", line = "{version}" }`, "a bookkeeping entry has no path")
+		t.d.failFix(`give it a path, as "CHANGELOG.md" or { path = "Info.plist", line = "<string>{version}</string>" }`, "a bookkeeping entry has no path")
 	case b.Path == "":
 		t.d.failFix(fmt.Sprintf("name the file the line is in, as { path = \"VERSION\", line = %q }", b.Line), "bookkeeping's entry with line %q has no path", b.Line)
 	case b.Line == "":
@@ -277,7 +279,9 @@ func gitTagRules() []gitTagRule {
 
 // checkBookkeeping refuses a bookkeeping path that isn't a plain path inside
 // the repository, one listed twice, or .press.toml, a line pattern that
-// doesn't hold {version} once, on one line, and one in a folder listed whole.
+// doesn't hold {version} once, on one line, with text beside it, and one in
+// a folder listed whole. {version} alone would match every number in the
+// file.
 func checkBookkeeping(d *doc, entries []Bookkeeping) {
 	paths := make([]string, len(entries))
 	for i, e := range entries {
@@ -293,6 +297,9 @@ func checkBookkeeping(d *doc, entries []Bookkeeping) {
 			d.fail("bookkeeping's line for %s must hold {version} exactly once, as MARKETING_VERSION = {version}", e.Path)
 		case strings.ContainsAny(e.Line, "\r\n"):
 			d.fail("bookkeeping's line for %s must be one line", e.Path)
+		case strings.TrimSpace(e.Line) == version.Placeholder:
+			d.failFix(fmt.Sprintf("list a file holding the version alone whole, as %q, or give the line's text beside {version}, as VERSION = {version}", e.Path),
+				"bookkeeping's line for %s is {version} alone, which matches every number in the file", e.Path)
 		default:
 			checkUnderWhole(d, entries, e)
 		}

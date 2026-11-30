@@ -84,6 +84,17 @@ func (j *Job) Tagged(ctx context.Context) (bool, error) {
 	return j.Repo.Tagged(ctx, j.Tag)
 }
 
+// TagRelease is j's release as its tag has it, for the reuse rule: its tag,
+// its version, and the bookkeeping its tag's config lists. Where j has the
+// checkout's config, as the tag holds no .press.toml, the tag lists none.
+func (j *Job) TagRelease() gitrepo.Release {
+	r := gitrepo.Release{Tag: j.Tag, Version: j.Version}
+	if j.Commit != "" {
+		r.Bookkeeping = j.Project.Bookkeeping
+	}
+	return r
+}
+
 // StepFunc is a step: what a verb does to a project.
 type StepFunc func(ctx context.Context, j *Job) error
 

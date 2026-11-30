@@ -9,18 +9,24 @@ security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
 security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (ABCDE12345)' ~/Library/Keychains/signing.keychain-db
 codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
 xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Spaceman.xcodeproj/project.pbxproj'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Spaceman.xcodeproj/project.pbxproj
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/spaceman.rb
 git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/spaceman.rb
 git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Spaceman.xcodeproj/project.pbxproj'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Spaceman.xcodeproj/project.pbxproj
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Spaceman.xcodeproj/project.pbxproj'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Spaceman.xcodeproj/project.pbxproj
 git worktree remove -f -f ~/cache/spaceman/work/tree
 git rev-parse --path-format=absolute --git-common-dir
 git worktree add --quiet --detach ~/cache/spaceman/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -28,7 +34,9 @@ sh -c 'scripts/bundle ~/cache/spaceman/work/out/apps 1.2.3 ~/cache/spaceman/work
 plutil -extract CFBundleShortVersionString raw -o - ~/cache/spaceman/work/out/apps/Spaceman.app/Contents/Info.plist
 plutil -extract CFBundleIdentifier raw -o - ~/cache/spaceman/work/out/apps/Spaceman.app/Contents/Info.plist
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Spaceman.xcodeproj/project.pbxproj'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Spaceman.xcodeproj/project.pbxproj
 codesign --verify --strict --deep ~/cache/spaceman/work/out/apps/Spaceman.app
 codesign --verify --strict --deep ~/cache/spaceman/work/out/apps/Spaceman.app
 plutil -extract CFBundleIdentifier raw -o - ~/cache/spaceman/work/out/apps/Spaceman.app/Contents/Info.plist
@@ -72,5 +80,7 @@ ditto ~/cache/spaceman/work/unpacked/Spaceman.app $TMPDIR/press-gatekeeper-*/Spa
 xattr -w com.apple.quarantine '0081;386d4380;Safari;' $TMPDIR/press-gatekeeper-*/Spaceman.app
 spctl -a -vvv -t exec $TMPDIR/press-gatekeeper-*/Spaceman.app
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Spaceman.xcodeproj/project.pbxproj'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Spaceman.xcodeproj/project.pbxproj
 git worktree remove -f -f ~/cache/spaceman/work/tree

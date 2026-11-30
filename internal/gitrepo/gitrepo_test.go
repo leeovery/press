@@ -171,15 +171,15 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "clean",
-			script: []runnertest.Answer{{Argv: git("status", "--porcelain"), Result: ok("")}},
-			run:    func(g *gitrepo.Repo) (any, error) { return g.Clean(t.Context()) },
-			want:   true,
+			script: []runnertest.Answer{{Argv: git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"), Result: ok("")}},
+			run:    func(g *gitrepo.Repo) (any, error) { return cleanOf(t.Context(), g) },
+			want:   [2]any{true, gitrepo.Change{}},
 		},
 		{
 			name:   "changed",
-			script: []runnertest.Answer{{Argv: git("status", "--porcelain"), Result: ok(" M main.go\n")}},
-			run:    func(g *gitrepo.Repo) (any, error) { return g.Clean(t.Context()) },
-			want:   false,
+			script: []runnertest.Answer{{Argv: git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"), Result: ok(" M main.go\n")}},
+			run:    func(g *gitrepo.Repo) (any, error) { return cleanOf(t.Context(), g) },
+			want:   [2]any{false, gitrepo.Change{}},
 		},
 		{
 			name:   "tagged",
@@ -225,7 +225,7 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "changed beyond",
-			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md"), Result: ok("main.go\x00go.mod\x00")}},
+			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", "--ignore-submodules=none", commit, "v1.2.3", "--", ".", ":(top,literal,exclude)CHANGELOG.md"), Result: ok("main.go\x00go.mod\x00")}},
 			run: func(g *gitrepo.Repo) (any, error) {
 				return g.ChangedBeyond(t.Context(), commit, "v1.2.3", []string{"CHANGELOG.md"})
 			},
@@ -233,7 +233,7 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "changed beyond, a name not in ASCII",
-			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md"), Result: ok("Résumé/café.txt\x00")}},
+			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", "--ignore-submodules=none", commit, "v1.2.3", "--", ".", ":(top,literal,exclude)CHANGELOG.md"), Result: ok("Résumé/café.txt\x00")}},
 			run: func(g *gitrepo.Repo) (any, error) {
 				return g.ChangedBeyond(t.Context(), commit, "v1.2.3", []string{"CHANGELOG.md"})
 			},
@@ -241,7 +241,7 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "changed beyond, a name with a space first",
-			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md"), Result: ok(" notes.md\x00main.go\x00")}},
+			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", "--ignore-submodules=none", commit, "v1.2.3", "--", ".", ":(top,literal,exclude)CHANGELOG.md"), Result: ok(" notes.md\x00main.go\x00")}},
 			run: func(g *gitrepo.Repo) (any, error) {
 				return g.ChangedBeyond(t.Context(), commit, "v1.2.3", []string{"CHANGELOG.md"})
 			},
@@ -553,82 +553,6 @@ func TestRepo_Refusals(t *testing.T) {
 				t.Errorf("%s = %v, want the failure %q", tt.name, err, tt.want)
 			}
 		})
-	}
-}
-
-func TestBookkeepingOnly_LeavesMintsBookkeepingOut(t *testing.T) {
-	t.Parallel()
-	fake := runnertest.New(t, slices.Concat(
-		lacks("v1.2.3", tagged, ".mint.toml"),
-		[]runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md", ":(top,exclude).mint.toml"), Result: ok("")}},
-	)...)
-
-	why, err := gitrepo.BookkeepingOnly(t.Context(), gitrepo.New(fake, root), commit, "v1.2.3")
-
-	if err != nil || why != "" {
-		t.Errorf("BookkeepingOnly() = %q, %v, want nothing beyond the bookkeeping", why, err)
-	}
-}
-
-func TestBookkeepingOnly_SaysWhatElseChanged(t *testing.T) {
-	t.Parallel()
-	fake := runnertest.New(t, slices.Concat(
-		shows("v1.2.3", tagged, ".mint.toml", "diff_exclude = ['go.sum']\n"),
-		[]runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md", ":(top,exclude).mint.toml"), Result: ok("main.go\x00")}},
-	)...)
-
-	why, err := gitrepo.BookkeepingOnly(t.Context(), gitrepo.New(fake, root), commit, "v1.2.3")
-
-	if want := "changes more than mint's bookkeeping:\nmain.go"; err != nil || why != want {
-		t.Errorf("BookkeepingOnly() = %q, %v, want %q", why, err, want)
-	}
-}
-
-func TestBookkeepingOnly_TheVersionFileOnItsVersionLineAlone(t *testing.T) {
-	t.Parallel()
-	mint := "[release]\nversion_file = 'plugin.json'\nversion_pattern = '\"version\": \"{version}\"'\n"
-	before := "{\n  \"name\": \"x\",\n  \"version\": \"1.2.2\"\n}\n"
-	tests := []struct {
-		name  string
-		atTag string
-		want  string
-	}{
-		{name: "the version alone", atTag: "{\n  \"name\": \"x\",\n  \"version\": \"1.2.3\"\n}\n"},
-		{name: "more", atTag: "{\n  \"name\": \"y\",\n  \"version\": \"1.2.3\"\n}\n", want: "changes plugin.json beyond its version line"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			fake := runnertest.New(t, slices.Concat(
-				shows("v1.2.3", tagged, ".mint.toml", mint),
-				[]runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md", ":(top,exclude).mint.toml", ":(top,exclude)plugin.json"), Result: ok("")}},
-				shows(commit, commit, "plugin.json", before),
-				shows("v1.2.3", tagged, "plugin.json", tt.atTag),
-			)...)
-
-			why, err := gitrepo.BookkeepingOnly(t.Context(), gitrepo.New(fake, root), commit, "v1.2.3")
-
-			if err != nil || why != tt.want {
-				t.Errorf("BookkeepingOnly() = %q, %v, want %q", why, err, tt.want)
-			}
-		})
-	}
-}
-
-func TestBookkeepingOnly_AVersionFileOnlyOneSideHolds(t *testing.T) {
-	t.Parallel()
-	mint := "[release]\nversion_file = 'VERSION'\nversion_pattern = '{version}'\n"
-	fake := runnertest.New(t, slices.Concat(
-		shows("v1.2.3", tagged, ".mint.toml", mint),
-		[]runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md", ":(top,exclude).mint.toml", ":(top,exclude)VERSION"), Result: ok("")}},
-		lacks(commit, commit, "VERSION"),
-		shows("v1.2.3", tagged, "VERSION", "1.2.3\n"),
-	)...)
-
-	why, err := gitrepo.BookkeepingOnly(t.Context(), gitrepo.New(fake, root), commit, "v1.2.3")
-
-	if want := "changes VERSION beyond its version line"; err != nil || why != want {
-		t.Errorf("BookkeepingOnly() = %q, %v, want %q", why, err, want)
 	}
 }
 

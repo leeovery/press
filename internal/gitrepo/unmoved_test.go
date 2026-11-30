@@ -14,7 +14,7 @@ func TestEnsureUnmoved_HEADAtTheCommitAndTheCheckoutClean(t *testing.T) {
 	t.Parallel()
 	fake := runnertest.New(t,
 		runnertest.Answer{Argv: git("rev-parse", "HEAD"), Result: ok(commit + "\n")},
-		runnertest.Answer{Argv: git("status", "--porcelain"), Result: ok("")},
+		runnertest.Answer{Argv: git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"), Result: ok("")},
 	)
 
 	if err := gitrepo.New(fake, root).EnsureUnmoved(t.Context(), commit); err != nil {
@@ -34,25 +34,25 @@ func TestEnsureUnmoved_Refusals(t *testing.T) {
 		{
 			name:     "HEAD moved",
 			script:   []runnertest.Answer{{Argv: git("rev-parse", "HEAD"), Result: ok(moved + "\n")}},
-			wantWhat: "HEAD moved from " + commit + ", the commit this release builds, to " + moved + ", which mint would tag unbuilt",
+			wantWhat: "HEAD moved from " + commit + ", the commit this release builds, to " + moved + ", so the tag would name a commit press didn't build",
 			wantFix:  "release again",
 		},
 		{
 			name: "the checkout changed",
 			script: []runnertest.Answer{
 				{Argv: git("rev-parse", "HEAD"), Result: ok(commit + "\n")},
-				{Argv: git("status", "--porcelain"), Result: ok(" M main.go\n")},
+				{Argv: git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"), Result: ok(" M main.go\n")},
 			},
-			wantWhat: "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt",
+			wantWhat: "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build",
 			wantFix:  "undo, remove or commit them, or have git ignore them, then release again",
 		},
 		{
 			name: "a file untracked that git doesn't ignore",
 			script: []runnertest.Answer{
 				{Argv: git("rev-parse", "HEAD"), Result: ok(commit + "\n")},
-				{Argv: git("status", "--porcelain"), Result: ok("?? build.log\n")},
+				{Argv: git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"), Result: ok("?? build.log\n")},
 			},
-			wantWhat: "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt",
+			wantWhat: "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build",
 			wantFix:  "undo, remove or commit them, or have git ignore them, then release again",
 		},
 	}

@@ -25,7 +25,7 @@ func TestMac_AnOverrideAnswersAheadOfTheSimulation(t *testing.T) {
 	m.On(fakemac.Argv("git", "rev-parse", "HEAD"), fakemac.Gives(runner.Result{Stdout: "last\n"}))
 
 	head, top := run(t, m, "git", "rev-parse", "HEAD"), run(t, m, "git", "rev-parse", "--show-toplevel")
-	status := run(t, m, "git", "status", "--porcelain")
+	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 
 	if head.Stdout != "last\n" || top.Stdout != "first\n" || !status.OK() {
 		t.Errorf("rev-parse HEAD = %q, --show-toplevel = %q, status = %+v, want the last override to match first, and the simulation for the rest", head.Stdout, top.Stdout, status)
@@ -36,31 +36,70 @@ func TestGit_StatusListsWhatGitNeitherTracksNorIgnores(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	m.Repo.Track("cmd/kit/main.go", "package main\n")
-	m.Repo.Untracked("cmd/kit/notes.md", "x\n")
-	m.Repo.Untracked("scratch/a/b.txt", "x\n")
-	m.Repo.Untracked("Config/Local.xcconfig", "x\n")
-	m.Repo.Untracked("café.txt", "x\n")
+	m.Repo.Write("cmd/kit/notes.md", "x\n")
+	m.Repo.Write("scratch/a/b.txt", "x\n")
+	m.Repo.Write("Config/Local.xcconfig", "x\n")
+	m.Repo.Write("café.txt", "x\n")
 	m.Repo.Ignore("Config/Local.xcconfig")
 
-	status := run(t, m, "git", "status", "--porcelain")
+	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 
 	if want := "?? \"caf\\303\\251.txt\"\n?? cmd/kit/notes.md\n?? scratch/\n"; status.Stdout != want {
 		t.Errorf("git status --porcelain = %q, want %q: each untracked file not ignored, a folder holding nothing tracked as itself", status.Stdout, want)
 	}
 }
 
-func TestGit_StatusLeavesOutThePathItsPathspecExcludes(t *testing.T) {
+func TestGit_StatusListsEachTrackedFileTheCheckoutChanged(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
-	m.Repo.Untracked("NEXT_RELEASE.md", "x\n")
-	m.Repo.Untracked("notes.md", "x\n")
-	m.Repo.Untracked("drafts/a.md", "x\n")
+	m.Repo.Track("CHANGELOG.md", "## 1.2.2\n")
+	m.Repo.Track("VERSION", "1.2.2\n")
+	m.Repo.Track("README.md", "# kit\n")
+	m.Repo.Write("CHANGELOG.md", "## 1.2.3\n")
+	if err := os.Remove(filepath.Join(m.Repo.Root, "VERSION")); err != nil {
+		t.Fatal(err)
+	}
+	m.Repo.Write("notes.md", "x\n")
 
-	for leftOut, want := range map[string]string{"NEXT_RELEASE.md": "?? drafts/\n?? notes.md\n", "drafts": "?? NEXT_RELEASE.md\n?? notes.md\n"} {
-		status := run(t, m, "git", "status", "--porcelain", "--", ":(top,literal,exclude)"+leftOut)
-		if status.Stdout != want {
-			t.Errorf("git status --porcelain leaving out %s = %q, want %q: it and all it holds left out", leftOut, status.Stdout, want)
-		}
+	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
+
+	if want := " M CHANGELOG.md\n D VERSION\n?? notes.md\n"; status.Stdout != want {
+		t.Errorf("git status --porcelain = %q, want %q: each tracked file changed or gone, then each untracked", status.Stdout, want)
+	}
+}
+
+func TestGit_StatusLeavesOutThePathsItsPathspecsExclude(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		leftOut []string
+		want    string
+	}{
+		{name: "a file", leftOut: []string{"NEXT_RELEASE.md"}, want: " M CHANGELOG.md\n?? drafts/\n?? notes.md\n"},
+		{name: "a folder, with all it holds", leftOut: []string{"drafts"}, want: " M CHANGELOG.md\n?? NEXT_RELEASE.md\n?? notes.md\n"},
+		{name: "a tracked file", leftOut: []string{"CHANGELOG.md"}, want: "?? NEXT_RELEASE.md\n?? drafts/\n?? notes.md\n"},
+		{name: "several", leftOut: []string{"CHANGELOG.md", "drafts", "notes.md"}, want: "?? NEXT_RELEASE.md\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			m.Repo.Track("CHANGELOG.md", "## 1.2.2\n")
+			m.Repo.Write("CHANGELOG.md", "## 1.2.3\n")
+			m.Repo.Write("NEXT_RELEASE.md", "x\n")
+			m.Repo.Write("notes.md", "x\n")
+			m.Repo.Write("drafts/a.md", "x\n")
+			argv := []string{"git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none", "--"}
+			for _, path := range tt.leftOut {
+				argv = append(argv, ":(top,literal,exclude)"+path)
+			}
+
+			status := run(t, m, argv...)
+
+			if status.Stdout != tt.want {
+				t.Errorf("git status --porcelain leaving out %q = %q, want %q: each, and all it holds, left out", tt.leftOut, status.Stdout, tt.want)
+			}
+		})
 	}
 }
 
@@ -70,9 +109,9 @@ func TestMac_RecordsEachCommand(t *testing.T) {
 
 	run(t, m, "git", "rev-parse", "HEAD")
 	run(t, m, "security", "list-keychains", "-d", "user")
-	run(t, m, "git", "status", "--porcelain")
+	run(t, m, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 
-	want := [][]string{{"git", "rev-parse", "HEAD"}, {"git", "status", "--porcelain"}}
+	want := [][]string{{"git", "rev-parse", "HEAD"}, {"git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"}}
 	if got := m.Argvs("git"); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("Argvs(git) = %q, want %q", got, want)
 	}
@@ -177,7 +216,7 @@ func TestGit_AnswersFromTheRepository(t *testing.T) {
 	m.Repo.Track(".press.toml", "name = \"kit\"\n")
 	m.Repo.Track("cmd/kit/main.go", "package main\n")
 	m.Repo.Track("Résumé/café.txt", "crème\n")
-	m.Repo.Untracked("Config/Local.xcconfig", "TEAM = x\n")
+	m.Repo.Write("Config/Local.xcconfig", "TEAM = x\n")
 	m.Repo.Ignore("Config/Local.xcconfig")
 	m.Repo.Tags["v1.2.3"] = fakemac.Commit
 	child := m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{
@@ -222,7 +261,8 @@ func TestGit_AnswersFromTheRepository(t *testing.T) {
 		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", ".", ":(top,exclude)VERSION", ":(top,exclude)docs", ":(top,exclude)Résumé"}, wantStdout: "cmd/kit/main.go\n"},
 		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", "cmd"}, wantStdout: "cmd/kit/main.go\n"},
 		{argv: []string{"diff", "--name-only", fakemac.Commit, fakemac.Commit, "--", "."}},
-		{argv: []string{"diff", "--name-only", "-z", fakemac.Commit, child, "--", "."}, wantStdout: "Résumé/café.txt\x00VERSION\x00cmd/kit/main.go\x00docs/notes.md\x00"},
+		{argv: []string{"diff", "--name-only", "-z", "--ignore-submodules=none", fakemac.Commit, child, "--", "."}, wantStdout: "Résumé/café.txt\x00VERSION\x00cmd/kit/main.go\x00docs/notes.md\x00"},
+		{argv: []string{"diff", "--name-only", "-z", "--ignore-submodules=none", fakemac.Commit, child, "--", ".", ":(top,literal,exclude)VERSION", ":(top,literal,exclude)docs"}, wantStdout: "Résumé/café.txt\x00cmd/kit/main.go\x00"},
 		{argv: []string{"diff", "--name-only", fakemac.Commit, child, "--", "Résumé"}, wantStdout: "\"R\\303\\251sum\\303\\251/caf\\303\\251.txt\"\n"},
 		{argv: []string{"check-ignore", "-q", "--", "Config/Local.xcconfig"}},
 		{argv: []string{"check-ignore", "-q", "--", ".press.toml"}, wantCode: 1},

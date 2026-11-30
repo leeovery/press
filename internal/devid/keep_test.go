@@ -128,13 +128,13 @@ func TestKeep_RefusesACheckoutChangedSinceTheBuild(t *testing.T) {
 		{
 			name:     "a change to what git tracks",
 			change:   func(r *fakemac.Repo) { r.Dirty = true },
-			wantWhat: "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt",
+			wantWhat: "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build",
 			wantFix:  "undo, remove or commit them, or have git ignore them, then release again",
 		},
 		{
 			name:     "HEAD moved",
 			change:   func(r *fakemac.Repo) { r.Head = r.Child(fakemac.Commit, moved, nil) },
-			wantWhat: "HEAD moved from " + fakemac.Commit + ", the commit this release builds, to " + moved + ", which mint would tag unbuilt",
+			wantWhat: "HEAD moved from " + fakemac.Commit + ", the commit this release builds, to " + moved + ", so the tag would name a commit press didn't build",
 			wantFix:  "release again",
 		},
 	}

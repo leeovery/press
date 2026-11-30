@@ -406,10 +406,12 @@ func projectAt(ctx context.Context, j *job.Job, commit, ref string) (config.Proj
 	return config.LoadProject(ref+":"+configFile, []byte(text))
 }
 
-// useProject has j work on p, in p's work folder.
+// useProject has j work on p, in p's work folder, its repository leaving
+// p's bookkeeping out of the clean check.
 func useProject(j *job.Job, p config.Project) {
 	j.Project = p
 	j.Work = work.New(j.Machine.Cache, p.Name)
+	j.Repo.LeaveOut(p.Bookkeeping)
 }
 
 // resolveVersion resolves the version and tag j is of, given to verb: the

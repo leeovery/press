@@ -10,18 +10,18 @@ security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (AB
 codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
 xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
 go env GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 GOFIPS140
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/stitch.rb
 git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/stitch.rb
 git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git worktree remove -f -f ~/cache/stitch/work/tree
 git rev-parse --path-format=absolute --git-common-dir
 git worktree add --quiet --detach ~/cache/stitch/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
@@ -34,7 +34,7 @@ lipo -archs ~/cache/stitch/work/out/darwin_amd64/stitch
 sysctl -in hw.optional.arm64
 arch -arm64 ~/cache/stitch/work/out/darwin_arm64/stitch --version
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 codesign --verify --strict ~/cache/stitch/work/out/darwin_arm64/stitch
 codesign --verify --strict ~/cache/stitch/work/out/darwin_arm64/stitch
 codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.stitch ~/cache/stitch/work/out/darwin_arm64/stitch
@@ -84,5 +84,5 @@ codesign -d --entitlements - --xml ~/cache/stitch/work/unpacked/stitch
 go version -m ~/cache/stitch/work/unpacked/stitch
 lipo -archs ~/cache/stitch/work/unpacked/stitch
 git rev-parse HEAD
-git status --porcelain
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git worktree remove -f -f ~/cache/stitch/work/tree

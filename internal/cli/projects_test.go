@@ -222,7 +222,7 @@ func projects() []project {
 	}
 	ferry := func(b *bench) {
 		b.m.Repo.Track("Ferry.xcodeproj/project.pbxproj", "// made up\n")
-		b.m.Repo.Untracked("Config/Local.xcconfig", "DEVELOPMENT_TEAM = "+fakemac.Team+"\n")
+		b.m.Repo.Write("Config/Local.xcconfig", "DEVELOPMENT_TEAM = "+fakemac.Team+"\n")
 		b.m.Repo.Ignore("Config/Local.xcconfig")
 	}
 	var (

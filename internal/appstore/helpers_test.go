@@ -88,7 +88,7 @@ func newMac(t *testing.T, project string) (*fakemac.Mac, *asctest.Server) {
 	m := fakemac.New(t, t.TempDir())
 	m.Repo.Track(".press.toml", project)
 	m.Repo.Track("Ferry.xcodeproj/project.pbxproj", "// made up\n")
-	m.Repo.Untracked("Config/Local.xcconfig", "DEVELOPMENT_TEAM = ABCDE12345\n")
+	m.Repo.Write("Config/Local.xcconfig", "DEVELOPMENT_TEAM = ABCDE12345\n")
 	m.Repo.Ignore("Config/Local.xcconfig")
 	// The trial signing is slice B's to simulate.
 	m.On(fakemac.Argv("codesign", "--force", "--timestamp=none"), fakemac.Gives(runner.Result{}))

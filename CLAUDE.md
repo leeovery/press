@@ -49,14 +49,15 @@ slice brings this file up to date as it lands.
   wrong type, is refused. It owns the blocks' names (`Block`), so a file naming none press has
   is refused as it's read; what each block does and needs is `internal/process`'s.
 - `internal/version`: versions, only ever the one given on the command line, and `Tag`, a
-  project's tag pattern filled, `v<version>` for schema 1; plain and marketing versions; build
-  numbers.
-- `internal/mintcfg`: `.mint.toml`'s `version_file` and `version_pattern`; `Unversioned`, which
-  tells mint's bookkeeping from a change. (§9: goes, for the project's own `bookkeeping` list.)
+  project's tag pattern filled, `v<version>` for schema 1; `Line`, a `bookkeeping` line
+  pattern, which sets or blanks the version on the lines it matches; plain and marketing
+  versions; build numbers.
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
-  ignored paths, diffs. Every git command runs with `LC_ALL=C`, so press reads git's words
-  in English whatever the user's language; no other tool gets it. `Command` is git as press
-  runs it, for another repository: the tap's clone.
+  ignored paths, diffs; the project's `bookkeeping` (§9.5), which the clean check leaves out
+  (`LeaveOut`) and a tag may change since a build it reuses (`Beyond`). Every git command runs
+  with `LC_ALL=C`, so press reads git's words in English whatever the user's language; no
+  other tool gets it. `Command` is git as press runs it, for another repository: the tap's
+  clone.
 - `internal/work`: a project's work folder, its lock and `state.json`, written byte for byte as
   the Python press wrote it; keeping and pruning.
 - `internal/keychain`: the signing keychain: unlocking it, the search list, the one identity of a
@@ -181,9 +182,8 @@ scripts/personal-data-scan  # no personal data in the files or the history
 ```
 
 `.golangci.yml` is go-quality's drop-in. Its depguard domain is `internal/config`,
-`internal/version`, `internal/mintcfg`, `internal/tap` and `internal/process`, which never
-import `os/exec`, `net/http`, cobra, `internal/runner` or `internal/logs` (§9: `internal/mintcfg`
-goes). forbidigo lets `cmd/press/main.go` and
+`internal/version`, `internal/tap` and `internal/process`, which never import `os/exec`,
+`net/http`, cobra, `internal/runner` or `internal/logs`. forbidigo lets `cmd/press/main.go` and
 `internal/testguard` read and exit the process, and nothing else.
 
 ## House rules
