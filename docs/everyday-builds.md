@@ -32,7 +32,7 @@ The binary takes the `name` in `.press.toml`, here `widget`. An app goes in the 
 
 - press signs with the one Developer ID identity in your [signing keychain](signing-keychain.md), the identity a release uses.
 - Each part gets the hardened runtime and the entitlements `.press.toml` gives it, read from your checkout.
-- press finds the binary at `dist/darwin_arm64/widget`, or at `dist/widget` for this Mac's chip, and says so if it finds nothing to sign.
+- press finds the binary in a folder per target, such as `dist/darwin_arm64/widget`, or at `dist/widget` for this Mac's chip.
 - A part already signed as `.press.toml` says is left alone, and press says `Already signed` for it.
 - `press verify --dev` checks each signature as a release does, without the timestamp, the ticket and Gatekeeper.
 - `press verify --dev` refuses the ad hoc signature a plain `go build` leaves, saying `not signed by` your identity and `no hardened runtime`, among others.
