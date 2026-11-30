@@ -59,25 +59,25 @@ App Store Connect has processed Widget 1.4.0, build 2611301432: it's on TestFlig
 ## What happens
 
 - `archive` builds the Release configuration in a fresh worktree, with `MARKETING_VERSION` set to the version.
-- The build number is the time the archive began, in UTC to the minute, such as `2611301432`. A later build never has a lower one.
-- Xcode signs with the Apple Development identity in your signing keychain. It then exports an `.ipa` with cloud signing, signed in with the App Store Connect key.
-- press checks that the archive holds the bundle ID, version, build number and team it asked for, and removes one that doesn't.
-- `testflight` asks App Store Connect first, and never sends a build Apple has already. It then waits up to 30 minutes on Apple's processing.
-- If the kept build doesn't fit the tag, `testflight` builds the tag again first.
+- The build number is the time in UTC that the archive began, to the minute, such as `2611301432`.
+- Xcode signs with the Apple Development identity in your signing keychain, and exports an `.ipa` with cloud signing through the App Store Connect key.
+- press removes an archive that doesn't hold the bundle ID, version, build number and team it asked for.
+- `testflight` never sends a build App Store Connect has already, and waits up to 30 minutes on Apple's processing.
+- If the kept release doesn't fit the tag, `testflight` builds the tag again first.
 
 ## Good to know
 
 - press submits nothing for review. External testing and App Store review are submitted by hand in App Store Connect, and the Mac App Store isn't supported yet.
 - `internal_only = true` marks the build for internal testing only. press sets no tester groups: you choose who gets the build in App Store Connect.
-- The app must exist in App Store Connect already, under its bundle ID, because press creates no app. If Apple is still processing after 30 minutes, press exits 4, and `press testflight 1.4.0` waits again without sending the build twice.
-- `press archive` with no version makes a test build of the project's own `MARKETING_VERSION`, with no tag. You'd run it to check the project archives between releases.
+- The app must exist in App Store Connect already, under its bundle ID, because press creates no app. `press check` names the app it finds.
+- If Apple is still processing after 30 minutes, press exits 4. Run `press testflight 1.4.0` again, and it waits without sending the build twice.
 
 ## Reference
 
 | Page | What it covers |
 |---|---|
 | [`.press.toml`](reference/press-toml.md) | `[xcode]`, `[output.testflight]` and bookkeeping |
-| [`press archive`](commands/archive.md) | Archiving, with or without a version |
+| [`press archive`](commands/archive.md) | With no version, a test build of the project's own `MARKETING_VERSION` |
 | [`press testflight`](commands/testflight.md) | The upload and `--dry-run` |
 | [Troubleshooting](troubleshooting.md) | What Xcode and Apple refusals mean |
 
