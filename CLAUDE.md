@@ -393,28 +393,23 @@ Ever. Only the smoke test, build tag `smoke`, runs real tools.
 
 ## Releasing
 
-Releases are the maintainer's alone: never tag or release. press ships through mint
-(`./release`, made by `mint init`) and the Homebrew tap, as the other tools do. The order
-(Lee, 30 Nov): building blocks (§9), then the README, then the repository goes public, then
+Releases are the maintainer's alone: never tag or release. press ships through its release tool
+and the Homebrew tap, as the other tools do; the release tool's own help says how to cut one. The
+order (Lee, 30 Nov): building blocks (§9), then the README, then the repository goes public, then
 0.1.0.
 
-- `.mint.toml`'s hooks run plain `press`, whichever is on `PATH`: `press check` in preflight;
-  in pre_tag `scripts/gated`, then `go run ./cmd/press check "$MINT_NEW_VERSION"`, so the
-  checkout's own press checks its release before it ships, given the version, as the Go press
-  reads no mint variable (mint runs hooks with `sh -c`, so the variable expands), then
-  `scripts/smoke`, then `press prepare`; `press upload` in post_release. The plain `press`
-  hooks are the Python press's, which reads mint's variables itself. mint only warns when
-  post_release fails, so `press upload <version>`, run by hand, finishes the release.
+- The release hooks are in `.mint.toml`. Before the tag, `scripts/gated` finds the gate's record,
+  the checkout's own press checks the release (`go run ./cmd/press check <version>`, as the Go
+  press reads the version from its arguments alone), `scripts/smoke` runs, and the installed press
+  prepares the release.
 - Today's Python press releases the first Go press, 0.1.0, from `.press.toml` in schema 1, the
-  bootstrap form, released with `./release -m`: a first release bumps from 0.0.0, so a minor
-  bump is 0.1.0 (plain `./release` would make it 0.0.1). It tells the tap through its `update-formula.yml`, whose
-  `press` branch writes `Formula/press.rb`. From 0.2.0 the installed Go press releases the next,
-  from a schema 2 `.press.toml` that picks a process, with hooks `press check "$MINT_NEW_VERSION"`,
-  `press run prepare "$MINT_NEW_VERSION"` and `press run publish "$MINT_NEW_VERSION"`; its tap
-  block pushes `Formula/press.rb`, filled from `packaging/homebrew/press.rb`, to the tap itself.
-- `scripts/smoke` must leave nothing in the tree that git doesn't ignore: `press prepare`
-  (from 0.2.0, `press run prepare`) runs straight after it and refuses a checkout with changes.
-- `docs/design/phase-2-plan.md` §6 holds the bootstrap and its recovery: for one command, `go run
-  ./cmd/press <command> [<args>]` from a checkout at the fix; for a whole release, the
-  checkout's press built into a folder put first on `PATH` before `./release`, which mint's
-  hooks inherit.
+  bootstrap form, and tells the tap through its `update-formula.yml`, whose `press` branch writes
+  `Formula/press.rb`. From 0.2.0 the installed Go press releases the next, from a schema 2
+  `.press.toml` that picks a process, its hooks `press check`, `press run prepare` and `press run
+  publish`, each given the version; its tap block pushes `Formula/press.rb`, filled from
+  `packaging/homebrew/press.rb`, to the tap itself.
+- `scripts/smoke` must leave nothing in the tree that git doesn't ignore: the prepare hook runs
+  straight after it and refuses a checkout with changes.
+- `docs/design/phase-2-plan.md` §6 holds the bootstrap and its recovery: one command run with
+  `go run ./cmd/press <command> [<args>]` from a checkout at the fix, or a whole release with the
+  checkout's press built into a folder put first on `PATH`.
