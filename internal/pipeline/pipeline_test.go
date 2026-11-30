@@ -293,13 +293,15 @@ func TestPrepare_BuildsTheCommitWhoseConfigItRead(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
-	moved := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{".press.toml": strings.Replace(kit, `name = "kit"`, `name = "newkit"`, 1)})
+	newKit := strings.Replace(kit, `name = "kit"`, `name = "newkit"`, 1)
+	moved := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{".press.toml": newKit})
 	r := &recorder{}
 	moveHead := func(config.Project) []pipeline.CheckItem {
 		return []pipeline.CheckItem{{
 			Name: "moves HEAD", Block: pipeline.BlockMac, Applies: func(config.Project) bool { return true },
 			Run: func(context.Context, *job.Job) ([]job.Finding, error) {
 				m.Repo.Head = moved
+				m.Repo.Track(".press.toml", newKit)
 				return nil, nil
 			},
 		}}

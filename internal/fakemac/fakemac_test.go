@@ -49,18 +49,57 @@ func TestGit_StatusListsWhatGitNeitherTracksNorIgnores(t *testing.T) {
 	}
 }
 
-func TestGit_StatusLeavesOutThePathItsPathspecExcludes(t *testing.T) {
+func TestGit_StatusListsEachTrackedFileTheCheckoutChanged(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
-	m.Repo.Untracked("NEXT_RELEASE.md", "x\n")
+	m.Repo.Track("CHANGELOG.md", "## 1.2.2\n")
+	m.Repo.Track("VERSION", "1.2.2\n")
+	m.Repo.Track("README.md", "# kit\n")
+	m.Repo.Edit("CHANGELOG.md", "## 1.2.3\n")
+	if err := os.Remove(filepath.Join(m.Repo.Root, "VERSION")); err != nil {
+		t.Fatal(err)
+	}
 	m.Repo.Untracked("notes.md", "x\n")
-	m.Repo.Untracked("drafts/a.md", "x\n")
 
-	for leftOut, want := range map[string]string{"NEXT_RELEASE.md": "?? drafts/\n?? notes.md\n", "drafts": "?? NEXT_RELEASE.md\n?? notes.md\n"} {
-		status := run(t, m, "git", "status", "--porcelain", "--", ":(top,literal,exclude)"+leftOut)
-		if status.Stdout != want {
-			t.Errorf("git status --porcelain leaving out %s = %q, want %q: it and all it holds left out", leftOut, status.Stdout, want)
-		}
+	status := run(t, m, "git", "status", "--porcelain")
+
+	if want := " M CHANGELOG.md\n D VERSION\n?? notes.md\n"; status.Stdout != want {
+		t.Errorf("git status --porcelain = %q, want %q: each tracked file changed or gone, then each untracked", status.Stdout, want)
+	}
+}
+
+func TestGit_StatusLeavesOutThePathsItsPathspecsExclude(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		leftOut []string
+		want    string
+	}{
+		{name: "a file", leftOut: []string{"NEXT_RELEASE.md"}, want: " M CHANGELOG.md\n?? drafts/\n?? notes.md\n"},
+		{name: "a folder, with all it holds", leftOut: []string{"drafts"}, want: " M CHANGELOG.md\n?? NEXT_RELEASE.md\n?? notes.md\n"},
+		{name: "a tracked file", leftOut: []string{"CHANGELOG.md"}, want: "?? NEXT_RELEASE.md\n?? drafts/\n?? notes.md\n"},
+		{name: "several", leftOut: []string{"CHANGELOG.md", "drafts", "notes.md"}, want: "?? NEXT_RELEASE.md\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			m.Repo.Track("CHANGELOG.md", "## 1.2.2\n")
+			m.Repo.Edit("CHANGELOG.md", "## 1.2.3\n")
+			m.Repo.Untracked("NEXT_RELEASE.md", "x\n")
+			m.Repo.Untracked("notes.md", "x\n")
+			m.Repo.Untracked("drafts/a.md", "x\n")
+			argv := []string{"git", "status", "--porcelain", "--"}
+			for _, path := range tt.leftOut {
+				argv = append(argv, ":(top,literal,exclude)"+path)
+			}
+
+			status := run(t, m, argv...)
+
+			if status.Stdout != tt.want {
+				t.Errorf("git status --porcelain leaving out %q = %q, want %q: each, and all it holds, left out", tt.leftOut, status.Stdout, tt.want)
+			}
+		})
 	}
 }
 

@@ -424,16 +424,26 @@ func sha256Of(t *testing.T, path string) string {
 
 func TestUpload_AppStoreEndToEnd(t *testing.T) {
 	t.Parallel()
-	for _, schema := range []int{2, 1} {
-		t.Run(fmt.Sprintf("schema %d", schema), func(t *testing.T) {
+	tests := []struct {
+		schema int
+		// set tags the release once it's prepared.
+		set func(t *testing.T, b *bench)
+	}{
+		{schema: 2, set: func(t *testing.T, b *bench) { b.tagged(t) }},
+		// A schema 1 tag lists no bookkeeping, so what's kept fits only a
+		// tag that changes nothing since.
+		{schema: 1, set: func(_ *testing.T, b *bench) { b.m.Repo.Tags["v1.2.3"] = fakemac.Commit }},
+	}
+	for _, tt := range tests {
+		t.Run(fmt.Sprintf("schema %d", tt.schema), func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "ferry", schema).on(t, b)
+				projectNamed(t, "ferry", tt.schema).on(t, b)
 				if code, _, stderr := b.press(t.Context(), "prepare", "1.2.3"); code != 0 {
 					t.Fatalf("press prepare 1.2.3 = %d, saying\n%s", code, stderr)
 				}
-				b.tagged(t)
+				tt.set(t, b)
 				b.s.Process(ferryBuild(), processedOnASecondLook()...)
 
 				code, _, stderr := b.press(t.Context(), "upload", "1.2.3")

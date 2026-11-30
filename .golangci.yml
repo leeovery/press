@@ -137,7 +137,6 @@ linters:
           files:
             - "**/internal/config/*.go"
             - "**/internal/version/*.go"
-            - "**/internal/mintcfg/*.go"
             - "**/internal/tap/*.go"
             - "**/internal/process/*.go"
             - "!$test"

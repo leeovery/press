@@ -11,10 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
-	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/runner"
 )
 
@@ -23,8 +24,8 @@ type Repo struct {
 	// Root is the top of its checkout.
 	Root string
 	r    runner.Runner
-	// leftOut is the path, from Root, Clean leaves out: "" for none.
-	leftOut string
+	// leftOut is the bookkeeping Clean leaves out.
+	leftOut []config.Bookkeeping
 }
 
 // New is the repository whose checkout's top is root, its commands run by r.
@@ -156,41 +157,37 @@ func (g *Repo) Head(ctx context.Context) (string, error) {
 }
 
 // Clean reports whether the checkout is as HEAD has it: no tracked file
-// changed, and no file untracked that git doesn't ignore, but the path
-// LeaveOut names. That is mint's own reading, by which it commits what a
-// pre_tag hook left into the tag.
+// changed, and no file untracked that git doesn't ignore, but the
+// bookkeeping LeaveOut names. A path listed whole is left out of git's
+// status, a folder with all it holds; a path with a line pattern is left
+// out of it too, then may differ from HEAD's on its version line alone.
 func (g *Repo) Clean(ctx context.Context) (bool, error) {
 	args := []string{"status", "--porcelain"}
-	if g.leftOut != "" {
-		args = append(args, "--", ":(top,literal,exclude)"+g.leftOut)
+	if len(g.leftOut) > 0 {
+		args = append(args, "--")
+	}
+	for _, b := range g.leftOut {
+		args = append(args, ":(top,literal,exclude)"+b.Path)
 	}
 	changed, err := g.must(ctx, "git can't say whether the checkout has changes", args...)
-	return changed == "", err
+	if err != nil || changed != "" {
+		return false, err
+	}
+	for _, b := range g.leftOut {
+		if b.Line == "" {
+			continue
+		}
+		if same, err := g.versionLineAloneInCheckout(ctx, b); err != nil || !same {
+			return false, err
+		}
+	}
+	return true, nil
 }
 
-// LeaveOut has Clean, and so the unmoved check, leave path out, as mint
-// leaves its notes file out of its clean gate and its commit: a path in the
-// checkout, absolute or from dir, each resolved through its links but the
-// file's own, as git names a link by its own path. Only a regular file is
-// left out, as a folder named would leave out all it holds; a path outside
-// the checkout, or "", leaves nothing out.
-func (g *Repo) LeaveOut(path, dir string) {
-	g.leftOut = ""
-	if path == "" {
-		return
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
-	if !files.IsRegular(path) {
-		return
-	}
-	file := filepath.Join(resolved(filepath.Dir(path)), filepath.Base(path))
-	rel, err := filepath.Rel(resolved(g.Root), file)
-	if err == nil && rel != "." && filepath.IsLocal(rel) {
-		g.leftOut = filepath.ToSlash(rel)
-	}
-}
+// LeaveOut has Clean, and so the unmoved check, leave bookkeeping out: the
+// files a release may change before its tag, each a path from the top of
+// the checkout.
+func (g *Repo) LeaveOut(bookkeeping []config.Bookkeeping) { g.leftOut = slices.Clone(bookkeeping) }
 
 // Tagged reports whether tag is a tag.
 func (g *Repo) Tagged(ctx context.Context, tag string) (bool, error) {

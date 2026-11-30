@@ -18,9 +18,11 @@ import (
 )
 
 // releaseKit is kit, a binary for each Mac chip in an archive a target,
-// summed into one file, and a formula.
+// summed into one file, and a formula; its changelog is written between the
+// build and the tag.
 const releaseKit = `schema = 2
 name = "kit"
+bookkeeping = ["CHANGELOG.md"]
 
 [binary]
 kind = "go"
@@ -39,8 +41,8 @@ checksums = "kit_{version}_checksums.txt"
 // tapRepo is the account's tap.
 const tapRepo = "example/homebrew-tools"
 
-// tagCommit is the commit v1.2.3 names: the commit built, HEAD, and mint's
-// bookkeeping on it.
+// tagCommit is the commit v1.2.3 names: the commit built, HEAD, and the
+// release's bookkeeping on it.
 var tagCommit = strings.Repeat("b", 40)
 
 // uploadJob is an upload of 1.2.3 of project on the fake Mac m, as

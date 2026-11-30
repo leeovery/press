@@ -12,12 +12,13 @@ import (
 	"github.com/leeovery/press/internal/job"
 )
 
-// Commits of the fits tests: later is a child of fakemac.Commit, HEAD.
-var (
-	later = strings.Repeat("b", 40)
-	// mintToml has mint write the version into Ferry/Version.swift.
-	mintToml = "[release]\nversion_file = \"Ferry/Version.swift\"\nversion_pattern = 'let version = \"{version}\"'\n"
-)
+// later is a commit of the fits tests, a child of fakemac.Commit, HEAD.
+var later = strings.Repeat("b", 40)
+
+// ferryBookkept is Ferry listing what's written between its build and its
+// tag: its changelog whole, and its version file on its version line alone.
+var ferryBookkept = strings.Replace(ferry, "name = \"Ferry\"\n",
+	"name = \"Ferry\"\nbookkeeping = [\"CHANGELOG.md\", { path = \"Ferry/Version.swift\", line = 'let version = \"{version}\"' }]\n", 1)
 
 // releasing readies j to upload 1.2.3, tagged v1.2.3, Ferry's build of it
 // kept as built from HEAD, and is where.
@@ -110,7 +111,7 @@ func TestFits_WhatDoesntFit(t *testing.T) {
 			arrange: func(_ *testing.T, m *fakemac.Mac, _ *job.Job, _ string) {
 				tagLater(m, map[string]string{"Ferry/App.swift": "// changed\n"})
 			},
-			want: "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than mint's bookkeeping:\nFerry/App.swift",
+			want: "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than its bookkeeping:\nFerry/App.swift",
 		},
 	}
 	for _, tt := range tests {
@@ -130,7 +131,7 @@ func TestFits_WhatDoesntFit(t *testing.T) {
 	}
 }
 
-func TestFits_ATaggedReleaseWithOnlyMintingSinceFits(t *testing.T) {
+func TestFits_ATagChangingOnlyBookkeepingFits(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
@@ -139,13 +140,12 @@ func TestFits_ATaggedReleaseWithOnlyMintingSinceFits(t *testing.T) {
 	}{
 		{name: "the tag at the commit built", version: "1.2.3", arrange: func(m *fakemac.Mac) { m.Repo.Tags["v1.2.3"] = fakemac.Commit }},
 		{
-			name:    "mint's bookkeeping since",
+			name:    "its bookkeeping since",
 			version: "1.2.3",
 			arrange: func(m *fakemac.Mac) {
 				tagLater(m, map[string]string{
 					"CHANGELOG.md":        "## 1.2.3\n",
-					".mint.toml":          mintToml,
-					"Ferry/Version.swift": "// The version mint writes.\nlet version = \"1.2.3\"\n",
+					"Ferry/Version.swift": "// The version the release writes.\nlet version = \"1.2.3\"\n",
 				})
 			},
 		},
@@ -155,11 +155,10 @@ func TestFits_ATaggedReleaseWithOnlyMintingSinceFits(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			m, s := newMac(t, ferry)
-			m.Repo.Track(".mint.toml", mintToml)
-			m.Repo.Track("Ferry/Version.swift", "// The version mint writes.\nlet version = \"1.2.2\"\n")
+			m, s := newMac(t, ferryBookkept)
+			m.Repo.Track("Ferry/Version.swift", "// The version the release writes.\nlet version = \"1.2.2\"\n")
 			j, _ := newJob(t, m, s, nil)
-			use(t, j, ferry)
+			use(t, j, ferryBookkept)
 			j.Version, j.Tag = tt.version, "v"+tt.version
 			keep(t, j, ferryArchive(), fakemac.Commit)
 			tt.arrange(m)
@@ -168,5 +167,21 @@ func TestFits_ATaggedReleaseWithOnlyMintingSinceFits(t *testing.T) {
 				t.Errorf("Fits() = %q, %v, want it to fit", got, err)
 			}
 		})
+	}
+}
+
+func TestFits_ASchema1TagListsNone(t *testing.T) {
+	t.Parallel()
+	m, s := newMac(t, ferryV1)
+	j, _ := newJob(t, m, s, nil)
+	use(t, j, ferryV1)
+	j.Version, j.Tag = "1.2.3", "v1.2.3"
+	keep(t, j, ferryArchive(), fakemac.Commit)
+	tagLater(m, map[string]string{"CHANGELOG.md": "## 1.2.3\n"})
+
+	got, err := appstore.Fits(t.Context(), j)
+
+	if want := "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than its bookkeeping:\nCHANGELOG.md"; err != nil || got != want {
+		t.Errorf("Fits() of a schema 1 tag changing CHANGELOG.md = %q, %v, want %q", got, err, want)
 	}
 }

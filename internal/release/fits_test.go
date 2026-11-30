@@ -68,11 +68,11 @@ func TestFits_WhatDoesntFit(t *testing.T) {
 			want: elsewhere + ", the commit built, isn't under v1.2.3",
 		},
 		{
-			name: "a tag changing more than mint's bookkeeping",
+			name: "a tag changing more than its bookkeeping",
 			set: func(_ *testing.T, m *fakemac.Mac, _ string) {
 				m.Repo.Commits[tagCommit]["main.go"] = "package main\n"
 			},
-			want: "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than mint's bookkeeping:\nmain.go",
+			want: "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than its bookkeeping:\nmain.go",
 		},
 	}
 	for _, tt := range tests {
@@ -90,6 +90,62 @@ func TestFits_WhatDoesntFit(t *testing.T) {
 				t.Errorf("Fits() = %q, %v, want %q", got, err, want)
 			}
 		})
+	}
+}
+
+func TestFits_ATagChangingOnlyBookkeepingFits(t *testing.T) {
+	t.Parallel()
+	listed := strings.Replace(releaseKit, `bookkeeping = ["CHANGELOG.md"]`, `bookkeeping = ["CHANGELOG.md", { path = "VERSION", line = "VERSION = {version}" }]`, 1)
+	built := "x\nVERSION = 1.2.2\n"
+	tests := []struct {
+		name string
+		// atTag is VERSION at v1.2.3, which the commit built holds as built.
+		atTag string
+	}{
+		{name: "the changelog, listed whole", atTag: built},
+		{name: "the changelog, and the version file on its version line", atTag: "x\nVERSION = 1.2.3\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			m.Repo.Track("VERSION", built)
+			j, _ := uploadJob(t, m, listed)
+			m.Repo.Commits[tagCommit]["VERSION"] = tt.atTag
+			keepRelease(t, j, fakemac.Commit, "built")
+
+			if got, err := release.Fits(t.Context(), j); err != nil || got != "" {
+				t.Errorf("Fits() of a tag changing %s = %q, %v, want it to fit", tt.name, got, err)
+			}
+		})
+	}
+}
+
+func TestFits_ASchema1TagListsNone(t *testing.T) {
+	t.Parallel()
+	const v1 = `name = "kit"
+
+[binary]
+identifier = "com.example.kit.cli"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = "go build -o {out} ./cmd/kit"
+version = "kit version {version}"
+
+[package]
+name = "kit_{version}_{os}_{arch}.tar.gz"
+checksums = "kit_{version}_checksums.txt"
+
+[tap]
+kind = "formula"
+`
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, v1)
+	keepRelease(t, j, fakemac.Commit, "built")
+
+	got, err := release.Fits(t.Context(), j)
+
+	if want := "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than its bookkeeping:\nCHANGELOG.md"; err != nil || got != want {
+		t.Errorf("Fits() of a schema 1 tag changing CHANGELOG.md = %q, %v, want %q", got, err, want)
 	}
 }
 

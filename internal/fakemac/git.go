@@ -1,6 +1,7 @@
 package fakemac
 
 import (
+	"errors"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -77,6 +78,13 @@ func (r *Repo) Untracked(path, text string) {
 	r.write(path, text)
 }
 
+// Edit writes text at path in the checkout, a change to a file git tracks
+// that HEAD's commit doesn't hold.
+func (r *Repo) Edit(path, text string) {
+	r.t.Helper()
+	r.write(path, text)
+}
+
 // Ignore has git ignore each path, a file or a folder.
 func (r *Repo) Ignore(paths ...string) { r.Ignored = append(r.Ignored, paths...) }
 
@@ -119,9 +127,11 @@ func (m *Mac) git(c runner.Command) runner.Result {
 	case len(args) == 2 && args[0] == "show":
 		return r.show(args[1])
 	case slices.Equal(args, []string{"status", "--porcelain"}):
-		return r.status("")
-	case len(args) == 4 && slices.Equal(args[:3], []string{"status", "--porcelain", "--"}) && strings.HasPrefix(args[3], excludePathspec):
-		return r.status(strings.TrimPrefix(args[3], excludePathspec))
+		return r.status(nil)
+	case len(args) > 3 && slices.Equal(args[:3], []string{"status", "--porcelain", "--"}):
+		if leftOut, excluded := leftOutBy(args[3:]); excluded {
+			return r.status(leftOut)
+		}
 	case len(args) == 4 && slices.Equal(args[:2], []string{"merge-base", "--is-ancestor"}):
 		return r.ancestor(args[2], args[3])
 	case len(args) >= 6 && slices.Equal(args[:3], []string{"diff", "--name-only", "-z"}) && args[5] == "--":
@@ -202,26 +212,41 @@ func (r *Repo) show(spec string) runner.Result {
 	return ok(text)
 }
 
-// status lists the checkout's changes as git status --porcelain does: a
-// tracked file changed, where Dirty, and each file in the checkout git
-// neither tracks nor ignores, a folder holding nothing tracked named once,
-// as itself.
 // excludePathspec is the pathspec magic that leaves one path, named from the
 // top and taken literally, out of what git status reads.
 const excludePathspec = ":(top,literal,exclude)"
 
-// status is git status --porcelain, leaving out the path leftOut, and all
-// it holds where it's a folder, "" for none: a modified file, then each
-// untracked file git doesn't ignore.
-func (r *Repo) status(leftOut string) runner.Result {
-	var out strings.Builder
-	if r.Dirty && leftOut != "main.go" {
-		out.WriteString(" M main.go\n")
+// leftOutBy is the paths specs leave out of git status, and whether each
+// of specs is excludePathspec's.
+func leftOutBy(specs []string) ([]string, bool) {
+	paths := make([]string, len(specs))
+	for i, spec := range specs {
+		path, found := strings.CutPrefix(spec, excludePathspec)
+		if !found {
+			return nil, false
+		}
+		paths[i] = path
+	}
+	return paths, true
+}
+
+// status lists the checkout's changes as git status --porcelain does,
+// leaving out each path of leftOut, and all it holds where it's a folder:
+// each tracked file changed or gone, then each file in the checkout git
+// neither tracks nor ignores, a folder holding nothing tracked named once,
+// as itself.
+func (r *Repo) status(leftOut []string) runner.Result {
+	changed, err := r.changed(leftOut)
+	if err != nil {
+		return r.unreadable(err)
 	}
 	untracked, err := r.untracked(leftOut)
 	if err != nil {
-		r.t.Errorf("fakemac: read the checkout: %v", err)
-		return failed(128, "fatal: "+err.Error())
+		return r.unreadable(err)
+	}
+	var out strings.Builder
+	for _, path := range slices.Sorted(maps.Keys(changed)) {
+		out.WriteString(changed[path] + " " + quoted(path) + "\n")
 	}
 	for _, path := range untracked {
 		out.WriteString("?? " + quoted(path) + "\n")
@@ -229,8 +254,38 @@ func (r *Repo) status(leftOut string) runner.Result {
 	return ok(out.String())
 }
 
+// unreadable fails the test, the checkout unreadable as err says, and is
+// git failing.
+func (r *Repo) unreadable(err error) runner.Result {
+	r.t.Errorf("fakemac: read the checkout: %v", err)
+	return failed(128, "fatal: "+err.Error())
+}
+
+// changed are the tracked files the checkout changed, but leftOut, each
+// with status's code for it: main.go where Dirty, and each file HEAD holds
+// that the checkout holds otherwise, " M", or not at all, " D".
+func (r *Repo) changed(leftOut []string) (map[string]string, error) {
+	codes := map[string]string{}
+	if r.Dirty {
+		codes["main.go"] = " M"
+	}
+	for path, text := range r.Commits[r.Head] {
+		data, err := os.ReadFile(filepath.Join(r.Root, path))
+		switch {
+		case errors.Is(err, fs.ErrNotExist):
+			codes[path] = " D"
+		case err != nil:
+			return nil, err
+		case string(data) != text:
+			codes[path] = " M"
+		}
+	}
+	maps.DeleteFunc(codes, func(path, _ string) bool { return leftOutOf(path, leftOut) })
+	return codes, nil
+}
+
 // untracked are the paths status lists as untracked, sorted, but leftOut.
-func (r *Repo) untracked(leftOut string) ([]string, error) {
+func (r *Repo) untracked(leftOut []string) ([]string, error) {
 	listed := map[string]bool{}
 	err := filepath.WalkDir(r.Root, func(full string, d fs.DirEntry, err error) error {
 		switch {
@@ -253,9 +308,9 @@ func (r *Repo) untracked(leftOut string) ([]string, error) {
 	return slices.Sorted(maps.Keys(listed)), err
 }
 
-// leftOutOf reports whether path is dir, or in it, "" holding nothing.
-func leftOutOf(path, dir string) bool {
-	return dir != "" && (path == dir || strings.HasPrefix(path, dir+"/"))
+// leftOutOf reports whether path is one of leftOut, or in it.
+func leftOutOf(path string, leftOut []string) bool {
+	return slices.ContainsFunc(leftOut, func(dir string) bool { return under(path, dir) })
 }
 
 // untrackedName is how status names the untracked file path: by the

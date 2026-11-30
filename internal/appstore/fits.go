@@ -18,7 +18,7 @@ import (
 // Fits says why what's kept of j's version isn't its release's build, ""
 // where it is: an archive is kept with the commit it was built from, its app
 // named at the version; and, for a release tagged, that commit is under the
-// tag, which changes nothing since but mint's bookkeeping.
+// tag, which changes nothing since but the bookkeeping its config lists.
 func Fits(ctx context.Context, j *job.Job) (string, error) {
 	kept := j.Work.Kept(j.Version)
 	archive := archivePath(kept, j.Project)
@@ -51,7 +51,7 @@ func Fits(ctx context.Context, j *job.Job) (string, error) {
 	if !under {
 		return fmt.Sprintf("%s, the commit built, isn't under %s", commit, j.Tag), nil
 	}
-	why, err := gitrepo.BookkeepingOnly(ctx, j.Repo, commit, j.Tag)
+	why, err := j.Repo.Beyond(ctx, commit, gitrepo.Release{Tag: j.Tag, Version: j.Version, Bookkeeping: j.Project.Bookkeeping})
 	if err != nil || why == "" {
 		return "", err
 	}
