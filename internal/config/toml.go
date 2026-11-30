@@ -4,6 +4,7 @@ import (
 	"cmp"
 	"errors"
 	"fmt"
+	"maps"
 	"math"
 	"slices"
 	"strings"
@@ -83,10 +84,18 @@ func (t table) only(keys ...string) {
 	if len(unknown) == 0 {
 		return
 	}
-	first := slices.MinFunc(unknown, func(a, b string) int {
-		return cmp.Or(cmp.Compare(t.at(a), t.at(b)), cmp.Compare(a, b))
-	})
-	t.d.fail("unknown key %s%s", t.prefix, first)
+	t.d.fail("unknown key %s%s", t.prefix, slices.MinFunc(unknown, t.byFile))
+}
+
+// keys are t's keys in the order the file first gives them.
+func (t table) keys() []string {
+	return slices.SortedFunc(maps.Keys(t.m), t.byFile)
+}
+
+// byFile orders two of t's keys as the file first gives them, then by name
+// where it can't be told.
+func (t table) byFile(a, b string) int {
+	return cmp.Or(cmp.Compare(t.at(a), t.at(b)), cmp.Compare(a, b))
 }
 
 // at is where the file first gives key of t's, past every key where it

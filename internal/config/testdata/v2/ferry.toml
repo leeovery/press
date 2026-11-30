@@ -2,6 +2,14 @@
 # of the commit, and uploaded to TestFlight for internal testing.
 schema = 2
 name = "Ferry"
+process = "ios-app"
+# mint writes the version into the xcconfig's MARKETING_VERSION, on that
+# line alone.
+bookkeeping = [
+  "CHANGELOG.md",
+  ".mint.toml",
+  { path = "Config/Ferry.xcconfig", line = "MARKETING_VERSION = {version}" },
+]
 
 # The team and bundle prefix, gitignored: copied into the worktree.
 worktree_include = ["Config/Local.xcconfig"]

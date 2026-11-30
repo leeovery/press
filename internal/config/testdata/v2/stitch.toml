@@ -1,5 +1,7 @@
 schema = 2
 name = "stitch"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 # The production build, no build tag, so no demo world is linked.
 [binary]

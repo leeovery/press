@@ -80,6 +80,32 @@ func TestResolve_TheVersionAndTagFromMint(t *testing.T) {
 	}
 }
 
+func TestTag_FillsThePattern(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		pattern string
+		version string
+		want    string
+	}{
+		{name: "the default", pattern: version.DefaultTag, version: "1.2.3", want: "v1.2.3"},
+		{name: "a pattern of the project's", pattern: "release/{version}-final", version: "1.2.3-rc.1", want: "release/1.2.3-rc.1-final"},
+		{name: "the version alone", pattern: "{version}", version: "0.1.0", want: "0.1.0"},
+		{name: "schema 1's, which gives none", pattern: "", version: "1.2.3", want: "v1.2.3"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			got := version.Tag(tt.pattern, tt.version)
+
+			if got != tt.want {
+				t.Errorf("Tag(%q, %q) = %q, want %q", tt.pattern, tt.version, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestBuildNumber_IsUTCToTheMinute(t *testing.T) {
 	t.Parallel()
 	london, err := time.LoadLocation("Europe/London")

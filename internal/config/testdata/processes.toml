@@ -1,0 +1,20 @@
+# press's processes: named sets of workflows, each an ordered list of
+# blocks. A project picks one by name in its .press.toml.
+schema = 2
+
+# A command-line tool: built, signed, notarised and kept before the tag;
+# put on the GitHub release and the tap's formula after it.
+[go-tool]
+prepare = ["build", "sign", "notarise", "staple", "verify", "package", "sum", "keep"]
+publish = ["github-release", "tap"]
+
+# A Mac app shipped as a cask: the same blocks today, apart so either can
+# change alone.
+[mac-app]
+prepare = ["build", "sign", "notarise", "staple", "verify", "package", "sum", "keep"]
+publish = ["github-release", "tap"]
+
+# An iOS app: archived and kept before the tag, sent to TestFlight after it.
+[ios-app]
+prepare = ["archive", "keep"]
+publish = ["testflight"]

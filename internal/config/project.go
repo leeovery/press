@@ -32,6 +32,28 @@ type Project struct {
 	// BuildInCheckout is a schema 1 App Store project's: it archives in the
 	// checkout, where its gitignored settings are, and refuses a ref.
 	BuildInCheckout bool
+	// Process names the process in processes.toml the project takes, "" where
+	// it writes its own Workflows or has none.
+	Process string
+	// Workflows are the project's own, in place of a named process.
+	Workflows []Workflow
+	// Tag is the release's tag, with {version} in it once; "" for schema 1,
+	// whose tag is v<version>.
+	Tag string
+	// Bookkeeping are the files a release may change between the build and
+	// the tag.
+	Bookkeeping []Bookkeeping
+}
+
+// Bookkeeping is a file, or a folder, a release may change between the build
+// and the tag: whole, or with Line, a file on the lines Line matches alone,
+// and only to the release's version.
+type Bookkeeping struct {
+	// Path is relative to the repository's top.
+	Path string
+	// Line is the line pattern, holding {version} once; "" for the whole
+	// path.
+	Line string
 }
 
 // Part is a signed part of a release: its path, its identifier and the

@@ -1,5 +1,7 @@
 schema = 2
 name = "mint"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 # darwin and linux, each archived; the darwin binaries are signed and
 # notarised, and the formula installs them.

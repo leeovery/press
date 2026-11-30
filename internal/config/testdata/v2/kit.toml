@@ -1,7 +1,10 @@
-# How press builds, signs and ships kit: mint runs press check, press
-# prepare before the tag and press upload after it (.mint.toml).
+# How press builds, signs and ships kit: mint's hooks run press check, then
+# press run prepare before the tag and press run publish after it, each
+# given the version (.mint.toml).
 schema = 2
 name = "kit"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 # kit.app posts kit's notifications and holds its Full Disk Access: laid out
 # by cmd/kitapp, its executable built for both chips and joined. It ships in

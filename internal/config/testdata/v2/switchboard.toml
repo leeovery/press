@@ -1,5 +1,7 @@
 schema = 2
 name = "switchboard"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 # The notifications' app, signed as it's built, then zipped into the tree
 # before the binaries build; Apple notarises it beside them.

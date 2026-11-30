@@ -13,6 +13,7 @@ func TestWatchReal_ChangesToTheRealConfig(t *testing.T) {
 	t.Parallel()
 	account := filepath.Join(configDir, "account.toml")
 	machine := filepath.Join(configDir, "machine.toml")
+	processes := filepath.Join(configDir, "processes.toml")
 	tests := []struct {
 		name string
 		// files are what the home holds before, by path from it.
@@ -61,6 +62,14 @@ func TestWatchReal_ChangesToTheRealConfig(t *testing.T) {
 				}
 			},
 			want: []string{"the real ~/.config/press/machine.toml was removed"},
+		},
+		{
+			name:  "processes.toml overwritten in place",
+			files: []string{account, machine, processes},
+			run: func(t *testing.T, home string) {
+				write(t, filepath.Join(home, processes), "schema = 2\n[go-tool]\n")
+			},
+			want: []string{"the real ~/.config/press/processes.toml was modified"},
 		},
 		{
 			name:  "only other files",

@@ -11,8 +11,8 @@
 ;;   TMPDIR         the temporary directory
 ;;   GOCACHE        go env GOCACHE
 ;;   GOMODCACHE     go env GOMODCACHE
-;;   CONFIG_DIR     press's config folder, which holds account.toml and
-;;                  machine.toml
+;;   CONFIG_DIR     press's config folder, which holds account.toml,
+;;                  machine.toml and processes.toml
 ;;   CACHE_DIR      its cache folder, where releases are kept
 ;;   LOGS_DIR       its logs folder
 ;;   KEYCHAINS_DIR  the keychains' folder, which holds the signing keychain
