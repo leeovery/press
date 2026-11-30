@@ -23,8 +23,8 @@ const (
 	KindUsage
 	// KindConfig is a config file missing, unreadable or invalid.
 	KindConfig
-	// KindWaiting is Apple not finished within press's wait: the same
-	// command run again picks it up.
+	// KindWaiting is Apple not finished within press's wait: its fix says
+	// how to pick the wait up.
 	KindWaiting
 	// KindInterrupted is a run stopped by Ctrl-C or SIGTERM.
 	KindInterrupted
