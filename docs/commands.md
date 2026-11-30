@@ -90,7 +90,7 @@ Logs go in `~/Library/Logs/press`, unless `machine.toml` gives another folder as
 
 | The run | Its log |
 |---|---|
-| Of a version | `widget-1.4.0.log` |
+| Of a version, given or built | `widget-1.4.0.log` |
 | `press check`, with no version | `widget-check-20261130-101504.log` |
 | `press sign` of a folder | `widget-sign-20261130-101504.log` |
 | `press verify` of a folder | `widget-verify-20261130-101504.log` |

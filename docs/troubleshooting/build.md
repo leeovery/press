@@ -5,9 +5,9 @@ made. Most stop a release before the tag, so nothing is public yet: fix the prob
 release tool again. [Before the tag](../before-the-tag.md) explains what press checks here, and
 why.
 
-Some can also happen after the tag: in a block run by itself, at the lock, or when publish builds
-the tag again. [Finishing a release](../finishing-a-release.md) says what to run once they're
-fixed.
+Some can also happen after the tag: in a block that runs alone, while another run holds the work
+folder, or when publish builds the tag again. [Finishing a release](../finishing-a-release.md)
+says what to run once they're fixed.
 
 ## Not in a project
 
@@ -55,7 +55,7 @@ checks before it builds, and again after.
 If a bookkeeping file broke its rule, the message says how:
 
 ```text
-press: the checkout has changes: bookkeeping lets CHANGELOG.md change on its version line alone, and more of it changed
+press: the checkout has changes: bookkeeping lets app.yml change on its version line alone, and more of it changed
 fix: press builds HEAD, so undo or commit that change
 ```
 
@@ -189,13 +189,15 @@ press: …/Widget.app's CFBundleShortVersionString is 1.4.0-rc.1, not 1.4.0: an 
 
 press checks that the app carries the version, less any suffix such as `-rc.1`. `{version}` in a
 build command is the whole version, suffix included, so for a pre-release the build must strip
-it. `build` runs with `sh -c`, so the shell can do that:
+it. `build` runs with `sh -c`, so the shell can do that. press refuses braces in a build command
+other than its own placeholders, so `${v%%-*}` is refused too. This form has none:
 
 ```toml
 # In .press.toml, under [[app]]
-build = [
-  'v={version}; scripts/bundle {dir} "${v%%-*}"',
-]
+build = ['''
+v=$(echo {version} | cut -d- -f1)
+scripts/bundle {dir} "$v"
+''']
 ```
 
 If the app carries an old version that never changes, pass `{version}` into the build. Use it
@@ -210,9 +212,16 @@ fix: press run prepare <version> builds it
 ```
 
 A block such as `press sign` works on what an earlier block built. The fix names the workflow
-that builds, here `prepare`: run `press run prepare 1.4.0`. A project with no process is told
-`press build <version>`, and an App Store project `press archive <version>`. If another version is built there, press
-says `what's built … is 1.3.0, not 1.4.0`. The fix is the same.
+that builds, here `prepare`: run `press run prepare 1.4.0`. An App Store project with a process
+is told its build workflow the same way. A project with no process is told one of these:
+
+| If the project is | The fix starts |
+|---|---|
+| A Developer ID project | `press build <version>, then each block on to press keep,` |
+| An App Store project | `press archive <version>, then press keep,` |
+
+If another version is built there, press says `what's built … is 1.3.0, not 1.4.0`. Its fix
+names the real version, such as `press run prepare 1.4.0 builds it`.
 
 ## Related
 

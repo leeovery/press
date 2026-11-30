@@ -34,7 +34,7 @@ password file, the message adds `nor in` and the path, straight after `isn't set
 
 This happens most often in a release tool's hook, or over SSH, where the variable you set in your
 own shell isn't passed on. Write the password in a password file, and name it as `password_file`
-under `[signing]` in `machine.toml`. press reads the file whenever the variable is missing.
+under `[signing]` in `machine.toml`. press reads the file if the variable is unset, or its password doesn't open the keychain.
 
 If the file is named already, check that it exists at that path, because a missing file gives the
 same message. Then check that it's a zsh file that sets the variable, such as
@@ -134,7 +134,7 @@ security delete-identity -Z <SHA-1> \
 ## The identity is of another team
 
 ```text
-press: the signing keychain's Developer ID Application identity, Developer ID Application: Acme Ltd (A1B2C3D4E5), is of team F6G7H8I9J0, not A1B2C3D4E5, as account.toml says
+press: the signing keychain's Developer ID Application identity, Developer ID Application: Other Ltd (F6G7H8I9J0), is of team F6G7H8I9J0, not A1B2C3D4E5, as account.toml says
 fix: …
 ```
 

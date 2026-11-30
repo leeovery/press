@@ -1,4 +1,4 @@
-# `press testflight`: the kept build uploaded to TestFlight
+# `press testflight`: the kept release uploaded to TestFlight
 
 Run it after the tag to send the kept iPhone build to App Store Connect, and wait until it's on
 TestFlight. It also picks up a wait that ran out.
@@ -38,8 +38,8 @@ press uploads the `.xcarchive` that `press keep` kept for the version. Xcode exp
 Connect, signed in with the App Store Connect key. The app must already exist in App Store Connect,
 under its bundle ID. press submits nothing for review.
 
-Before it sends, press reads the tag's `.press.toml` and checks the kept archive holds the version
-and fits the tag. With no tag yet, it uploads a kept archive that holds the version. If nothing kept
+Before it sends, press reads the tag's `.press.toml` and checks the kept release holds the version
+and fits the tag. With no tag yet, it uploads a kept release that holds the version. If nothing kept
 fits, press builds the tag again in a worktree with the build workflow, then uploads that. A schema
 1 project can't be built again this way: check out the tag and archive it there.
 

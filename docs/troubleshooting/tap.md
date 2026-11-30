@@ -107,7 +107,7 @@ press: v1.4.0 doesn't serve widget_1.4.0_darwin_amd64.tar.gz, so the tap isn't t
 fix: press run publish 1.4.0 uploads the release and tells the tap
 ```
 
-`press tap` run by itself reads the sums of what the GitHub release serves, so it needs every
+`press tap` run alone reads the sums of what the GitHub release serves, so it needs every
 file up first. Finish the upload with the command in the fix line, which runs `github-release`
 before the tap.
 
@@ -117,7 +117,7 @@ file. Then a file on GitHub is cut short, or from another build. Delete it with 
 
 ## The tap didn't change
 
-Some runs push nothing, and say why in the log rather than fail:
+Some runs push nothing, say why, and exit 0:
 
 | If press says | Then |
 |---|---|

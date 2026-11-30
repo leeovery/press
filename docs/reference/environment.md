@@ -10,6 +10,7 @@ release tool hands it the version.
 export PRESS_CONFIG_DIR=~/acme/press
 # Unlock the signing keychain with no file
 export APPLE_SIGNING_PASSWORD='the-password'
+# Check this Mac with both in place
 press check
 ```
 
@@ -81,11 +82,14 @@ mint runs each hook with `sh -c`, so the shell fills `$MINT_NEW_VERSION` before 
 press reads no `MINT_*` variable itself. Any other release tool calls the same three commands
 with its own version.
 
+The GitHub release is needed only if the process runs `github-release`. An App Store project
+publishes with `testflight`, and needs no GitHub release.
+
 | Hook | Command | Runs |
 |---|---|---|
 | Early | `press check <version>` | Before anything changes |
 | Before the tag | `press run prepare <version>` | Last, before the tag |
-| After the tag | `press run publish <version>` | Once the GitHub release exists |
+| After the tag | `press run publish <version>` | Once the tag, and any GitHub release, exist |
 
 ## Related
 

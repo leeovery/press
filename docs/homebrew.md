@@ -17,6 +17,8 @@ schema = 2
 url = "git@github.com:acme/homebrew-tap.git"
 ```
 
+The tap repository must exist with a first commit, because press refuses an empty one.
+
 Ship a formula from the project's `.press.toml`:
 
 ```toml

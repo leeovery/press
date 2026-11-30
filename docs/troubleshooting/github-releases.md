@@ -120,7 +120,7 @@ If the project moved between a Developer ID project and an App Store project, pr
 `the route changed since that release`. The fix is the same: publish from a checkout of the tag.
 
 If the tag's `.press.toml` doesn't take the workflow you ran, press says
-`press can't publish v1.4.0 with publish`. The fix names the blocks to run by themselves.
+`press can't publish v1.4.0 with publish`. The fix names the blocks to run alone.
 
 ## Related
 

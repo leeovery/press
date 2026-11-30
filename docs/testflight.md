@@ -34,7 +34,14 @@ internal_only = true
 ```
 
 If your release tool writes the version into the Xcode project before the tag, list that line under
-`bookkeeping`, as [`.press.toml`](reference/press-toml.md) shows.
+`bookkeeping`. Add this to `.press.toml`, after the top-level keys:
+
+```toml
+# The line your release tool changes
+[[bookkeeping]]
+path = "Widget.xcodeproj/project.pbxproj"
+line = "MARKETING_VERSION = {version}"
+```
 
 Then check it, and run each workflow:
 

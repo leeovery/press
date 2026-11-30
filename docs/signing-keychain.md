@@ -12,8 +12,8 @@ Developer ID identity from Keychain Access as a `.p12` file, with its private ke
 you give the `.p12` there is `P12_PASSWORD` below.
 
 1. Choose a password for the keychain, and write it in a password file, such as
-   `~/.config/press/signing.zsh`. press reads it whenever `APPLE_SIGNING_PASSWORD` isn't set, at
-   your desk or over SSH. The file holds one line:
+   `~/.config/press/signing.zsh`. press reads it if `APPLE_SIGNING_PASSWORD` is unset, or its password
+   doesn't open the keychain, at your desk or over SSH. The file holds one line:
 
 ```zsh
 APPLE_SIGNING_PASSWORD='choose-a-password'
@@ -73,7 +73,8 @@ security set-key-partition-list \
   -k "$APPLE_SIGNING_PASSWORD" "$KC"
 ```
 
-6. Check this Mac signs:
+6. Check this Mac signs. `press check` passes once the keychain and the
+   [App Store Connect key](app-store-connect-key.md) are both in place:
 
 ```bash
 # Unlock the keychain and sign a trial copy
@@ -109,7 +110,7 @@ outside a project: it checks the Developer ID.
 - If `press check` finds no valid identity on a new Mac, install the intermediate certificate it chains to, from Apple's certificate authority page. A Developer ID identity needs Developer ID G2, and Apple Development needs Apple WWDR G3.
 - If codesign says `errSecInternalComponent`, the key still asks before codesign may use it. Run `security set-key-partition-list` again, and again after you import a renewed identity.
 - When you renew an identity, delete the old one from the keychain. press counts only valid identities, so two of one kind stop signing while the old one is still valid.
-- A `signing` line under `[fixes]` in `machine.toml` adds your own fix to each failure about the keychain or its identities.
+- A `signing` line under `[fixes]` in `machine.toml` replaces the link to this page with your own fix. It shows on each failure about the keychain or its identities.
 
 ## Reference
 

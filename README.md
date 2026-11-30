@@ -91,7 +91,8 @@ press run publish 1.4.0
 ```
 
 `press check` changes nothing: it proves the signing keychain opens and your App Store Connect key
-signs in.
+signs in. With no version, it checks Developer ID signing, so skip it on a Mac that ships only
+iPhone apps.
 
 ## Questions you may have
 

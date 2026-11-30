@@ -30,7 +30,8 @@ key_id = "ABC123DEFG"
 issuer = "00000000-0000-0000-0000-000000000000"
 ```
 
-Then check the key signs in:
+Then check the key signs in. `press check` passes once the key and the
+[signing keychain](signing-keychain.md) are both in place:
 
 ```bash
 # Sign in to Apple with the key
@@ -61,7 +62,7 @@ In an App Store project, it prints `App Store key` and
 
 - An App Store project needs a key with Admin access. Xcode's cloud signing makes the distribution certificate, and a key with App Manager access can't.
 - Use a team key, not an individual key. press signs in with the issuer ID, which only a team key has.
-- If App Store Connect refuses the key, check that the key is still active and that this Mac's clock is right. Apple accepts a token only while it's live by that clock.
+- If App Store Connect refuses the key, check that the key is still active and that this Mac's clock is right. Apple accepts a sign-in token only while it's live by that clock.
 - Apple lets you download a `.p8` only once. Copy it to each Mac that releases, and keep `account.toml` the same on each.
 
 ## Reference

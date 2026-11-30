@@ -68,11 +68,13 @@ Each run writes a log beside what it says on screen:
 
 | Run | Log |
 |---|---|
-| Given a version | `widget-1.4.0.log`, shared by every command given `1.4.0` |
-| Any other | `widget-sign-20261130-143205.log`, the command and its start time |
+| Of a version, given or built | `widget-1.4.0.log` |
+| `press check` with no version, or sign or verify of a folder | Timestamped, such as `widget-check-20261130-143205.log` |
 
-A command given a version, `press check 1.4.0` among them, writes the log named for that
-version. Outside a project, the name starts `press-` in place of the project name.
+Every command of one release shares the log named for the version, `press check 1.4.0` among
+them. A block that runs alone on what's built, such as `press notarise`, takes the version that's
+built. Any other run gets a log named for the command and the time it began. Outside a project,
+the name starts `press-` in place of the project name.
 
 press prunes a log, and a kept release, once it's over 30 days old.
 
@@ -80,12 +82,17 @@ press prunes a log, and a kept release, once it's over 30 days old.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `signing` | string | none | Said after a failure about the signing keychain or its identities |
-| `app_store_connect` | string | none | Said after a failure with the App Store Connect key |
+| `signing` | string | the setup page | Said after a failure about the signing keychain or its identities |
+| `app_store_connect` | string | the setup page | Said after a failure with the App Store Connect key |
 
 press shows each on the `fix:` line of the failure, so a Mac can point at the way it's set up.
-Where press has a fix of its own, yours follows it after a semicolon, so write it as a clause in
-lower case. A closing full stop is dropped.
+Unset, the fix links the page that sets the keychain or the key up. Set, your text takes the
+place of that link. Where press has a fix of its own, it comes first, then yours after a
+semicolon, so write yours as a clause in lower case. A closing full stop is dropped.
+
+The App Store Connect key gets the setup page only when press can't read the key, or it isn't a
+key. If App Store Connect or notarytool refuses to sign in, no setup page is linked. The fix is
+your `app_store_connect` text, after press's own fix where it has one.
 
 ## Related
 

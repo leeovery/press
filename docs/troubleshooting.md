@@ -15,8 +15,8 @@ fix: press builds HEAD, so commit or remove them, or have git ignore them
 - The `fix:` line, if there is one, says what to do next. It often names the exact command.
 - A usage error is followed by the help for the command, so you can see what it takes.
 
-press prints the full path of each file it names. These pages shorten your home folder to `~`,
-and some paths to `…`.
+press prints the full path of each file it names. The troubleshooting pages shorten your home
+folder to `~`, and some paths to `…`. The command pages show paths as press prints them.
 
 ## The run's log
 
@@ -41,7 +41,7 @@ reaches the screen only.
 | 1 | It failed | Fix what the `press:` line says, and run again |
 | 2 | The command line is wrong | Check the help printed after the refusal |
 | 3 | A config file is wrong | Fix the file the message names |
-| 4 | Apple hasn't finished | Run the same command again later |
+| 4 | Apple hasn't finished | Run what the `fix:` line says: `notarytool wait` for notarising, the same command again for TestFlight |
 | 130 | You interrupted it | Run it again |
 
 A release tool hook can read the code to tell a slow Apple, 4, from a real failure. The full table

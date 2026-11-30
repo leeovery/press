@@ -10,6 +10,11 @@ A config failure starts with the path of the file, then what's wrong in it:
 press: ~/.config/press/account.toml: unknown key apple.teams
 ```
 
+press names `.press.toml` by where it read it. `press check` and `press run` read it from the
+commit HEAD names, as `HEAD:.press.toml`, or from the ref given, such as `main:.press.toml`.
+Publishing after the tag reads it from the tag, as `v1.4.0:.press.toml`. A block that runs alone
+on your checkout gives the full path of the file.
+
 ## No account config
 
 ```text
@@ -36,7 +41,7 @@ press, run `brew upgrade leeovery/tools/press`.
 ## A value of the wrong type
 
 ```text
-press: .press.toml: binary.targets must be a list of strings
+press: HEAD:.press.toml: binary.targets must be a list of strings
 ```
 
 Each key takes one type of value, such as a string in quotes or a list in brackets. Correct the
@@ -46,7 +51,7 @@ value as the message says. A message such as
 ## The file isn't TOML
 
 ```text
-press: .press.toml: isn't TOML: line 4: …
+press: HEAD:.press.toml: isn't TOML: line 4: …
 ```
 
 The file doesn't parse, so press reads none of it. The line number and the words after it say
@@ -68,7 +73,7 @@ schema 2, add the line. Without it, `press run` refuses the project, as the next
 ## press run needs schema 2
 
 ```text
-press: .press.toml is schema 1, which has no process: press run needs schema 2
+press: HEAD:.press.toml is schema 1, which has no process: press run needs schema 2
 ```
 
 A schema 1 `.press.toml` has no process, so its blocks run only as commands of their own. Most
@@ -80,7 +85,7 @@ Add `schema = 2` at the top, and pick a process with `process = "<name>"`, or wr
 ## The project has no process
 
 ```text
-press: .press.toml has no process, so press run has nothing to run
+press: HEAD:.press.toml has no process, so press run has nothing to run
 ```
 
 `.press.toml` names no process and writes no `[workflows]`. Add a line such as
@@ -90,7 +95,7 @@ press: .press.toml has no process, so press run has nothing to run
 ## The process isn't there
 
 ```text
-press: ~/.config/press/processes.toml has no process go-tool, which .press.toml names
+press: ~/.config/press/processes.toml has no process go-tool, which HEAD:.press.toml names
 fix: it has mac-app, ios-app: name one of them, or add [go-tool] to it
 ```
 
@@ -108,11 +113,22 @@ altogether, press says so, and names the folder it looked in.
 ## A process and its own workflows
 
 ```text
-press: .press.toml: process names go-tool, and [workflows] writes the project's own: a project takes one or the other
+press: HEAD:.press.toml: process names go-tool, and [workflows] writes the project's own: a project takes one or the other
 ```
 
 A project takes a named process whole, or writes its own workflows. Neither wins, so press refuses
 the file. Keep `process`, or keep `[workflows]`.
+
+## An embedded app with no binary
+
+```text
+press: HEAD:.press.toml: app[0] is embedded, and there's no [binary] to ship it inside
+fix: give a [binary] to embed it in, or take app[0].embed out
+```
+
+An app with `embed` ships only inside a binary, so the project needs a `[binary]` too. The number
+counts the `[[app]]` tables from 0, in the order the file gives them. Add the `[binary]` that
+ships the app, or take `embed` out so the app ships as itself.
 
 ## A process breaks an order rule
 
@@ -149,7 +165,7 @@ hold it. This is a usage error, so press exits 2 and prints the help for `press 
 
 ```text
 press: 1.4.0 is a version, and press run takes a workflow first
-fix: name the workflow first, as press run prepare 1.2.3
+fix: name the workflow first, as press run prepare 1.4.0
 ```
 
 The workflow comes before the version: `press run prepare 1.4.0`. This is a usage error too.
@@ -163,7 +179,7 @@ press: a ref is for a workflow that builds, and publish doesn't
 
 `--dry-run` sends nothing, so it suits only a workflow made of publishing blocks. A ref names what
 to build, so only a workflow that builds takes one. Both exit 2. Leave out the flag or the ref.
-To see what a publishing block would send, run it by itself, such as `press tap 1.4.0 --dry-run`.
+To see what a publishing block would send, run it alone, such as `press tap 1.4.0 --dry-run`.
 
 ## Related
 

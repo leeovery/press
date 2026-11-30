@@ -14,9 +14,8 @@ two hooks to your release tool. Every later release is then one run of your rele
 
    press needs Xcode's command-line tools, Go for this project, and `gh` signed in to GitHub.
 
-2. Set the Mac up once. Put your Developer ID in a signing keychain:
-   [Signing keychain](signing-keychain.md) shows how. Then save the App Store Connect key press
-   notarises with, following [App Store Connect key](app-store-connect-key.md).
+2. Save the App Store Connect key press notarises with, following
+   [App Store Connect key](app-store-connect-key.md).
 
 3. Write `~/.config/press/account.toml`, with your team, the key and your tap:
 
@@ -34,11 +33,18 @@ two hooks to your release tool. Every later release is then one run of your rele
    url = "git@github.com:acme/homebrew-tap.git"
    ```
 
-4. Copy the whole `processes.toml` example from [Processes](processes.md), `schema = 2`
-   included, into `~/.config/press/processes.toml`. Every command-line tool you ship can then
-   pick its `go-tool` process.
+   `[tap]` is only for a project that ships a formula or cask. The tap repository must exist with
+   a first commit, because press refuses an empty one.
 
-5. Write `.press.toml` at the top of the project:
+4. Put your Developer ID in a signing keychain: [Signing keychain](signing-keychain.md) shows how.
+   Leave its `press check` for step 7.
+
+5. Copy the whole `processes.toml` example from [Processes](processes.md), `schema = 2`
+   included, into `~/.config/press/processes.toml`. Every command-line tool you ship can then
+   pick its `go-tool` process. For an iPhone app, take the process and `.press.toml` from
+   [TestFlight](testflight.md); for a Mac app, from [Mac apps](mac-apps.md).
+
+6. Write `.press.toml` at the top of the project:
 
    ```toml
    schema = 2
@@ -69,14 +75,14 @@ two hooks to your release tool. Every later release is then one run of your rele
    Then write the formula template, `packaging/homebrew/widget.rb`: [Homebrew](homebrew.md)
    shows one. Commit both files, because press reads them from the commit it builds.
 
-6. Check the release before anything runs:
+7. Check the Mac and the release, once everything above is in place:
 
    ```bash
    # Check the Mac, the config and the checkout
    press check 1.4.0
    ```
 
-7. Add the hooks to your release tool. [Your release tool](release-tool.md) shows them in full:
+8. Add the hooks to your release tool. [Your release tool](release-tool.md) shows them in full:
 
    ```bash
    # Early on
@@ -87,7 +93,7 @@ two hooks to your release tool. Every later release is then one run of your rele
    press run publish "$VERSION"
    ```
 
-8. Run your release tool for `1.4.0`, as you always do.
+9. Run your release tool for `1.4.0`, as you always do.
 
 ## What happens
 
