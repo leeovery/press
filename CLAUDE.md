@@ -262,9 +262,9 @@ Releases are the maintainer's alone: never tag or release. press ships through m
   in pre_tag `scripts/gated`, then `go run ./cmd/press check "$MINT_NEW_VERSION"`, so the
   checkout's own press checks its release before it ships, given the version, as the Go press
   reads no mint variable (mint runs hooks with `sh -c`, so the variable expands), then
-  `scripts/smoke`, then `press prepare`; `press upload` in post_release. Those two are the
-  Python press's, which reads mint's variables itself. mint only warns when post_release fails,
-  so `press upload <version>`, run by hand, finishes the release.
+  `scripts/smoke`, then `press prepare`; `press upload` in post_release. The plain `press`
+  hooks are the Python press's, which reads mint's variables itself. mint only warns when
+  post_release fails, so `press upload <version>`, run by hand, finishes the release.
 - Today's Python press releases the first Go press, 0.1.0, from `.press.toml` in schema 1, the
   bootstrap form, released with `./release --set-version 0.1.0` (plain `./release` would
   bump the untagged repo to 0.0.1), and tells the tap through its `update-formula.yml`, whose

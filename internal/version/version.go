@@ -31,12 +31,18 @@ var (
 // to the minute, yyMMddHHmm, which rises with every upload.
 const buildNumber = "0601021504"
 
-// Check refuses a version press can't release: none, or one not shaped as
-// 1.2.3 or 1.2.3-check.
-func Check(v string) error {
+// Required refuses a version press can't release, given to verb, a press
+// verb that needs one: none, saying to give it to verb, or one Check
+// refuses.
+func Required(verb, v string) error {
 	if v == "" {
-		return failure.Fail("no version", "give it, as press prepare 1.2.3")
+		return failure.Fail("no version", "give it, as press "+verb+" 1.2.3")
 	}
+	return Check(v)
+}
+
+// Check refuses a version not shaped as 1.2.3 or 1.2.3-check.
+func Check(v string) error {
 	if !release.MatchString(v) {
 		return failure.Failf("%s isn't a version, as 1.2.3 or 1.2.3-check", v)
 	}

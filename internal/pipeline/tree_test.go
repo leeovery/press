@@ -466,7 +466,7 @@ func TestTree_RefusesACheckoutMintWouldntTagAsBuilt(t *testing.T) {
 		},
 		{
 			name:     "a tag of the project's pattern made already",
-			text:     strings.Replace(kit, `name = "kit"`, `name = "kit"`+"\ntag = \"kit-{version}\"", 1),
+			text:     withTag(kit, "kit-{version}"),
 			arrange:  func(r *fakemac.Repo) { r.Tags["kit-1.2.3"] = fakemac.Commit },
 			wantWhat: "kit-1.2.3 is tagged already, so HEAD isn't what's to be tagged",
 			wantFix:  "build the tag, as press prepare 1.2.3 kit-1.2.3",

@@ -31,7 +31,7 @@ func TestReleaseVersion_GivenElseTheProjectsOwnWithNoTag(t *testing.T) {
 			j, _ := newJob(t, m, s, tt.env)
 			use(t, j, tt.project)
 
-			v, tag, err := appstore.ReleaseVersion(t.Context(), j, tt.given)
+			v, tag, err := appstore.ReleaseVersion(t.Context(), j, "prepare", tt.given)
 
 			if err != nil || v != tt.wantVersion || tag != tt.tag {
 				t.Errorf("ReleaseVersion(%q) = %q, %q, %v, want %q, %q", tt.given, v, tag, err, tt.wantVersion, tt.tag)
@@ -46,7 +46,7 @@ func TestReleaseVersion_TheProjectsOwnIsReadInTheCheckout(t *testing.T) {
 	j, _ := newJob(t, m, s, nil)
 	use(t, j, ferry)
 
-	if _, _, err := appstore.ReleaseVersion(t.Context(), j, ""); err != nil {
+	if _, _, err := appstore.ReleaseVersion(t.Context(), j, "prepare", ""); err != nil {
 		t.Fatalf("ReleaseVersion() error = %v", err)
 	}
 
@@ -57,7 +57,7 @@ func TestReleaseVersion_TheProjectsOwnIsReadInTheCheckout(t *testing.T) {
 
 func TestReleaseVersion_Refusals(t *testing.T) {
 	t.Parallel()
-	const fix = "give it, as press prepare 1.2.3"
+	const fix = "give it, as press upload 1.2.3"
 	tests := []struct {
 		name      string
 		given     string
@@ -78,7 +78,7 @@ func TestReleaseVersion_Refusals(t *testing.T) {
 			j, _ := newJob(t, m, s, nil)
 			use(t, j, ferry)
 
-			_, _, err := appstore.ReleaseVersion(t.Context(), j, tt.given)
+			_, _, err := appstore.ReleaseVersion(t.Context(), j, "upload", tt.given)
 
 			refusedWith(t, err, tt.wantWhat, tt.wantFix)
 		})
@@ -92,7 +92,7 @@ func TestReleaseVersion_SettingsXcodebuildCantReadFail(t *testing.T) {
 	j, _ := newJob(t, m, s, nil)
 	use(t, j, ferry)
 
-	_, _, err := appstore.ReleaseVersion(t.Context(), j, "")
+	_, _, err := appstore.ReleaseVersion(t.Context(), j, "prepare", "")
 
 	refusedWith(t, err, `xcodebuild can't read the build settings of Ferry.xcodeproj's scheme Ferry: xcodebuild: error: The project named "Ferry" does not contain a scheme named "Ferry". The "-list" option can be used to find the names of the schemes in the project.`, "")
 }

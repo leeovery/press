@@ -59,7 +59,7 @@ func TestCheck_OfARelease(t *testing.T) {
 
 	for _, line := range []string{"  version           1.2.3", "  checkout          clean at aaaaaaa; v1.2.3 is free"} {
 		if !out.has(line) {
-			t.Errorf("Check() of mint's 1.2.3 said\n%s\nwant %q among it", strings.Join(out.lines(), "\n"), line)
+			t.Errorf("Check() of 1.2.3 said\n%s\nwant %q among it", strings.Join(out.lines(), "\n"), line)
 		}
 	}
 }
@@ -149,6 +149,18 @@ func TestCheck_ReadsTheCheckoutWithItsWorktreeFiles(t *testing.T) {
 			t.Errorf("the check ran %s in %s, want the checkout, %s", c, c.Dir, m.Repo.Root)
 		}
 	}
+}
+
+func TestCheck_NoVersionGivenNorTheProjectsOwnSaysToGiveItToCheck(t *testing.T) {
+	t.Parallel()
+	m, s := newMac(t, ferry)
+	m.Xcode.Projects["Ferry.xcodeproj"].Targets[0].Version = ""
+	j, _ := newJob(t, m, s, nil)
+	use(t, j, ferry)
+
+	err := checkApp(t, j)
+
+	refusedWith(t, err, "no version: Ferry.xcodeproj's MARKETING_VERSION is unset, not a version Apple reads, as 1.2 or 1.2.3", "give it, as press check 1.2.3")
 }
 
 func checkMac(t *testing.T, j *job.Job) error {
