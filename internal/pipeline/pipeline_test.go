@@ -328,13 +328,15 @@ func TestPrepare_BuildsTheCommitWhoseConfigItRead(t *testing.T) {
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, kit, nil)
 	j.Version = "1.2.3"
-	moved := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{".press.toml": strings.Replace(kit, `name = "kit"`, `name = "newkit"`, 1)})
+	newKit := strings.Replace(kit, `name = "kit"`, `name = "newkit"`, 1)
+	moved := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{".press.toml": newKit})
 	r := &recorder{}
 	moveHead := func(config.Project) []pipeline.CheckItem {
 		return []pipeline.CheckItem{{
 			Name: "moves HEAD", Block: pipeline.BlockMac, Applies: func(config.Project) bool { return true },
 			Run: func(context.Context, *job.Job) ([]job.Finding, error) {
 				m.Repo.Head = moved
+				m.Repo.Track(".press.toml", newKit)
 				return nil, nil
 			},
 		}}
@@ -347,7 +349,7 @@ func TestPrepare_BuildsTheCommitWhoseConfigItRead(t *testing.T) {
 
 	err := pipeline.WithTables(inTree, moveHead).Prepare(t.Context(), j)
 
-	refusedWith(t, err, "HEAD moved from "+fakemac.Commit+", the commit this release builds, to "+moved+", which mint would tag unbuilt", "release again")
+	refusedWith(t, err, "HEAD moved from "+fakemac.Commit+", the commit this release builds, to "+moved+", so the tag would name a commit press didn't build", "release again")
 	if j.Commit != fakemac.Commit || j.Project.Name != "kit" || len(r.ran) != 0 {
 		t.Errorf("Prepare() with HEAD moved = commit %s, config %s, ran %q, want the commit whose config it read, %s, refused unbuilt", j.Commit, j.Project.Name, r.ran, fakemac.Commit)
 	}
@@ -649,7 +651,7 @@ func TestCheck_TakesTheVersionGivenAlone(t *testing.T) {
 			m := fakemac.New(t, t.TempDir())
 			signsATrialCopy(m)
 			j, _ := newJob(t, m, tt.project, mints)
-			m.Repo.Untracked("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
+			m.Repo.Write("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
 			m.Repo.Ignore("Config/Local.xcconfig")
 			j.Version = tt.given
 
@@ -698,8 +700,8 @@ func TestCheck_ChangesNothing(t *testing.T) {
 			m := fakemac.New(t, t.TempDir())
 			signsATrialCopy(m)
 			j, said := newJob(t, m, tt.project, nil)
-			m.Repo.Untracked("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
-			m.Repo.Untracked("secrets/key.txt", "made-up\n")
+			m.Repo.Write("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
+			m.Repo.Write("secrets/key.txt", "made-up\n")
 			m.Repo.Ignore("Config/Local.xcconfig", "secrets")
 			write(t, filepath.Join(j.Machine.Logs, "kit-1.0.0.log"), "an earlier release's log\n")
 			chmod(t, j.Machine.Logs, 0o700)

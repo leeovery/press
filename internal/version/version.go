@@ -17,7 +17,8 @@ import (
 // pre-release suffix; an App Store project's own MARKETING_VERSION, as Apple
 // reads it, is up to three numbers.
 const (
-	releasePattern   = `[0-9]+\.[0-9]+\.[0-9]+(?:-[0-9A-Za-z.-]+)?`
+	numbersPattern   = `[0-9]+\.[0-9]+\.[0-9]+`
+	releasePattern   = numbersPattern + `(?:-[0-9A-Za-z.-]+)?`
 	marketingPattern = `[0-9]+(?:\.[0-9]+){0,2}`
 )
 

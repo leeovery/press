@@ -229,7 +229,7 @@ func TestCheck_Refusals(t *testing.T) {
 		{
 			name: "another team",
 			arrange: func(_ *testing.T, m *fakemac.Mac, _ *asctest.Server) {
-				m.Repo.Untracked("Config/Local.xcconfig", "DEVELOPMENT_TEAM = ZZZZZ99999\n")
+				m.Repo.Write("Config/Local.xcconfig", "DEVELOPMENT_TEAM = ZZZZZ99999\n")
 			},
 			wantWhat: "Ferry.xcodeproj signs for team ZZZZZ99999, not ABCDE12345, as account.toml's apple.team says",
 			wantFix:  "set DEVELOPMENT_TEAM in its build settings",

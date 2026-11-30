@@ -29,6 +29,20 @@ func buildable(t *testing.T, j *job.Job, text string) {
 	j.Project = load(t, text)
 	j.Work = work.New(j.Machine.Cache, j.Project.Name)
 	j.Version, j.Tag, j.Commit = "1.2.3", version.Tag(j.Project.Tag, "1.2.3"), fakemac.Commit
+	j.Repo.LeaveOut(j.Project.Bookkeeping)
+}
+
+// withVersionLine is a schema 2 project's config, text, listing VERSION as
+// bookkeeping on its version line alone.
+func withVersionLine(text string) string {
+	return strings.Replace(text, "\n", "\nbookkeeping = [{ path = \"VERSION\", line = \"VERSION = {version}\" }]\n", 1)
+}
+
+// changedBeyondItsVersionLine has the checkout's VERSION differ from HEAD's
+// on another line than its version line.
+func changedBeyondItsVersionLine(r *fakemac.Repo) {
+	r.Track("VERSION", "x\nVERSION = 1.2.2\n")
+	r.Write("VERSION", "y\nVERSION = 1.2.3\n")
 }
 
 // built notes that the build ran, and what it found in the tree.
@@ -68,9 +82,9 @@ func TestTree_CopiesTheDeclaredUntrackedFiles(t *testing.T) {
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, kitWithIncludes, nil)
 	m.Repo.Track("cmd/kit/main.go", "package main\n")
-	m.Repo.Untracked("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
+	m.Repo.Write("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
 	m.Repo.Ignore("Config/Local.xcconfig")
-	m.Repo.Untracked("secrets/key.txt", "made-up\n")
+	m.Repo.Write("secrets/key.txt", "made-up\n")
 	m.Repo.Ignored = append(m.Repo.Ignored, "secrets")
 	if err := os.Chmod(filepath.Join(m.Repo.Root, "secrets", "key.txt"), 0o600); err != nil {
 		t.Fatal(err)
@@ -78,7 +92,7 @@ func TestTree_CopiesTheDeclaredUntrackedFiles(t *testing.T) {
 	if err := os.Symlink("key.txt", filepath.Join(m.Repo.Root, "secrets", "current")); err != nil {
 		t.Fatal(err)
 	}
-	m.Repo.Untracked("notes.txt", "not declared\n")
+	m.Repo.Write("notes.txt", "not declared\n")
 	m.Repo.Ignore("notes.txt")
 	buildable(t, j, kitWithIncludes)
 	b := &built{}
@@ -126,7 +140,7 @@ func TestTree_RefusesAnIncludeTheBuildCantHave(t *testing.T) {
 		{
 			name: "missing",
 			arrange: func(r *fakemac.Repo) {
-				r.Untracked("secrets/key.txt", "x\n")
+				r.Write("secrets/key.txt", "x\n")
 				r.Ignore("secrets/key.txt")
 			},
 			wantWhat: "worktree_include lists Config/Local.xcconfig, which isn't in the checkout",
@@ -143,7 +157,7 @@ func TestTree_RefusesAnIncludeTheBuildCantHave(t *testing.T) {
 		},
 		{
 			name:     "not ignored",
-			arrange:  func(r *fakemac.Repo) { r.Untracked("Config/Local.xcconfig", "x\n") },
+			arrange:  func(r *fakemac.Repo) { r.Write("Config/Local.xcconfig", "x\n") },
 			wantWhat: "worktree_include lists Config/Local.xcconfig, which git doesn't ignore",
 			wantFix:  "add it to .gitignore: go stamps a build beside an untracked file git doesn't ignore as modified",
 		},
@@ -173,8 +187,8 @@ func TestTree_ARefBuildRefusesAnIncludeTheRefTracks(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, kitWithIncludes, nil)
-	m.Repo.Untracked("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
-	m.Repo.Untracked("secrets/key.txt", "made-up\n")
+	m.Repo.Write("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
+	m.Repo.Write("secrets/key.txt", "made-up\n")
 	m.Repo.Ignore("Config/Local.xcconfig", "secrets")
 	old := m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": kitWithIncludes, "secrets/key.txt": "committed\n"})
 	m.Repo.Tags["v1.0.0"] = old
@@ -231,8 +245,8 @@ func TestTree_RefusesAFolderHoldingALinkThatWouldntResolveInTheWorktree(t *testi
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, kitWithIncludes, nil)
-	m.Repo.Untracked("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
-	m.Repo.Untracked("notes.txt", "in the checkout alone\n")
+	m.Repo.Write("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
+	m.Repo.Write("notes.txt", "in the checkout alone\n")
 	m.Repo.Ignore("Config/Local.xcconfig", "secrets", "notes.txt")
 	if err := os.Mkdir(filepath.Join(m.Repo.Root, "secrets"), 0o700); err != nil {
 		t.Fatal(err)
@@ -453,9 +467,27 @@ func TestTree_RefusesACheckoutMintWouldntTagAsBuilt(t *testing.T) {
 		{
 			name:     "an untracked file git doesn't ignore",
 			text:     kit,
-			arrange:  func(r *fakemac.Repo) { r.Untracked("notes/today.md", "x\n") },
+			arrange:  func(r *fakemac.Repo) { r.Write("notes/today.md", "x\n") },
 			wantWhat: "the checkout has changes",
 			wantFix:  "press builds HEAD, so commit or remove them, or have git ignore them",
+		},
+		{
+			name:     "a version file changed beyond its version line",
+			text:     withVersionLine(kit),
+			arrange:  changedBeyondItsVersionLine,
+			wantWhat: "the checkout has changes: bookkeeping lets VERSION change on its version line alone, and more of it changed",
+			wantFix:  "press builds HEAD, so undo or commit that change",
+		},
+		{
+			name: "an App Store project's version file changed beyond its version line",
+			text: withVersionLine(ferry),
+			arrange: func(r *fakemac.Repo) {
+				r.Write("Config/Local.xcconfig", "x\n")
+				r.Ignore("Config/Local.xcconfig")
+				changedBeyondItsVersionLine(r)
+			},
+			wantWhat: "the checkout has changes: bookkeeping lets VERSION change on its version line alone, and more of it changed",
+			wantFix:  "press archives HEAD, so undo or commit that change",
 		},
 		{
 			name:     "a tag made already",
@@ -475,7 +507,7 @@ func TestTree_RefusesACheckoutMintWouldntTagAsBuilt(t *testing.T) {
 			name: "an App Store project's tag at another commit",
 			text: ferry,
 			arrange: func(r *fakemac.Repo) {
-				r.Untracked("Config/Local.xcconfig", "x\n")
+				r.Write("Config/Local.xcconfig", "x\n")
 				r.Ignore("Config/Local.xcconfig")
 				other := strings.Repeat("b", 40)
 				r.Commits[other] = map[string]string{}
@@ -508,7 +540,7 @@ func TestTree_AnAppStoreProjectsTagAtHeadIsARebuild(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, ferry, nil)
-	m.Repo.Untracked("Config/Local.xcconfig", "x\n")
+	m.Repo.Write("Config/Local.xcconfig", "x\n")
 	m.Repo.Ignore("Config/Local.xcconfig")
 	m.Repo.Tags["v1.2.3"] = fakemac.Commit
 	buildable(t, j, ferry)
@@ -523,7 +555,7 @@ func TestTree_AnAppStoreBuildsStateCarriesItsBuildNumber(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, ferry, nil)
-	m.Repo.Untracked("Config/Local.xcconfig", "x\n")
+	m.Repo.Write("Config/Local.xcconfig", "x\n")
 	m.Repo.Ignore("Config/Local.xcconfig")
 	buildable(t, j, ferry)
 	var during work.State
@@ -576,7 +608,7 @@ func TestTree_HeadMovingDuringTheBuildFails(t *testing.T) {
 		return nil
 	})(t.Context(), j)
 
-	refusedWith(t, err, "HEAD moved from "+fakemac.Commit+", the commit this release builds, to "+moved+", which mint would tag unbuilt", "release again")
+	refusedWith(t, err, "HEAD moved from "+fakemac.Commit+", the commit this release builds, to "+moved+", so the tag would name a commit press didn't build", "release again")
 }
 
 func TestTree_TheCheckoutChangingDuringTheBuildFails(t *testing.T) {
@@ -586,7 +618,7 @@ func TestTree_TheCheckoutChangingDuringTheBuildFails(t *testing.T) {
 		change func(r *fakemac.Repo)
 	}{
 		{name: "a tracked file", change: func(r *fakemac.Repo) { r.Dirty = true }},
-		{name: "an untracked file git doesn't ignore", change: func(r *fakemac.Repo) { r.Untracked("build.log", "x\n") }},
+		{name: "an untracked file git doesn't ignore", change: func(r *fakemac.Repo) { r.Write("build.log", "x\n") }},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -600,7 +632,7 @@ func TestTree_TheCheckoutChangingDuringTheBuildFails(t *testing.T) {
 				return nil
 			})(t.Context(), j)
 
-			refusedWith(t, err, "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt", "undo, remove or commit them, or have git ignore them, then release again")
+			refusedWith(t, err, "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build", "undo, remove or commit them, or have git ignore them, then release again")
 		})
 	}
 }
@@ -609,13 +641,13 @@ func TestTree_AFileGitIgnoresIsNoChange(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := newJob(t, m, kit, nil)
-	m.Repo.Untracked("notes/today.md", "x\n")
+	m.Repo.Write("notes/today.md", "x\n")
 	m.Repo.Ignore("notes", "build.log")
 	buildable(t, j, kit)
 	b := &built{}
 
 	err := pipeline.InTree(func(ctx context.Context, j *job.Job) error {
-		m.Repo.Untracked("build.log", "x\n")
+		m.Repo.Write("build.log", "x\n")
 		return b.build(ctx, j)
 	})(t.Context(), j)
 

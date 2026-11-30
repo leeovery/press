@@ -242,7 +242,7 @@ func TestBuild_ACheckoutChangedDuringTheArchiveFails(t *testing.T) {
 
 	err := build(t, j, "1.2.3")
 
-	refusedWith(t, err, "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt", "undo, remove or commit them, or have git ignore them, then release again")
+	refusedWith(t, err, "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build", "undo, remove or commit them, or have git ignore them, then release again")
 }
 
 func TestBuild_TheBuildNumberIsTheStatesElseOneStampedAndSaved(t *testing.T) {

@@ -11,10 +11,11 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
-	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/runner"
 )
 
@@ -23,8 +24,8 @@ type Repo struct {
 	// Root is the top of its checkout.
 	Root string
 	r    runner.Runner
-	// leftOut is the path, from Root, Clean leaves out: "" for none.
-	leftOut string
+	// leftOut is the bookkeeping Clean leaves out.
+	leftOut []config.Bookkeeping
 }
 
 // New is the repository whose checkout's top is root, its commands run by r.
@@ -156,41 +157,40 @@ func (g *Repo) Head(ctx context.Context) (string, error) {
 }
 
 // Clean reports whether the checkout is as HEAD has it: no tracked file
-// changed, and no file untracked that git doesn't ignore, but the path
-// LeaveOut names. That is mint's own reading, by which it commits what a
-// pre_tag hook left into the tag.
-func (g *Repo) Clean(ctx context.Context) (bool, error) {
-	args := []string{"status", "--porcelain"}
-	if g.leftOut != "" {
-		args = append(args, "--", ":(top,literal,exclude)"+g.leftOut)
+// changed, no submodule moved, and no file untracked that git doesn't
+// ignore, whatever the user's settings, but the bookkeeping LeaveOut names.
+// A path listed whole is left out of git's status, a folder with all it
+// holds; a path with a line pattern is left out of it too, then may differ
+// from HEAD's on its version line alone. Where such a file is why the
+// checkout isn't clean, change says how; it's none where git's status lists
+// the change.
+func (g *Repo) Clean(ctx context.Context) (clean bool, change Change, err error) {
+	args := []string{"status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"}
+	if len(g.leftOut) > 0 {
+		args = append(args, "--")
+	}
+	for _, b := range g.leftOut {
+		args = append(args, ":(top,literal,exclude)"+b.Path)
 	}
 	changed, err := g.must(ctx, "git can't say whether the checkout has changes", args...)
-	return changed == "", err
+	if err != nil || changed != "" {
+		return false, Change{}, err
+	}
+	for _, b := range g.leftOut {
+		if b.Line == "" {
+			continue
+		}
+		if change, err := g.versionLineAloneInCheckout(ctx, b); change.Why != "" || err != nil {
+			return false, change, err
+		}
+	}
+	return true, Change{}, nil
 }
 
-// LeaveOut has Clean, and so the unmoved check, leave path out, as mint
-// leaves its notes file out of its clean gate and its commit: a path in the
-// checkout, absolute or from dir, each resolved through its links but the
-// file's own, as git names a link by its own path. Only a regular file is
-// left out, as a folder named would leave out all it holds; a path outside
-// the checkout, or "", leaves nothing out.
-func (g *Repo) LeaveOut(path, dir string) {
-	g.leftOut = ""
-	if path == "" {
-		return
-	}
-	if !filepath.IsAbs(path) {
-		path = filepath.Join(dir, path)
-	}
-	if !files.IsRegular(path) {
-		return
-	}
-	file := filepath.Join(resolved(filepath.Dir(path)), filepath.Base(path))
-	rel, err := filepath.Rel(resolved(g.Root), file)
-	if err == nil && rel != "." && filepath.IsLocal(rel) {
-		g.leftOut = filepath.ToSlash(rel)
-	}
-}
+// LeaveOut has Clean, and so the unmoved check, leave bookkeeping out: the
+// files a release may change before its tag, each a path from the top of
+// the checkout.
+func (g *Repo) LeaveOut(bookkeeping []config.Bookkeeping) { g.leftOut = slices.Clone(bookkeeping) }
 
 // Tagged reports whether tag is a tag.
 func (g *Repo) Tagged(ctx context.Context, tag string) (bool, error) {
@@ -207,14 +207,15 @@ func (g *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	return yesOrNo(res, "git can't say whether "+b+" comes after "+a)
 }
 
-// ChangedBeyond are the files that differ between a and b, but those in
-// exclude, each a path from the repository's top, as named: git quotes a
-// name not in ASCII, and trims none, but where it lists them each ending in
-// NUL.
+// ChangedBeyond are the files that differ between a and b, a submodule's
+// commit among them whatever the user's settings, but those in exclude,
+// each a path from the repository's top taken literally, a folder with all
+// it holds. They're as named: git quotes a name not in ASCII, and trims
+// none, but where it lists them each ending in NUL.
 func (g *Repo) ChangedBeyond(ctx context.Context, a, b string, exclude []string) ([]string, error) {
-	args := []string{"diff", "--name-only", "-z", a, b, "--", "."}
+	args := []string{"diff", "--name-only", "-z", "--ignore-submodules=none", a, b, "--", "."}
 	for _, p := range exclude {
-		args = append(args, ":(top,exclude)"+p)
+		args = append(args, ":(top,literal,exclude)"+p)
 	}
 	res, err := runner.Must(ctx, g.r, command(g.Root, args...), "git couldn't compare "+b+" with "+a)
 	if err != nil || res.Stdout == "" {

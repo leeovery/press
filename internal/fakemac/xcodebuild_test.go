@@ -19,7 +19,7 @@ func ferry(t *testing.T) (m *fakemac.Mac, key string) {
 	t.Helper()
 	m = fakemac.New(t, t.TempDir())
 	m.Repo.Track("Ferry.xcodeproj/project.pbxproj", "// made up\n")
-	m.Repo.Untracked("Config/Local.xcconfig", "DEVELOPMENT_TEAM = ABCDE12345\n")
+	m.Repo.Write("Config/Local.xcconfig", "DEVELOPMENT_TEAM = ABCDE12345\n")
 	key = filepath.Join(m.Home, "AuthKey_KEY1234567.p8")
 	if err := os.WriteFile(key, []byte("made-up key\n"), 0o600); err != nil {
 		t.Fatal(err)
