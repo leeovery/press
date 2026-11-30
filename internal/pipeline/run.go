@@ -14,6 +14,7 @@ import (
 	"github.com/leeovery/press/internal/appstore"
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/logs"
@@ -119,7 +120,7 @@ func headProjectIfAny(ctx context.Context, j *job.Job) error {
 // and HEAD's commit: the zero Project where the checkout has no
 // .press.toml, so it's no project's.
 func HeadProject(ctx context.Context, repo *gitrepo.Repo) (config.Project, string, error) {
-	if _, err := os.Stat(filepath.Join(repo.Root, configFile)); errors.Is(err, fs.ErrNotExist) {
+	if !holdsConfig(repo) {
 		return config.Project{}, "", nil
 	}
 	commit, err := repo.Commit(ctx, "HEAD")
@@ -760,10 +761,16 @@ func needProject(j *job.Job) error {
 	if j.Repo == nil {
 		return failure.Fail("press runs in a project's git repository", "cd into one")
 	}
-	if _, err := os.Stat(filepath.Join(j.Repo.Root, configFile)); err != nil {
+	if !holdsConfig(j.Repo) {
 		return &failure.Error{Kind: failure.KindConfig, What: j.Repo.Root + " has no .press.toml saying what press builds and ships"}
 	}
 	return nil
+}
+
+// holdsConfig reports whether repo's checkout holds .press.toml, committed
+// or not.
+func holdsConfig(repo *gitrepo.Repo) bool {
+	return files.Exists(filepath.Join(repo.Root, configFile))
 }
 
 // checkoutProject is the config in the checkout.
@@ -777,8 +784,8 @@ func checkoutProject(j *job.Job) (config.Project, error) {
 }
 
 // projectAt is the config of commit in repo, the commit ref names, said as
-// ref's. Each caller that reads HEAD has found .press.toml in the checkout
-// first, so HEAD without one is a config not yet committed.
+// ref's: refused where the commit holds none, saying to commit it where
+// that's HEAD and the checkout holds one.
 func projectAt(ctx context.Context, repo *gitrepo.Repo, commit, ref string) (config.Project, error) {
 	text, found, err := repo.Show(ctx, commit, configFile)
 	if err != nil {
@@ -786,7 +793,7 @@ func projectAt(ctx context.Context, repo *gitrepo.Repo, commit, ref string) (con
 	}
 	if !found {
 		refusal := &failure.Error{Kind: failure.KindConfig, What: ref + " has no .press.toml, so press can't build it"}
-		if ref == "HEAD" {
+		if ref == "HEAD" && holdsConfig(repo) {
 			refusal.Fix = "commit .press.toml: press reads it from the commit it builds"
 		}
 		return config.Project{}, refusal

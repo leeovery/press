@@ -582,3 +582,15 @@ func equal(got, want any) bool {
 	}
 	return got == want
 }
+
+func TestCommit_HEADWithNoCommitYetSaysToMakeOne(t *testing.T) {
+	t.Parallel()
+	fake := runnertest.New(t, runnertest.Answer{Argv: git("rev-parse", "-q", "--verify", "HEAD^{commit}"), Result: code(1, "")})
+
+	_, err := gitrepo.New(fake, root).Commit(t.Context(), "HEAD")
+
+	const what, fix = "HEAD names no commit to build", "make the repository's first commit: press builds a commit, never the checkout as it stands"
+	if e, ok := errors.AsType[*failure.Error](err); !ok || e.What != what || e.Fix != fix {
+		t.Errorf("Commit(HEAD) in a repository with no commit = %v, want %q, fix %q", err, what, fix)
+	}
+}

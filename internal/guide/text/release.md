@@ -44,7 +44,8 @@ post_release = [
 Any other release tool runs the same three commands in the same places. A
 person with none may keep a short script that does what a release tool
 does around press's hooks, and nothing more: it builds, signs and uploads
-nothing itself. Save it as release, executable, and run ./release 1.4.0:
+nothing itself. It assumes the default tag pattern, v{version}. Save it
+as release, executable, and run ./release 1.4.0:
 
     #!/bin/sh
     set -e

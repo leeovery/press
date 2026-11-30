@@ -138,6 +138,8 @@ func (g *Repo) Commit(ctx context.Context, ref string) (string, error) {
 	switch {
 	case err != nil:
 		return "", err
+	case !named && ref == "HEAD":
+		return "", failure.Fail("HEAD names no commit to build", "make the repository's first commit: press builds a commit, never the checkout as it stands")
 	case !named:
 		return "", failure.Failf("%s names no commit to build", ref)
 	}

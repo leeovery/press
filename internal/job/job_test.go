@@ -186,6 +186,9 @@ func TestFindingLines_PressChecksColumnsWrappedWithinTheWidth(t *testing.T) {
 		},
 		{name: "a label alone", finding: job.Finding{Label: "  go-tool"}, width: 80, want: []string{"    go-tool"}},
 		{name: "text alone, under the one before", finding: job.Finding{Text: "fix: commit it"}, width: 80, want: []string{"                    fix: commit it"}},
+		{name: "a 16-rune label", finding: job.Finding{Label: "signing keychain", Text: "its text"}, want: []string{"  signing keychain  its text"}},
+		{name: "a 17-rune label, a 15-rune workflow's", finding: job.Finding{Label: "  publish-release", Text: "its text"}, want: []string{"    publish-release its text"}},
+		{name: "an 18-rune label", finding: job.Finding{Label: "an eighteen-rune-x", Text: "its text"}, want: []string{"  an eighteen-rune-x  its text"}},
 		{name: "a label past the column", finding: job.Finding{Label: "a label over eighteen", Text: "its text"}, width: 80, want: []string{"  a label over eighteen  its text"}},
 	}
 	for _, tt := range tests {

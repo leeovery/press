@@ -195,37 +195,29 @@ func TestAgent_AProjectsProcessPressRefusesSaysItsRefusal(t *testing.T) {
 		// processes is processes.toml, "" for none.
 		processes string
 		project   string
-		want      string
+		// process are the process's lines, its refusal and fix.
+		process string
 	}{
 		{
 			name: "a workflow breaking an order rule", processes: "schema = 2\n",
 			project: strings.Replace(widget, "process = \"go-tool\"\n", "", 1) + "\n[workflows]\nprepare = [\"build\", \"sign\", \"keep\"]\n",
-			want: "  route             Developer ID\n" +
-				"  process           HEAD:.press.toml: workflows.prepare builds, so keep needs\n" +
-				"                    sum before it\n" +
-				"                    fix: add sum to workflows.prepare, before keep\n" +
-				"  tag               v{version}\n",
+			process: "process HEAD:.press.toml: workflows.prepare builds, so keep needs sum before it " +
+				"fix: add sum to workflows.prepare, before keep",
 		},
 		{
 			name: "a process processes.toml lacks", processes: "schema = 2\n\n[ios-app]\nprepare = [\"archive\", \"keep\"]\n", project: widget,
-			want: "  route             Developer ID\n" +
-				"  process           ~/.config/press/processes.toml has no process go-tool, which\n" +
-				"                    HEAD:.press.toml names\n" +
-				"                    fix: it has ios-app: name one of them, or add [go-tool] to it\n" +
-				"  tag               v{version}\n",
+			process: "process ~/.config/press/processes.toml has no process go-tool, which HEAD:.press.toml names " +
+				"fix: it has ios-app: name one of them, or add [go-tool] to it",
 		},
 		{
 			name: "no processes.toml", project: widget,
-			want: "  route             Developer ID\n" +
-				"  process           HEAD:.press.toml names process go-tool, and ~/.config/press\n" +
-				"                    has no processes.toml\n",
+			process: "process HEAD:.press.toml names process go-tool, and ~/.config/press has no processes.toml " +
+				"fix: write ~/.config/press/processes.toml, with [go-tool] and its workflows " +
+				"(https://github.com/leeovery/press/blob/main/docs/reference/processes-toml.md)",
 		},
 		{
 			name: "a processes.toml press refuses", processes: "schema = 2\n\n[go-tool]\nprepare = []\n", project: widget,
-			want: "  route             Developer ID\n" +
-				"  process           ~/.config/press/processes.toml: go-tool.prepare holds no\n" +
-				"                    block: give at least one\n" +
-				"  tag               v{version}\n",
+			process: "process ~/.config/press/processes.toml: go-tool.prepare holds no block: give at least one",
 		},
 	}
 	for _, tt := range tests {
@@ -244,12 +236,28 @@ func TestAgent_AProjectsProcessPressRefusesSaysItsRefusal(t *testing.T) {
 			stdout, _, code := agentOn(t, b.m, b.m.Repo.Root)
 
 			// The test's home is longer than a real one, so its lines wrap
-			// elsewhere: the words are compared.
-			got := strings.Join(strings.Fields(strings.ReplaceAll(header(t, stdout), b.m.Home, "~")), " ")
-			if want := strings.Join(strings.Fields(tt.want), " "); code != 0 || !strings.Contains(got, want) {
-				t.Errorf("press agent in a project with %s = %d, printing\n%s\nwant 0, and among it\n%s", tt.name, code, header(t, stdout), tt.want)
+			// elsewhere: the project's facts are compared word for word.
+			_, project, _ := strings.Cut(header(t, stdout), "\nThis project\n")
+			got := strings.Join(strings.Fields(strings.ReplaceAll(project, b.m.Home, "~")), " ")
+			want := "name widget config schema 2 from HEAD, aaaaaaa: widget for darwin/arm64, darwin/amd64; formula route Developer ID " +
+				tt.process + " tag v{version} bookkeeping CHANGELOG.md outputs formula widget, from packaging/homebrew/widget.rb"
+			if code != 0 || got != want {
+				t.Errorf("press agent in a project with %s = %d, printing\n%s\nwant 0, and the project's facts, in words\n%s", tt.name, code, header(t, stdout), want)
 			}
 		})
+	}
+}
+
+func TestAgent_AConfigFolderThatIsntAFolderSaysSo(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	file := filepath.Join(m.Home, "press-config")
+	writeFile(t, file, "not a folder\n")
+
+	stdout, _, code := agentWith(t, m, m.Home, map[string]string{"PRESS_CONFIG_DIR": file})
+
+	if want := "  config folder     ~/press-config, from PRESS_CONFIG_DIR, which isn't a folder\n"; code != 0 || !strings.Contains(stdout, want) {
+		t.Errorf("press agent with PRESS_CONFIG_DIR naming a file = %d, printing\n%s\nwant 0, and\n%s", code, header(t, stdout), want)
 	}
 }
 
@@ -360,7 +368,7 @@ func TestAgent_RunsOnlyGitsReadsAndChangesNothing(t *testing.T) {
 		t.Fatal("press agent ran no command, want git's reads of the project")
 	}
 	for _, c := range ran {
-		if c.Name != "git" || (c.Args[0] != "rev-parse" && c.Args[0] != "show") {
+		if c.Name != "git" || len(c.Args) == 0 || (c.Args[0] != "rev-parse" && c.Args[0] != "show") {
 			t.Errorf("press agent ran %v, want only git's reads", c)
 		}
 	}

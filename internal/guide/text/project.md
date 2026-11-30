@@ -250,8 +250,8 @@ name = "Widget-{version}.zip"
 - name names the cache folder and the logs, and the binary: letters,
   digits, `.`, `_` and `-`, starting with a letter or digit. A token, which
   names the tap's file, is lower-case letters, digits and `-`: give
-  `token` if name isn't one. A formula's token starts with a letter, as
-  Homebrew's class for it must.
+  `token` if name isn't one. A formula's token starts with a letter, with
+  no dash last and no two together, as Homebrew's class for it must.
 
 ## Schema 1 to schema 2
 
@@ -306,8 +306,10 @@ checksums = "widget_{version}_checksums.txt"
 - Schema 2 builds in a fresh worktree, not the checkout: list each file
   git ignores that the build reads, as a local .xcconfig, under
   worktree_include.
-- Schema 1's `repo` under [tap] was never used: the tap is account.toml's
-  [tap]. A project that pushed to another tap points account.toml at it.
+- Schema 1's `repo` under [tap] named the tap the Python press used;
+  press no longer uses it: the tap is account.toml's [tap], which serves
+  every project on the Mac. If this project's tap is another, ask the
+  person before you change account.toml.
 - Turn [appstore], with project, scheme and internal_only, into [xcode]
   and [output.testflight].
 - Add process, or [workflows], for press run, and the hooks of press

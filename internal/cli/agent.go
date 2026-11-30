@@ -1,7 +1,6 @@
 package cli
 
 import (
-	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -117,7 +116,11 @@ func (v verbs) configFolder(m mac) string {
 	if m.named {
 		said = v.shown(m.dir) + ", from PRESS_CONFIG_DIR"
 	}
-	if !files.Exists(m.dir) {
+	switch {
+	case files.IsFolder(m.dir):
+	case files.Exists(m.dir):
+		said += ", which isn't a folder"
+	default:
 		said += ", not there yet"
 	}
 	return said
@@ -224,7 +227,7 @@ func (v verbs) projectFacts(ctx context.Context, m mac) []job.Finding {
 	if p.Schema == 2 {
 		facts = append(facts, v.processFacts(p, m)...)
 	}
-	facts = append(facts, pipeline.TagFindings(p, cmp.Or(p.Tag, version.DefaultTag))...)
+	facts = append(facts, pipeline.TagFindings(p, version.TagPattern(p.Tag))...)
 	return append(facts, outputFacts(p)...)
 }
 

@@ -34,8 +34,10 @@ from their release tool's hooks.
   The process is one processes.toml names, which .press.toml picks by name
   (`process = "go-tool"`), or the project's own `[workflows]`. press holds
   no process of its own. The order rules say which lists press accepts:
-  each block in its route's order, a workflow that builds holding what its
-  blocks need, and no workflow that both builds and publishes.
+  among them, each block in its route's order, a workflow that builds
+  holding what its blocks need, no workflow that both builds and
+  publishes, and exactly one that builds and keeps where any publishes.
+  press agent process has them all.
 
 - The release tool tags, and press does the rest. The person's release
   tool bumps the version, commits, tags and makes the GitHub release. Its
@@ -56,8 +58,9 @@ from their release tool's hooks.
   else makes publish build the tag again.
 
 - Steps press has no block for, such as writing the changelog, belong to
-  the release tool, never to a block or a script of your own: there is no
-  block that runs a command of your own, by design.
+  the release tool, or to the short release script rule 5 allows; never
+  to a block: there is no block that runs a command of your own, by
+  design.
 
 - The version comes only from the command line. press reads no variable a
   release tool sets.
@@ -120,10 +123,12 @@ The config folder is ~/.config/press, or the folder PRESS_CONFIG_DIR names.
    - creating the tap's repository, with a first commit;
    - signing gh in to GitHub, with `gh auth login`.
 
-4. processes.toml is shared by every project, on every Mac. Change a
-   process only once you know what else picks it: ask the person. To ship
-   one project differently, add a process of its own, or give the project
-   its own `[workflows]`.
+4. processes.toml and account.toml are shared by every project, on every
+   Mac. Change a process only once you know what else picks it: ask the
+   person. To ship one project differently, add a process of its own, or
+   give the project its own `[workflows]`. account.toml's [tap] serves
+   every project that ships a formula or cask: if this project's tap is
+   another, ask the person before you change it.
 
 5. Never write a script that stands in for a block, or does what press
    does: building, signing, notarising, packaging or uploading. A person
@@ -133,16 +138,20 @@ The config folder is ~/.config/press, or the folder PRESS_CONFIG_DIR names.
 
 6. Read the `fix:` line first. press says what's wrong on a `press:` line
    and how to put it right on the `fix:` line under it, often as the exact
-   command. Do what it says, but where the fix deletes something, as
-   `gh release delete-asset`, `git tag -d` or an identity taken out of the
-   keychain, or where it publishes, tell the person and wait for their
-   go-ahead, as rule 1 does. Never change the config only to slip past a
-   check.
+   command. Do what it says, but where the fix deletes something or
+   publishes, tell the person and wait for their go-ahead, as rule 1 does.
+   Among press's fixes, these do: "commit or remove them", of changes in
+   the checkout, which may be the person's own work, gone for good once
+   removed; "remove all but one from it", of identities in the signing
+   keychain; "remove <path> from the tap", which deletes and publishes;
+   and `gh release delete-asset`. Never change the config only to slip
+   past a check.
 
 7. Never touch what press keeps for itself: the work folders, the kept
    releases and press's own clone of the tap, in the cache folder. Where a
-   `fix:` line says to remove press's clone of the tap, say so to the
-   person first; press clones the tap again.
+   `fix:` line says to remove press's clone of the tap, that's a deletion:
+   tell the person and wait for their go-ahead, as rule 6 says. press
+   clones the tap again.
 
 ## After any change, check it
 

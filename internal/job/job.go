@@ -213,15 +213,20 @@ type Finding struct {
 // findingColumn is where a finding's text starts.
 const findingColumn = 20
 
-// Lines are f as press check and press agent lay it out: its label in a
-// column of its own, two spaces in, then its text, wrapped within width
-// under its first line; with width 0, one line, as press check says it.
+// Lines are f as press check and press agent lay it out: its label two
+// spaces in, then its text at findingColumn, or two spaces after a label
+// that leaves no space before it; wrapped within width under its first
+// line, or with width 0, one line, as press check says it.
 func (f Finding) Lines(width int) []string {
 	lead := "  " + f.Label
 	if f.Text == "" {
 		return []string{lead}
 	}
-	lead += strings.Repeat(" ", max(findingColumn-utf8.RuneCountInString(lead), 2))
+	if n := utf8.RuneCountInString(lead); n < findingColumn {
+		lead += strings.Repeat(" ", findingColumn-n)
+	} else {
+		lead += "  "
+	}
 	if width == 0 {
 		return []string{lead + f.Text}
 	}

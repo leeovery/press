@@ -51,8 +51,9 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
 - `internal/runner`: the one place a process starts (`Command`, `Result`, `Runner`, `Withholder`,
   `Exec`, `WithLog`, `Must`); `internal/runner/runnertest` is its scripted fake for unit tests.
 - `internal/files`: what a path on disk is, for code that looks before it reads.
-- `internal/format` words values (durations, times), and wraps text (`Wrap`); `internal/shell` quotes a command line as a
-  shell reads it, and splits one as Python's `shlex` does. Each is the one owner of its words.
+- `internal/format` words values (durations, times), and wraps text (`Wrap`); `internal/shell`
+  quotes a command line as a shell reads it, and splits one as Python's `shlex` does. Each is the
+  one owner of its words.
 - `internal/buildinfo`: the version, stamped with `-ldflags "-X …/internal/buildinfo.Version=…"`.
 - `internal/config`: `.press.toml` in schemas 1 and 2, `account.toml`, `machine.toml` and
   `processes.toml`, each read strictly: the first unknown key in the file, or a value of the
