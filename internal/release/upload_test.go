@@ -451,7 +451,7 @@ func TestUpload_RefusesAnUntaggedReleaseBeforeBuildingAgain(t *testing.T) {
 
 	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rb.rebuild)
 
-	refused(t, err, "no tag v1.2.3: press upload uploads to a tagged release", "fetch the tags (git fetch --tags), or name a version mint has tagged")
+	refused(t, err, "no tag v1.2.3: press upload uploads to a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged; a release tagged before .press.toml's tag pattern changed uploads from a checkout of its tag")
 	if rb.ran != 0 {
 		t.Errorf("Upload() of an untagged release built it again")
 	}

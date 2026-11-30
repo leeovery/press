@@ -151,7 +151,8 @@ func (r *recorder) checks(err error) func(config.Project) []pipeline.CheckItem {
 func TestPrepare_RunsEachStepInOrder(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
-	j, said := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
+	j, said := newJob(t, m, kit, nil)
+	j.Version = "1.2.3"
 	r := &recorder{}
 
 	err := pipeline.WithTables(r.plan("", nil, nil), r.checks(nil)).Prepare(t.Context(), j)
@@ -164,7 +165,7 @@ func TestPrepare_RunsEachStepInOrder(t *testing.T) {
 		t.Errorf("Prepare() ran %q, want %q", r.ran, want)
 	}
 	if j.Version != "1.2.3" || j.Tag != "v1.2.3" || j.Work != work.New(j.Machine.Cache, "kit") {
-		t.Errorf("Prepare() was of %s, tag %s, in %s, want mint's 1.2.3, v1.2.3, in kit's work folder", j.Version, j.Tag, j.Work.Home)
+		t.Errorf("Prepare() was of %s, tag %s, in %s, want 1.2.3, v1.2.3, in kit's work folder", j.Version, j.Tag, j.Work.Home)
 	}
 	log := filepath.Join(j.Machine.Logs, "kit-1.2.3.log")
 	if got := said.lines()[0]; !strings.HasPrefix(got, "== press prepare, ") || !strings.HasSuffix(got, ", logged to "+log) {
@@ -181,7 +182,8 @@ func TestPrepare_RunsEachStepInOrder(t *testing.T) {
 func TestPrepare_AFailureAfterBuildingDropsWhatItBuilt(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
-	j, said := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
+	j, said := newJob(t, m, kit, nil)
+	j.Version = "1.2.3"
 	r := &recorder{}
 	refused := errors.New("notarytool refused it")
 	build := func(_ context.Context, j *job.Job) error {
@@ -212,7 +214,8 @@ func TestPrepare_AFailureAfterBuildingDropsWhatItBuilt(t *testing.T) {
 func TestPrepare_AFailureBeforeBuildingLeavesAnEarlierBuild(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
-	j, _ := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
+	j, _ := newJob(t, m, kit, nil)
+	j.Version = "1.2.3"
 	earlier := filepath.Join(work.New(j.Machine.Cache, "kit").Apps, "kit.app", "Contents", "Info.plist")
 	write(t, earlier, "{}")
 	r := &recorder{}
@@ -231,7 +234,8 @@ func TestPrepare_AFailureBeforeBuildingLeavesAnEarlierBuild(t *testing.T) {
 func TestPrepare_ABuildRefusedBeforeItSetsUpLeavesAnEarlierBuild(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
-	j, said := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
+	j, said := newJob(t, m, kit, nil)
+	j.Version = "1.2.3"
 	w := work.New(j.Machine.Cache, "kit")
 	earlier := filepath.Join(w.Apps, "kit.app", "Contents", "Info.plist")
 	write(t, earlier, "{}")
@@ -270,6 +274,36 @@ func TestPrepare_RefusesAVersionThatIsntOne(t *testing.T) {
 	}
 }
 
+func TestPrepare_ReadsNoMintVariable(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3", "MINT_VERSION_TAG": "v1.2.3"})
+	r := &recorder{}
+
+	err := pipeline.WithTables(r.plan("", nil, nil), r.checks(nil)).Prepare(t.Context(), j)
+
+	refusedWith(t, err, "no version", "give it, as press prepare 1.2.3")
+	if len(r.ran) != 0 {
+		t.Errorf("Prepare() with no version given ran %q, want nothing run", r.ran)
+	}
+}
+
+func TestPrepare_TagsTheVersionGivenByThePatternAlone(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, withTag(kit, "kit-{version}"), map[string]string{"MINT_NEW_VERSION": "9.9.9", "MINT_VERSION_TAG": "release-9.9.9"})
+	j.Version = "1.2.3"
+	r := &recorder{}
+
+	if err := pipeline.WithTables(r.plan("", nil, nil), r.checks(nil)).Prepare(t.Context(), j); err != nil {
+		t.Fatalf("Prepare() error = %v", err)
+	}
+
+	if j.Version != "1.2.3" || j.Tag != "kit-1.2.3" {
+		t.Errorf("Prepare(1.2.3) under kit-{version}, mint's variables set, was of %s, tag %s, want 1.2.3, kit-1.2.3", j.Version, j.Tag)
+	}
+}
+
 func TestPrepare_BuildsARefWithItsConfig(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
@@ -292,7 +326,8 @@ func TestPrepare_BuildsARefWithItsConfig(t *testing.T) {
 func TestPrepare_BuildsTheCommitWhoseConfigItRead(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
-	j, _ := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
+	j, _ := newJob(t, m, kit, nil)
+	j.Version = "1.2.3"
 	moved := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{".press.toml": strings.Replace(kit, `name = "kit"`, `name = "newkit"`, 1)})
 	r := &recorder{}
 	moveHead := func(config.Project) []pipeline.CheckItem {
@@ -351,20 +386,51 @@ func TestUpload_ARebuildBuildsTheTagsCommitWithItsConfig(t *testing.T) {
 	}
 }
 
-func TestUpload_TheConfigIsTheTagsAsTheRouteResolvesIt(t *testing.T) {
+func TestUpload_TheConfigIsTheTagsByTheCheckoutsPattern(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
-	j, _ := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.0.0", "MINT_VERSION_TAG": "release-1.0.0"})
+	released := withTag(kit, "release-{version}")
+	j, _ := newJob(t, m, released, nil)
+	j.Version = "1.0.0"
 	plain := m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": strings.Replace(kit, `name = "kit"`, `name = "plainkit"`, 1)})
-	mints := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{".press.toml": strings.Replace(kit, `name = "kit"`, `name = "mintkit"`, 1)})
-	m.Repo.Tags["v1.0.0"], m.Repo.Tags["release-1.0.0"] = plain, mints
+	patterned := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{".press.toml": strings.Replace(released, `name = "kit"`, `name = "releasekit"`, 1)})
+	m.Repo.Tags["v1.0.0"], m.Repo.Tags["release-1.0.0"] = plain, patterned
 
 	if err := pipeline.Uploadable(t.Context(), j); err != nil {
 		t.Fatalf("Uploadable() error = %v", err)
 	}
 
-	if j.Tag != "release-1.0.0" || j.Commit != mints || j.Project.Name != "mintkit" || j.Version != "1.0.0" {
-		t.Errorf("an upload of mint's 1.0.0, tagged release-1.0.0, = tag %s, commit %s, config %s, version %s, want release-1.0.0's, %s, mintkit, 1.0.0", j.Tag, j.Commit, j.Project.Name, j.Version, mints)
+	if j.Tag != "release-1.0.0" || j.Commit != patterned || j.Project.Name != "releasekit" || j.Version != "1.0.0" {
+		t.Errorf("an upload of 1.0.0, tagged release-{version}, = tag %s, commit %s, config %s, version %s, want release-1.0.0's, %s, releasekit, 1.0.0", j.Tag, j.Commit, j.Project.Name, j.Version, patterned)
+	}
+}
+
+func TestUpload_ReadsNoMintVariable(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.0.0", "MINT_VERSION_TAG": "v1.0.0"})
+	m.Repo.Tags["v1.0.0"] = m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": kit})
+
+	err := pipeline.Uploadable(t.Context(), j)
+
+	refusedWith(t, err, "no version", "give it, as press upload 1.2.3")
+}
+
+func TestUpload_RefusesATagWhoseConfigTagsTheVersionOtherwise(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, withTag(kit, "kit-{version}"), nil)
+	j.Version = "1.0.0"
+	m.Repo.Tags["kit-1.0.0"] = m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": kit})
+
+	err := pipeline.Uploadable(t.Context(), j)
+
+	refusedWith(t, err,
+		"kit-1.0.0's .press.toml tags 1.0.0 as v1.0.0, the checkout's as kit-1.0.0: the tag pattern changed since that release",
+		"upload it from a checkout of v1.0.0, whose .press.toml is the release's",
+	)
+	if j.Commit != "" || j.Project.Tag != "kit-{version}" {
+		t.Errorf("a refused upload has commit %q and tag pattern %s, want neither the tag's", j.Commit, j.Project.Tag)
 	}
 }
 
@@ -402,7 +468,7 @@ func TestUpload_ARebuildWithNoTagsCommitSaysWhy(t *testing.T) {
 			name:     "a tag that isn't made",
 			tag:      "v9.9.9",
 			wantWhat: "there's no tag v9.9.9, so press can't build the release again",
-			wantFix:  "name a version mint has tagged",
+			wantFix:  "name a version that's tagged; a release tagged before .press.toml's tag pattern changed uploads from a checkout of its tag",
 		},
 		{name: "a tag holding no config", tag: "v1.0.0", wantWhat: "v1.0.0 has no .press.toml, so press can't build it again: the checkout's isn't the config it was released with"},
 	}
@@ -533,7 +599,8 @@ func TestCheck_SaysHowTheMacAndTheProjectStand(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	signsATrialCopy(m)
-	j, said := newJob(t, m, kit, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
+	j, said := newJob(t, m, kit, nil)
+	j.Version = "1.2.3"
 
 	if err := pipeline.WithTables(pipeline.Plan, replacing(fakes())).Check(t.Context(), j); err != nil {
 		t.Fatalf("Check() error = %v", err)
@@ -555,6 +622,45 @@ func TestCheck_SaysHowTheMacAndTheProjectStand(t *testing.T) {
 	}
 	if log := read(t, filepath.Join(j.Machine.Logs, "kit-1.2.3.log")); !strings.HasPrefix(log, "== press prepare, ") {
 		t.Errorf("Check()'s log begins %q, want its header, which it doesn't say", log)
+	}
+}
+
+func TestCheck_TakesTheVersionGivenAlone(t *testing.T) {
+	t.Parallel()
+	mints := map[string]string{"MINT_NEW_VERSION": "9.9.9", "MINT_VERSION_TAG": "release-9.9.9"}
+	none := func() ([]job.Finding, error) { return nil, nil }
+	appStore := map[string]func() ([]job.Finding, error){"App Store Mac": none, "App Store app": none}
+	tests := []struct {
+		name             string
+		project          string
+		fakes            map[string]func() ([]job.Finding, error)
+		given            string
+		wantVersion, tag string
+	}{
+		{name: "none", project: kit, fakes: fakes()},
+		{name: "given", project: kit, fakes: fakes(), given: "1.2.3", wantVersion: "1.2.3", tag: "v1.2.3"},
+		{name: "given, by the project's tag pattern", project: withTag(kit, "kit-{version}"), fakes: fakes(), given: "1.2.3", wantVersion: "1.2.3", tag: "kit-1.2.3"},
+		{name: "an App Store project's, given", project: withTag(ferry, "ferry-{version}"), fakes: appStore, given: "1.2.3", wantVersion: "1.2.3", tag: "ferry-1.2.3"},
+		{name: "an App Store project's, none", project: ferry, fakes: appStore},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			signsATrialCopy(m)
+			j, _ := newJob(t, m, tt.project, mints)
+			m.Repo.Untracked("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
+			m.Repo.Ignore("Config/Local.xcconfig")
+			j.Version = tt.given
+
+			if err := pipeline.WithTables(pipeline.Plan, replacing(tt.fakes)).Check(t.Context(), j); err != nil {
+				t.Fatalf("Check() error = %v", err)
+			}
+
+			if j.Version != tt.wantVersion || j.Tag != tt.tag {
+				t.Errorf("Check(%q) with mint's variables set was of %q, tag %q, want %q, tag %q", tt.given, j.Version, j.Tag, tt.wantVersion, tt.tag)
+			}
+		})
 	}
 }
 

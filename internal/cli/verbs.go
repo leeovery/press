@@ -19,7 +19,7 @@ import (
 
 // Call is what a verb is asked to do, read from its command line.
 type Call struct {
-	// Version is the version given, "" for mint's: check, build, prepare and
+	// Version is the version given, "" for none: check, build, prepare and
 	// upload take one.
 	Version string
 	// Ref is the ref to build, given after a version: build and prepare.

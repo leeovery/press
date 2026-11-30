@@ -289,17 +289,18 @@ func TestBuild_TheBuildNumberIsTheStatesElseOneStampedAndSaved(t *testing.T) {
 func TestPrepare_ReadsTheSettingsOnceAFolderAndTheAppOnce(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name string
-		env  map[string]string
+		name    string
+		version string
 	}{
-		{name: "mint's release", env: map[string]string{"MINT_NEW_VERSION": "1.2.3"}},
+		{name: "a release", version: "1.2.3"},
 		{name: "a test build, of the project's own version"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m, s := newMac(t, ferry)
-			j, _ := newJob(t, m, s, tt.env)
+			j, _ := newJob(t, m, s, nil)
+			j.Version = tt.version
 
 			if err := pipeline.Prepare(t.Context(), j); err != nil {
 				t.Fatalf("Prepare() error = %v", err)
