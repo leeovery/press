@@ -54,13 +54,11 @@ func (t tables) check(ctx context.Context, j *job.Job) error {
 	if err := headProjectIfAny(ctx, j); err != nil {
 		return err
 	}
-	v, tag := version.Resolve(j.Version, j.Getenv)
-	if v != "" {
-		if err := version.Check(v); err != nil {
+	if j.Version != "" {
+		if err := tagVersion(j); err != nil {
 			return err
 		}
 	}
-	j.Version, j.Tag = v, tag
 	if err := openLog(j, logs.AnnounceNothing, "check"); err != nil {
 		return err
 	}
@@ -408,8 +406,9 @@ func useProject(j *job.Job, p config.Project) {
 	j.Work = work.New(j.Machine.Cache, p.Name)
 }
 
-// resolveVersion resolves the version and tag j is of: given, else mint's;
-// for an App Store project, else the project's own, with no tag.
+// resolveVersion resolves the version and tag j is of: the version given,
+// tagged by the project's tag pattern; for an App Store project given none,
+// the project's own, with no tag.
 func resolveVersion(ctx context.Context, j *job.Job) error {
 	if j.Project.Route() == config.RouteAppStore {
 		v, tag, err := appstore.ReleaseVersion(ctx, j, j.Version)
@@ -419,11 +418,16 @@ func resolveVersion(ctx context.Context, j *job.Job) error {
 		j.Version, j.Tag = v, tag
 		return nil
 	}
-	v, tag := version.Resolve(j.Version, j.Getenv)
-	if err := version.Check(v); err != nil {
+	return tagVersion(j)
+}
+
+// tagVersion refuses j's version where it isn't one press releases, and
+// tags it by the project's tag pattern.
+func tagVersion(j *job.Job) error {
+	if err := version.Check(j.Version); err != nil {
 		return err
 	}
-	j.Version, j.Tag = v, tag
+	j.Tag = version.Tag(j.Project.Tag, j.Version)
 	return nil
 }
 

@@ -50,7 +50,8 @@ func TestCheck_SaysHowXcodeTheKeyAndTheProjectStand(t *testing.T) {
 func TestCheck_OfARelease(t *testing.T) {
 	t.Parallel()
 	m, s := newMac(t, ferry)
-	j, out := newJob(t, m, s, map[string]string{"MINT_NEW_VERSION": "1.2.3"})
+	j, out := newJob(t, m, s, nil)
+	j.Version = "1.2.3"
 
 	if err := pipeline.Check(t.Context(), j); err != nil {
 		t.Fatalf("Check() error = %v", err)

@@ -29,7 +29,7 @@ func TestCheck_RefusesWhatIsntAVersion(t *testing.T) {
 		wantWhat string
 		wantFix  string
 	}{
-		{name: "none", in: "", wantWhat: "no version", wantFix: "mint gives it as MINT_NEW_VERSION; by hand, give it, as press prepare 0.0.0-check"},
+		{name: "none", in: "", wantWhat: "no version", wantFix: "give it, as press prepare 1.2.3"},
 		{name: "two numbers", in: "1.2", wantWhat: "1.2 isn't a version, as 1.2.3 or 1.2.3-check"},
 		{name: "a tag", in: "v1.2.3", wantWhat: "v1.2.3 isn't a version, as 1.2.3 or 1.2.3-check"},
 		{name: "an empty suffix", in: "1.2.3-", wantWhat: "1.2.3- isn't a version, as 1.2.3 or 1.2.3-check"},
@@ -52,35 +52,7 @@ func TestCheck_RefusesWhatIsntAVersion(t *testing.T) {
 	}
 }
 
-func TestResolve_TheVersionAndTagFromMint(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name        string
-		given       string
-		env         map[string]string
-		wantVersion string
-		wantTag     string
-	}{
-		{name: "given", given: "1.2.3", env: map[string]string{"MINT_NEW_VERSION": "9.9.9"}, wantVersion: "1.2.3", wantTag: "v1.2.3"},
-		{name: "mint's", env: map[string]string{"MINT_NEW_VERSION": "2.0.0"}, wantVersion: "2.0.0", wantTag: "v2.0.0"},
-		{name: "mint's with its tag", env: map[string]string{"MINT_NEW_VERSION": "2.0.0", "MINT_VERSION_TAG": "release-2.0.0"}, wantVersion: "2.0.0", wantTag: "release-2.0.0"},
-		{name: "mint's tag without its version", env: map[string]string{"MINT_VERSION_TAG": "v2.0.0"}, wantTag: "v2.0.0"},
-		{name: "none"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-
-			v, tag := version.Resolve(tt.given, func(name string) string { return tt.env[name] })
-
-			if v != tt.wantVersion || tag != tt.wantTag {
-				t.Errorf("Resolve(%q) with %v = %q, %q, want %q, %q", tt.given, tt.env, v, tag, tt.wantVersion, tt.wantTag)
-			}
-		})
-	}
-}
-
-func TestTag_FillsThePattern(t *testing.T) {
+func TestTag_IsTheProjectsPatternFilled(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string

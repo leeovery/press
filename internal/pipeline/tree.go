@@ -142,7 +142,7 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 	case !appStore:
 		return "", failure.Fail(
 			j.Tag+" is tagged already, so HEAD isn't what's to be tagged",
-			"build the tag, as press prepare "+strings.TrimPrefix(j.Tag, "v")+" "+j.Tag,
+			"build the tag, as press prepare "+j.Version+" "+j.Tag,
 		)
 	}
 	at, err := j.Repo.Commit(ctx, j.Tag)

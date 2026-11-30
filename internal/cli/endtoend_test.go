@@ -193,10 +193,10 @@ func TestUpload_EndToEndToTheTap(t *testing.T) {
 				b.env["MINT_NEW_VERSION"] = "1.2.3"
 				from := len(b.m.Commands())
 
-				code, _, stderr := b.press(t.Context(), "upload")
+				code, _, stderr := b.press(t.Context(), "upload", "1.2.3")
 
 				if code != 0 {
-					t.Fatalf("press upload under mint = %d, saying\n%s", code, stderr)
+					t.Fatalf("press upload 1.2.3 under mint = %d, saying\n%s", code, stderr)
 				}
 				kept := filepath.Join(b.cache(), "kit", "1.2.3")
 				said := "~/cache/kit/1.2.3"

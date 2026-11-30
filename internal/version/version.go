@@ -1,6 +1,6 @@
 // Package version is the one owner of what a release's version is: its shape,
-// where it comes from when none is given, its tag, the version an app carries
-// without its pre-release suffix, and App Store Connect's build numbers.
+// its tag, the version an app carries without its pre-release suffix, and App
+// Store Connect's build numbers. The version is only ever the one given.
 package version
 
 import (
@@ -35,7 +35,7 @@ const buildNumber = "0601021504"
 // 1.2.3 or 1.2.3-check.
 func Check(v string) error {
 	if v == "" {
-		return failure.Fail("no version", "mint gives it as MINT_NEW_VERSION; by hand, give it, as press prepare 0.0.0-check")
+		return failure.Fail("no version", "give it, as press prepare 1.2.3")
 	}
 	if !release.MatchString(v) {
 		return failure.Failf("%s isn't a version, as 1.2.3 or 1.2.3-check", v)
@@ -84,20 +84,6 @@ func numbers(v string) []int {
 		out = append(out, n)
 	}
 	return out
-}
-
-// Resolve is the version and tag a run is of: given, tagged v<given>; else
-// mint's, MINT_NEW_VERSION, tagged MINT_VERSION_TAG or v<version>. With no
-// version, the tag is MINT_VERSION_TAG's alone, as the Python press had it.
-func Resolve(given string, getenv func(string) string) (version, tag string) {
-	if given != "" {
-		return given, "v" + given
-	}
-	version, tag = getenv("MINT_NEW_VERSION"), getenv("MINT_VERSION_TAG")
-	if tag == "" && version != "" {
-		tag = "v" + version
-	}
-	return version, tag
 }
 
 // Placeholder stands for the version in a tag pattern, and in a line
