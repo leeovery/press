@@ -17,7 +17,7 @@ func CheckToken(o config.TapOutput) error {
 	}
 	return failure.Fail(
 		fmt.Sprintf("the tap takes no %s named %s: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit", o.Kind, o.Token),
-		fmt.Sprintf("move the project to schema 2, naming its %s with output.%s.token (docs/phase-2-plan.md §2.4)", o.Kind, o.Kind),
+		fmt.Sprintf("move the project to schema 2, naming its %s with output.%s.token (%s)", o.Kind, o.Kind, failure.Doc("reference/press-toml.md")),
 	)
 }
 

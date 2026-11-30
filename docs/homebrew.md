@@ -56,25 +56,34 @@ class Widget < Formula
 end
 ```
 
-Then check it, and after the tag, look before you push:
+Then check it before the tag. After the tag, the tap block runs once the GitHub release is up:
 
 ```bash
 # Fill the template, and ask the tap if git
 # can reach it
 press check 1.4.1
+# After the tag, upload the GitHub release
+press github-release 1.4.1
 # Show what the push would change in the tap
 press tap 1.4.1 --dry-run
 # Push it
 press tap 1.4.1
 ```
 
-Among other lines, the dry run prints the change as a diff:
+The dry run prints the change as git shows it. This excerpt leaves out most of the context lines,
+and shortens the sums:
 
 ```text
 Would push Formula/widget.rb at 1.4.1 to the tap, git@github.com:acme/homebrew-tap.git, changing:
-    @@ -1,7 +1,7 @@
+    diff --git a/Formula/widget.rb b/Formula/widget.rb
+    …
+       homepage "https://github.com/acme/widget"
     -  version "1.4.0"
     +  version "1.4.1"
+    …
+    -    sha256 "3b1f…"
+    +    sha256 "9c07…"
+    …
 ```
 
 In a workflow, `publish = ["github-release", "tap"]` runs the tap block straight after the GitHub
@@ -83,11 +92,11 @@ release, so you seldom run it yourself.
 ## What happens
 
 - press keeps its own clone of the tap in the cache, and never touches a checkout of yours.
-- Before each push, press fetches the tap and resets the clone to the default branch, then writes the whole file from your template.
+- Before each push, press fetches the tap and resets the clone to the default branch.
+- press writes the whole file from your template, and leaves the rest of the tap as it is.
 - It commits as `Update widget formula to 1.4.1`, and pushes as this Mac's git user, with the keys git already uses.
-- If the tap moved on and rejects the push, press tries again from the fresh tip, up to 5 times. It never merges or forces.
-- In a workflow, the tap takes the sums `github-release` published. Run alone, it reads the sums of what the tag's GitHub release serves.
-- `press check` fills the template with stand-in sums before the tag, so a broken template stops the release early.
+- If the tap moved on and rejects the push, press tries again from the fresh tip, 5 tries in all, never merging or forcing.
+- In a workflow, the tap takes the sums `github-release` published; run alone, it reads the sums the tag's GitHub release serves.
 
 ## Good to know
 

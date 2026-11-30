@@ -2,7 +2,7 @@
 # /// script
 # requires-python = ">=3.11"
 # ///
-"""rename-fields: Example Secrets' fields renamed as phase 1 names them (docs/phase-1.md 1.2.4 to 1.2.6).
+"""rename-fields: Example Secrets' fields renamed as phase 1 names them (docs/design/phase-1.md 1.2.4 to 1.2.6).
 
     tools/rename-fields.py --dry-run   says each label it would change, and changes nothing
     tools/rename-fields.py             changes them

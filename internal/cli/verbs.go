@@ -14,6 +14,7 @@ import (
 	"github.com/leeovery/press/internal/logs"
 	"github.com/leeovery/press/internal/pipeline"
 	"github.com/leeovery/press/internal/runner"
+	"github.com/leeovery/press/internal/version"
 	"github.com/leeovery/press/internal/work"
 )
 
@@ -64,14 +65,23 @@ type verbs struct {
 }
 
 func (v verbs) Check(ctx context.Context, call Call) error {
+	if err := optionalVersion(call.Version); err != nil {
+		return err
+	}
 	return v.do(ctx, call, v.withProcesses(pipeline.Check))
 }
 
 func (v verbs) Run(ctx context.Context, call Call) error {
+	if err := version.Required("run "+call.Workflow, call.Version); err != nil {
+		return err
+	}
 	return v.do(ctx, call, v.withProcesses(func(ctx context.Context, j *job.Job) error { return pipeline.Run(ctx, j, call.Workflow) }))
 }
 
 func (v verbs) Build(ctx context.Context, call Call) error {
+	if err := version.Required(string(config.BlockBuild), call.Version); err != nil {
+		return err
+	}
 	return v.alone(ctx, call, config.BlockBuild)
 }
 
@@ -104,6 +114,9 @@ func (v verbs) Keep(ctx context.Context, call Call) error {
 }
 
 func (v verbs) Archive(ctx context.Context, call Call) error {
+	if err := optionalVersion(call.Version); err != nil {
+		return err
+	}
 	return v.alone(ctx, call, config.BlockArchive)
 }
 
@@ -126,7 +139,20 @@ func (v verbs) alone(ctx context.Context, call Call, b config.Block) error {
 // publish runs b, a publishing block, alone: its fixes name the process's
 // workflows, and it builds the tag again with its build workflow.
 func (v verbs) publish(ctx context.Context, call Call, b config.Block) error {
+	if err := version.Required(string(b), call.Version); err != nil {
+		return err
+	}
 	return v.do(ctx, call, v.withProcesses(func(ctx context.Context, j *job.Job) error { return pipeline.Alone(ctx, j, b) }))
+}
+
+// optionalVersion refuses a version given that press can't release, as
+// version.Required refuses a missing one: on the command line, before any
+// config is read, so it's a usage error whatever the config.
+func optionalVersion(v string) error {
+	if v == "" {
+		return nil
+	}
+	return version.Check(v)
 }
 
 // withProcesses is verb, run with processes.toml read into the job: the

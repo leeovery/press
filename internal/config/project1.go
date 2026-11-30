@@ -90,7 +90,7 @@ func readPackage(root table) *Package {
 
 // tap1Table is a schema 1 [tap]. Its repo, another tap than the account's,
 // is read and checked as schema 1 has it, then unused: press pushes to the
-// account's tap alone (docs/phase-2-plan.md §9.2).
+// account's tap alone (docs/design/phase-2-plan.md §9.2).
 type tap1Table struct {
 	kind, repo string
 }

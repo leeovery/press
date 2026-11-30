@@ -84,7 +84,7 @@ func newVersionArgCommand(name, help string, do verbFunc) *cobra.Command {
 }
 
 // newVersionRefCommand is a verb taking a version, then an optional ref, as
-// use, its usage, says: the version is the pipeline's to require, so its
+// use, its usage, says: the version is the verb's to require, so its
 // refusal names the verb.
 func newVersionRefCommand(use, help string, do verbFunc) *cobra.Command {
 	name, _, _ := strings.Cut(use, " ")
@@ -130,7 +130,7 @@ func newStepCommand(name, help string, do verbFunc) *cobra.Command {
 }
 
 // newRunCommand is press run: a workflow, then its version and a ref, and
-// --dry-run. The version is the pipeline's to require, so its refusal names
+// --dry-run. The version is the verb's to require, so its refusal names
 // the workflow.
 func newRunCommand(do verbFunc) *cobra.Command {
 	var dryRun bool
@@ -158,8 +158,8 @@ func newRunCommand(do verbFunc) *cobra.Command {
 	return cmd
 }
 
-// newPublishCommand is a publishing block alone: a version, which the
-// pipeline requires, and --dry-run.
+// newPublishCommand is a publishing block alone: a version, which the verb
+// requires, and --dry-run.
 func newPublishCommand(name, help string, do verbFunc) *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{

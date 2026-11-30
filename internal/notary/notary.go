@@ -63,11 +63,17 @@ func (t Tool) Readable() error {
 	f, err := os.Open(t.Key.Path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return &failure.Error{Kind: failure.KindFailed, What: "there's no App Store Connect key to read at " + t.Key.Path, Fix: t.Fix, Err: err}
+		return &failure.Error{Kind: failure.KindFailed, What: "there's no App Store Connect key to read at " + t.Key.Path, Fix: t.keyFix(), Err: err}
 	case err != nil:
-		return &failure.Error{Kind: failure.KindFailed, What: "can't read the App Store Connect key: " + err.Error(), Fix: t.Fix, Err: err}
+		return &failure.Error{Kind: failure.KindFailed, What: "can't read the App Store Connect key: " + err.Error(), Fix: t.keyFix(), Err: err}
 	}
 	return f.Close()
+}
+
+// keyFix is what puts right a key press can't read: machine.toml's fix,
+// else the page setting the key up.
+func (t Tool) keyFix() string {
+	return cmp.Or(t.Fix, "set the App Store Connect key up as "+failure.Doc("app-store-connect-key.md")+" says")
 }
 
 // History asks Apple for the key's submissions, refused where the key

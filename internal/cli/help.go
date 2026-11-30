@@ -23,7 +23,7 @@ Usage:
                                    upload the kept release to GitHub
   press tap <version> [--dry-run]  push the formula or cask to the tap
   press testflight <version> [--dry-run]
-                                   upload the kept build to TestFlight
+                                   upload the kept release to TestFlight
   press version                    print press's version
   press help [<verb>]              this help, or a verb's
 
@@ -105,7 +105,8 @@ Checks signatures, versions, tickets and Gatekeeper. With a folder, it
 checks the parts .press.toml lists found there.
 
 Flags:
-  --dev   skip the ticket and Gatekeeper, for builds that never leave the Mac
+  --dev   no secure timestamp, ticket or Gatekeeper, for builds that never
+          leave the Mac
 `
 
 const packageHelp = `Usage: press package
@@ -127,17 +128,18 @@ old.
 const archiveHelp = `Usage: press archive [<version> [<ref>]]
 
 The archive block alone: archives an App Store project's HEAD, or the ref,
-with Xcode in a worktree of its own, and exports an .ipa. With no version,
-it's a test build of the project's own MARKETING_VERSION, with no tag. A ref
-comes only after a version.
+with Xcode in a worktree of its own, and exports an .ipa. A schema 1
+.press.toml archives in the checkout instead, and takes no ref. With no
+version, it's a test build of the project's own MARKETING_VERSION, with no
+tag. A ref comes only after a version.
 `
 
 const githubReleaseHelp = `Usage: press github-release <version> [--dry-run]
 
-The github-release block alone: uploads the kept release's archives and sums
-to its tag's GitHub release, in the repository the git remote origin names,
-building the tag again where what's kept doesn't fit it. It never replaces a
-file the release has.
+The github-release block alone: uploads the kept release's archives, and
+the checksums file where [package] names one, to its tag's GitHub release,
+in the repository the git remote origin names, building the tag again where
+what's kept doesn't fit it. It never replaces a file the release has.
 
 Flags:
   --dry-run   say what would go up or be built again, and send nothing
@@ -157,7 +159,7 @@ Flags:
 
 const testflightHelp = `Usage: press testflight <version> [--dry-run]
 
-The testflight block alone: uploads the kept build to App Store Connect, for
+The testflight block alone: uploads the kept release to App Store Connect, for
 TestFlight, building the tag again where what's kept doesn't fit it, then
 waits on Apple's processing.
 

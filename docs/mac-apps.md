@@ -7,7 +7,23 @@ App Store, as a download or a Homebrew cask.
 
 ## Try it
 
-Say how the app is built, and what's inside it, in `.press.toml`:
+Name the blocks once, in `~/.config/press/processes.toml`:
+
+```toml
+schema = 2
+
+# A Mac app: built and kept before the tag,
+# published after it.
+[mac-app]
+prepare = [
+  "build", "sign", "notarise", "staple",
+  "verify", "package", "sum", "keep",
+]
+publish = ["github-release", "tap"]
+```
+
+Say how the app is built, and what's inside it, in `.press.toml`. press signs the parts in the
+order you list them, so list the deepest first:
 
 ```toml
 schema = 2
@@ -21,8 +37,8 @@ entitlements = "app/Widget.entitlements"
 build = ["scripts/bundle {dir} {version}"]
 
 [[app.inside]]
-path = "Contents/Frameworks/WidgetKit.framework"
-identifier = "com.acme.widget.kit"
+path = "Contents/Frameworks/WidgetCore.framework"
+identifier = "com.acme.widget.core"
 
 [[app.inside]]
 path = "Contents/Resources/bin/widget"
@@ -35,8 +51,7 @@ name = "Widget-{version}.zip"
 [output.cask]
 ```
 
-The `mac-app` process holds the same blocks as `go-tool` on [Processes](processes.md). The cask's
-template goes at `packaging/homebrew/widget.rb`:
+The cask's template goes at `packaging/homebrew/widget.rb`:
 
 ```ruby
 cask "widget" do
@@ -58,7 +73,7 @@ Then check it, and build the release:
 ```bash
 # Check this Mac and the project are ready
 press check 1.4.0
-# Build, sign, notarise, staple, verify, keep
+# Build, sign, notarise and keep 1.4.0
 press run prepare 1.4.0
 ```
 
@@ -74,16 +89,16 @@ Packaged Widget-1.4.0.zip
 
 ## What happens
 
-- press runs each command in `build`, in turn, in a fresh worktree. Your commands build the app: press fills placeholders such as `{dir}` and `{version}`, and checks the app lands at `{dir}/Widget.app`.
-- The app's `CFBundleShortVersionString` must be the version, less any pre-release suffix, and the bundle ID must be `identifier`.
-- `sign` signs each part in the order you list it, then the app, with the hardened runtime, a secure timestamp and the entitlements each names. List the deepest part first.
-- A part already signed as asked is left as it is. If press signs a part again, it signs the app again too, because the app's seal changed.
-- `notarise` sends the app to Apple and waits up to about an hour, then `staple` attaches the ticket, so Gatekeeper accepts the app offline.
-- `verify` checks each signature, the version, the bundle ID and the ticket, then asks Gatekeeper about a copy marked as downloaded. `package` checks the zip again, unpacked.
+- press runs each command in `build` in turn, in a fresh worktree, and checks the app lands at `{dir}/Widget.app`.
+- press refuses the app unless `CFBundleShortVersionString` is the version, less any pre-release suffix, and the bundle ID is `identifier`.
+- `sign` signs the parts in the order listed, then the app, each with the hardened runtime, a secure timestamp and the entitlements it names.
+- A part already signed as asked is left as it is, but if press signs a part again, it signs the app again too.
+- `notarise` sends the app to Apple and waits up to about an hour, then `staple` attaches the ticket so Gatekeeper accepts the app offline.
+- `verify` checks each signature, the version, the bundle ID and the ticket, then asks Gatekeeper about a copy marked as downloaded.
 
 ## Good to know
 
-- An app with `embed = "<path>"` ships only inside your binary. press signs it as it builds it, and zips it into the worktree at that path before the binary builds. Apple notarises it beside the binary, and nothing staples it.
+- An app with `embed = "<path>"` ships only inside your binary. press signs it once it's built, and zips it into the worktree at that path before the binary builds. Apple notarises it beside the binary, and nothing staples it.
 - A tool and an app can ship in one formula. Give a `[binary]` beside the `[[app]]`, and each archive holds both. The formula then installs the app, for example with `prefix.install "Widget.app"`.
 - A cask takes one archive, so the archive name holds no `{os}` or `{arch}`. The archive must hold an app that isn't embedded.
 - The Mac App Store isn't supported yet: press refuses `[output.mac_app_store]`.

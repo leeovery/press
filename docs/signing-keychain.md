@@ -48,7 +48,8 @@ security set-keychain-settings "$KC"
 ```
 
 4. Put the keychain first on the search list. The `-s` command replaces the whole list, so print
-   it first, and name every path it shows after `"$KC"`:
+   it first. `create-keychain` has already added the new keychain there, so name every other
+   path it shows after `"$KC"`:
 
 ```bash
 # Show the keychains on the list now
@@ -61,6 +62,8 @@ security list-keychains -d user -s "$KC" \
 5. Import the identity, and let codesign use its key with no dialog:
 
 ```bash
+# Type the password you gave the .p12
+read -rs P12_PASSWORD
 # Import the identity, with its private key
 security import DeveloperID.p12 -k "$KC" \
   -P "$P12_PASSWORD" -T /usr/bin/codesign
@@ -89,19 +92,21 @@ the Mac
 
 For an iPhone app, import your Apple Development `.p12` the same way, in step 5. Then run
 `press check` in the App Store project, which checks that identity in place of the Developer ID.
+If you ship only iPhone apps, import only the Apple Development `.p12`, and skip `press check`
+outside a project: it checks the Developer ID.
 
 ## What happens
 
 - press unlocks the keychain before it signs, with `APPLE_SIGNING_PASSWORD` first, then with the password file if the variable is missing or doesn't open it.
 - press refuses a keychain that isn't first on the search list, because codesign finds its key there, whatever keychain press names.
-- press signs with the one valid Developer ID Application identity of the team `account.toml` names, and refuses none or more than one.
-- An App Store project signs with one Apple Development identity of the same team instead, from the same keychain.
+- press signs with the one valid Developer ID Application identity in the keychain, and refuses none, more than one, or one of a team `account.toml` doesn't name.
+- An App Store project signs with the one valid Apple Development identity instead, from the same keychain, to the same rules.
 - `press check` fails a trial signing after 30 seconds, so a dialog nobody sees over SSH can't hang the release.
 - No command press runs inherits the password, and the log shows the unlock command without it.
 
 ## Good to know
 
-- If `press check` finds no valid identity on a new Mac, install the Developer ID G2 intermediate certificate from Apple's certificate authority page.
+- If `press check` finds no valid identity on a new Mac, install the intermediate certificate it chains to, from Apple's certificate authority page. A Developer ID identity needs Developer ID G2, and Apple Development needs Apple WWDR G3.
 - If codesign says `errSecInternalComponent`, the key still asks before codesign may use it. Run `security set-key-partition-list` again, and again after you import a renewed identity.
 - When you renew an identity, delete the old one from the keychain. press counts only valid identities, so two of one kind stop signing while the old one is still valid.
 - A `signing` line under `[fixes]` in `machine.toml` adds your own fix to each failure about the keychain or its identities.
