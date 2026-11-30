@@ -98,9 +98,11 @@ slice brings this file up to date as it lands.
   again, once; the file written whole, never through a symbolic link, committed and pushed as
   the user's own git commits and pushes, a push the tap rejects as behind redone from its fresh
   tip, 5 tries in all, never merged or forced; a dry run's diff. Its git acts on the clone alone:
-  it names the clone's repository and work tree, and withholds what leads git elsewhere, as a
-  git hook that runs press hands on `GIT_DIR`. A credential git can't ask for fails, saying so
-  and how to give it one.
+  it names the clone's repository and work tree, and inherits no `GIT_*` variable but those
+  that shape how git reaches a remote, its credentials, config and tracing, so none a git hook
+  that runs press hands on of its own repository, as `GIT_DIR`, `GIT_REFERENCE_BACKEND` or a
+  commit date, nor any git adds later. What git or ssh would have asked on a terminal, a
+  credential or whether to trust a host, fails, saying so and how to answer it.
 - `internal/appstore`: the App Store steps and upload.
 - `internal/xcode`: xcodebuild: the build settings, archive and export, an archive's `Info.plist`
   and the platform its app is built for, and what xcodebuild's failures mean.
@@ -128,9 +130,9 @@ slice brings this file up to date as it lands.
 - **`Exec` runs each command in a session of its own,** so in a process group of its own away from
   press's terminal: a program opening `/dev/tty`, as ssh asking for a passphrase does, fails at
   once rather than stopping for good. Stdin is `Input` or `/dev/null`; the environment is
-  `Exec.Env`, less what `Command.Withhold` names, plus `Command.Env`, or `Command.Env` alone with
-  `CleanEnv`; the program is found on that environment's `PATH`, or, named by a relative path,
-  in `Dir`.
+  `Exec.Env`, less what `Command.Withhold` names, by name or by a prefix ending in `*`, but what
+  `Command.Inherit` names, plus `Command.Env`, or `Command.Env` alone with `CleanEnv`; the
+  program is found on that environment's `PATH`, or, named by a relative path, in `Dir`.
 - **How a command ended is read from its process first,** whatever os/exec's error, in one
   place (`outcome`):
   - exited on its own: its exit code, even where what it started held its output past a

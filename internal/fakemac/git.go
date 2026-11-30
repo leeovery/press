@@ -22,7 +22,7 @@ func (m *Mac) getenv(c runner.Command, name string) string {
 			return value
 		}
 	}
-	if slices.Contains(c.Withhold, name) {
+	if c.Withholds(name) {
 		return ""
 	}
 	return m.Env[name]

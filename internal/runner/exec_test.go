@@ -77,6 +77,21 @@ func TestExec_ACommandWithholdsWhatItNamesOfTheRunnersEnvironment(t *testing.T) 
 	}
 }
 
+func TestExec_ACommandWithholdsAPrefixButWhatItInherits(t *testing.T) {
+	t.Parallel()
+	e := runner.Exec{Env: append(helperEnv(t), "RUNNER_TEST_A=from-exec", "RUNNER_TEST_B1=from-exec", "RUNNER_TEST_B2=from-exec", "RUNNER_TEST_C=from-exec")}
+	c := helper(t, "report", "RUNNER_TEST_A", "RUNNER_TEST_B1", "RUNNER_TEST_B2", "RUNNER_TEST_C")
+	c.Withhold = []string{"RUNNER_TEST_*"}
+	c.Inherit = []string{"RUNNER_TEST_B*", "RUNNER_TEST_C"}
+
+	res := e.Run(t.Context(), c)
+
+	want := "RUNNER_TEST_A unset\nRUNNER_TEST_B1=from-exec\nRUNNER_TEST_B2=from-exec\nRUNNER_TEST_C=from-exec\n"
+	if got := res.Stdout; res.Code != 0 || got != want {
+		t.Errorf("Run(report), withholding RUNNER_TEST_* but B* and C = %d, %q (stderr %q), want 0, %q", res.Code, got, res.Stderr, want)
+	}
+}
+
 func TestExec_WithoutInputStdinIsEmpty(t *testing.T) {
 	t.Parallel()
 

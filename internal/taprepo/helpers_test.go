@@ -12,6 +12,7 @@ import (
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
 	"github.com/leeovery/press/internal/fakemac"
+	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/taprepo"
 	"github.com/leeovery/press/internal/work"
 )
@@ -71,20 +72,27 @@ func writes(path, text string) taprepo.Change {
 	}
 }
 
-// elsewhere are the variables that lead git to another repository than the
-// one it runs in, which the tap's git never inherits: those git clears
-// itself to run in another repository, and the namespace.
-var elsewhere = []string{
-	"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
-	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
-	"GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_NAMESPACE",
-	"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+// inherited are variables, and whether the tap's git inherits each: no git
+// variable but those that shape how it reaches a remote, its credentials,
+// config and tracing, not those a git hook hands on of its own repository,
+// nor one git adds later; and every other.
+var inherited = map[string]bool{
+	"GIT_DIR": false, "GIT_WORK_TREE": false, "GIT_INDEX_FILE": false, "GIT_OBJECT_DIRECTORY": false,
+	"GIT_COMMON_DIR": false, "GIT_REFERENCE_BACKEND": false, "GIT_NAMESPACE": false,
+	"GIT_AUTHOR_DATE": false, "GIT_COMMITTER_NAME": false, "GIT_ADDED_LATER": false,
+	"GIT_SSH_COMMAND": true, "GIT_ASKPASS": true, "GIT_TERMINAL_PROMPT": true,
+	"GIT_CONFIG_GLOBAL": true, "GIT_CONFIG_PARAMETERS": true, "GIT_CONFIG_COUNT": true, "GIT_CONFIG_KEY_0": true, "GIT_CONFIG_VALUE_0": true,
+	"GIT_EXEC_PATH": true, "GIT_TRACE2_EVENT": true, "GIT_CURL_VERBOSE": true, "GIT_SSL_CAINFO": true,
+	"GIT_HTTP_PROXY_AUTHMETHOD": true, "GIT_PROXY_COMMAND": true, "GIT_PROXY_SSL_CERT": true,
+	"GIT_ALLOW_PROTOCOL": true, "GIT_PROTOCOL_FROM_USER": true,
+	"SSH_AUTH_SOCK": true, "HOME": true, "PATH": true,
 }
 
 // gitIn is each git command run in dir from the from'th command on, its
 // argv. It fails the test for one that runs other than on dir's repository
-// alone, in the C locale: inheriting none of what leads git elsewhere, and,
-// but for a clone, which makes it, naming dir's repository and work tree.
+// alone, in the C locale: inheriting no git variable but those that reach
+// the remote, and, but for a clone, which makes it, naming dir's
+// repository and work tree.
 func gitIn(t *testing.T, m *fakemac.Mac, dir string, from int) [][]string {
 	t.Helper()
 	var argvs [][]string
@@ -96,12 +104,32 @@ func gitIn(t *testing.T, m *fakemac.Mac, dir string, from int) [][]string {
 		if c.Args[0] != "clone" {
 			env = append(env, "GIT_DIR="+filepath.Join(dir, ".git"), "GIT_WORK_TREE="+dir)
 		}
-		if !slices.Equal(c.Env, env) || !slices.Equal(c.Withhold, elsewhere) {
-			t.Errorf("git %s ran with %q, withholding %q; want %q, withholding %q", strings.Join(c.Args, " "), c.Env, c.Withhold, env, elsewhere)
+		if !slices.Equal(c.Env, env) {
+			t.Errorf("git %s ran with %q, want %q", strings.Join(c.Args, " "), c.Env, env)
 		}
+		checkInherits(t, c)
 		argvs = append(argvs, c.Args)
 	}
 	return argvs
+}
+
+// noKeyMeans and noKeyFix are what press says of a key the tap's host
+// doesn't take, and how to put it right.
+const (
+	noKeyMeans = "the tap's host took none of the keys ssh offered: either the one it knows needs its passphrase, " +
+		"which ssh can't ask for, as press gives it no terminal, or it knows none of them"
+	noKeyFix = "load the key into the agent, as ssh-add --apple-use-keychain ~/.ssh/<key> does, " +
+		"or add this Mac's key to the account that can push to the tap"
+)
+
+// checkInherits fails the test where c inherits other than inherited says.
+func checkInherits(t *testing.T, c runner.Command) {
+	t.Helper()
+	for name, inherits := range inherited {
+		if c.Withholds(name) == inherits {
+			t.Errorf("git %s inherits %s: %v, want %v", strings.Join(c.Args, " "), name, !inherits, inherits)
+		}
+	}
 }
 
 // cloneArgs are git's arguments that clone m's tap into c's folder.

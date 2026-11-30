@@ -98,7 +98,7 @@ func TestClone_ADamagedCloneIsClonedAgain(t *testing.T) {
 			damage: func(_ *fakemac.Mac, c taprepo.Clone) error {
 				return os.RemoveAll(filepath.Join(c.Dir, ".git"))
 			},
-			wantWhy: "it isn't a git repository of its own",
+			wantWhy: "it isn't a git repository",
 		},
 		{
 			name: "another origin",
@@ -199,7 +199,7 @@ func TestClone_ACloneNotTheTapsOnceClonedAgainFails(t *testing.T) {
 
 	checkFailure(t, err,
 		"the tap's clone, "+c.Dir+", cloned again, isn't the tap's still: its origin is git@github.com:example/other.git, not git@github.com:example/homebrew-tap.git",
-		"remove "+c.Dir+", and press clones the tap again")
+		"put right what git says, then remove "+c.Dir+", and press clones the tap again")
 	if got := gitIn(t, m, c.Dir, from); ranAny(got, "fetch", "checkout", "reset", "clean", "add", "commit", "push") {
 		t.Errorf("Push() of a clone not the tap's, cloned again, went on, running %q", got)
 	}
@@ -212,7 +212,10 @@ func TestClone_GitActsOnTheCloneAloneWhateverPressInherits(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	project := filepath.Join(m.Repo.Root, ".git")
-	m.Env = map[string]string{"GIT_DIR": project, "GIT_WORK_TREE": m.Repo.Root, "GIT_INDEX_FILE": filepath.Join(project, "index")}
+	m.Env = map[string]string{
+		"GIT_DIR": project, "GIT_WORK_TREE": m.Repo.Root, "GIT_INDEX_FILE": filepath.Join(project, "index"),
+		"GIT_REFERENCE_BACKEND": "files://" + project, "GIT_AUTHOR_DATE": "@0 +0000",
+	}
 	c, _ := newClone(t, m)
 	head := m.Repo.Head
 
@@ -232,11 +235,14 @@ func TestClone_GitActsOnTheCloneAloneWhateverPressInherits(t *testing.T) {
 func TestClone_ACredentialGitCantAskForSaysSo(t *testing.T) {
 	t.Parallel()
 	const (
-		key    = "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."
-		helper = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
-		cant   = ": git wants a credential, and can't ask for one, as press gives it no terminal: "
-		agent  = "load the tap's SSH key into the agent, as ssh-add --apple-use-keychain ~/.ssh/<key> does"
-		setup  = "set a credential helper that answers for the tap's host, as gh auth setup-git does"
+		key     = "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."
+		noKey   = ": " + noKeyMeans + ": "
+		helper  = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+		cant    = ": git wants a credential, and can't ask for one, as press gives it no terminal: "
+		setup   = "set a credential helper that answers for the tap's host, as gh auth setup-git does"
+		host    = "Host key verification failed.\nfatal: Could not read from remote repository."
+		unknown = ": ssh doesn't know the tap's host, and can't ask whether to trust it, as press gives it no terminal: "
+		trust   = "run ssh -T git@github.com once in a terminal, and accept the host's key"
 	)
 	tests := []struct {
 		name     string
@@ -245,9 +251,10 @@ func TestClone_ACredentialGitCantAskForSaysSo(t *testing.T) {
 		wantWhat string
 		wantFix  string
 	}{
-		{name: "a clone, over SSH", failing: "clone", said: key, wantWhat: "git can't clone the tap, git@github.com:example/homebrew-tap.git" + cant + key, wantFix: agent},
+		{name: "a clone, over SSH", failing: "clone", said: key, wantWhat: "git can't clone the tap, git@github.com:example/homebrew-tap.git" + noKey + key, wantFix: noKeyFix},
 		{name: "a fetch, over HTTPS", failing: "fetch", said: helper, wantWhat: "git can't fetch the tap, git@github.com:example/homebrew-tap.git" + cant + helper, wantFix: setup},
-		{name: "a listing of its HEAD", failing: "ls-remote", said: key, wantWhat: "git can't reach the tap, git@github.com:example/homebrew-tap.git" + cant + key, wantFix: agent},
+		{name: "a listing of its HEAD", failing: "ls-remote", said: key, wantWhat: "git can't reach the tap, git@github.com:example/homebrew-tap.git" + noKey + key, wantFix: noKeyFix},
+		{name: "a clone from a host ssh doesn't know", failing: "clone", said: host, wantWhat: "git can't clone the tap, git@github.com:example/homebrew-tap.git" + unknown + host, wantFix: trust},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -309,9 +316,10 @@ func TestReach_IsTheTapsDefaultBranchReadingNothingElse(t *testing.T) {
 		t.Errorf("Reach() = %q, %v, want trunk", branch, err)
 	}
 	want := [][]string{{"git", "ls-remote", "--symref", m.Tap.URL, "HEAD"}}
-	if got := m.Argvs(""); !slices.EqualFunc(got, want, slices.Equal) || !slices.Equal(m.Commands()[0].Withhold, elsewhere) {
-		t.Errorf("Reach() ran %q, withholding %q; want %q, withholding %q", got, m.Commands()[0].Withhold, want, elsewhere)
+	if got := m.Argvs(""); !slices.EqualFunc(got, want, slices.Equal) {
+		t.Errorf("Reach() ran %q, want %q", got, want)
 	}
+	checkInherits(t, m.Commands()[0])
 }
 
 func TestReach_Refusals(t *testing.T) {
@@ -333,6 +341,27 @@ func TestReach_Refusals(t *testing.T) {
 			url:      "https://someone:secret@git.example.com/example/homebrew-tap.git",
 			answer:   runner.Result{Code: 128, Stderr: "fatal: repository 'https://git.example.com/example/homebrew-tap.git/' not found\n"},
 			wantWhat: "git can't reach the tap, https://git.example.com/example/homebrew-tap.git: fatal: repository 'https://git.example.com/example/homebrew-tap.git/' not found",
+		},
+		{
+			name:     "a host ssh doesn't know, on a port of its own",
+			url:      "ssh://git@git.example.com:2222/example/homebrew-tap.git",
+			answer:   runner.Result{Code: 128, Stderr: "Host key verification failed.\n"},
+			wantWhat: "git can't reach the tap, ssh://git.example.com:2222/example/homebrew-tap.git: ssh doesn't know the tap's host, and can't ask whether to trust it, as press gives it no terminal: Host key verification failed.",
+			wantFix:  "run ssh -T -p 2222 git@git.example.com once in a terminal, and accept the host's key",
+		},
+		{
+			name:     "a host ssh doesn't know, named alone",
+			url:      "git.example.com:example/homebrew-tap.git",
+			answer:   runner.Result{Code: 128, Stderr: "Host key verification failed.\n"},
+			wantWhat: "git can't reach the tap, git.example.com:example/homebrew-tap.git: ssh doesn't know the tap's host, and can't ask whether to trust it, as press gives it no terminal: Host key verification failed.",
+			wantFix:  "run ssh -T git.example.com once in a terminal, and accept the host's key",
+		},
+		{
+			name:     "a host ssh doesn't know, through a URL ssh doesn't reach",
+			url:      "https://git.example.com/example/homebrew-tap.git",
+			answer:   runner.Result{Code: 128, Stderr: "Host key verification failed.\n"},
+			wantWhat: "git can't reach the tap, https://git.example.com/example/homebrew-tap.git: ssh doesn't know the tap's host, and can't ask whether to trust it, as press gives it no terminal: Host key verification failed.",
+			wantFix:  "run ssh -T <the tap's host> once in a terminal, and accept the host's key",
 		},
 		{
 			name:     "an empty tap",

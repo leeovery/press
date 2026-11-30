@@ -138,7 +138,7 @@ func (tp *Tap) git(m *Mac, c runner.Command) runner.Result {
 		return tp.add(c.Dir, cl, args[2])
 	case slices.Equal(args, []string{"diff", "--cached", "--quiet"}):
 		return tp.staged(cl)
-	case slices.Equal(args, []string{"diff", "--cached", "--no-ext-diff", "--no-color"}):
+	case slices.Equal(args, []string{"diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-color"}):
 		return ok(diff(cl.head.Files, cl.index))
 	case len(args) == 3 && slices.Equal(args[:2], []string{"commit", "-m"}):
 		return tp.commit(cl, args[2])

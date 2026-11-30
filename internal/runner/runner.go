@@ -8,6 +8,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"log/slog"
+	"slices"
 	"strings"
 	"time"
 
@@ -40,8 +41,9 @@ type Command struct {
 	CleanEnv bool
 	// Withhold names variables the command doesn't inherit from the
 	// runner's environment, as a Withholder leaves them out of every
-	// command's; its own Env may set them still.
-	Withhold []string
+	// command's, each a name or a prefix ending in *; Inherit those it
+	// inherits all the same. Its own Env may set any still.
+	Withhold, Inherit []string
 	// Input is the program's standard input; without it, /dev/null. It's
 	// never logged.
 	Input string
@@ -64,6 +66,23 @@ func (c Command) String() string {
 		return c.Name + " … (secret)"
 	}
 	return shell.Join(append([]string{c.Name}, c.Args...))
+}
+
+// Withholds reports whether c doesn't inherit the variable name from the
+// runner's environment: Withhold names it, and Inherit doesn't.
+func (c Command) Withholds(name string) bool {
+	return names(c.Withhold, name) && !names(c.Inherit, name)
+}
+
+// names reports whether any of patterns, each a name or a prefix ending in
+// *, names the variable name.
+func names(patterns []string, name string) bool {
+	return slices.ContainsFunc(patterns, func(p string) bool {
+		if prefix, isPrefix := strings.CutSuffix(p, "*"); isPrefix {
+			return strings.HasPrefix(name, prefix)
+		}
+		return name == p
+	})
 }
 
 // GoString is c as String gives it, so %#v leaks nothing String hides.

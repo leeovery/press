@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
+	"io/fs"
 	"maps"
 	"os"
 	"path/filepath"
@@ -387,8 +388,12 @@ func TestSmoke_TapPushesToABareRepo(t *testing.T) {
 		t.Fatal(err)
 	}
 	bare := filepath.Join(dir, tapName)
+	project := filepath.Join(dir, "project")
+	hook := m.hookIn(t, project)
+	before := snapshot(t, project)
+	start := time.Now().Truncate(time.Second)
 	r := &racing{
-		Runner: runner.Exec{Env: append(slices.Clone(m.tools), "GIT_CONFIG_GLOBAL="+asSomeoneGlobally(t, dir))},
+		Runner: runner.Exec{Env: slices.Concat(m.tools, []string{"GIT_CONFIG_GLOBAL=" + asSomeoneGlobally(t, dir)}, hook)},
 		other:  func() { anotherRelease(t, m, seed, bare) },
 	}
 	clone := taprepo.New(filepath.Join(dir, "cache"), config.Tap{URL: bare, Formula: "Formula/{token}.rb", Cask: "Casks/{token}.rb"}, r, func(s string) { t.Log(s) })
@@ -415,6 +420,72 @@ func TestSmoke_TapPushesToABareRepo(t *testing.T) {
 	}
 	if again, err := clone.Push(t.Context(), change); err != nil || again != taprepo.OutcomeHeld {
 		t.Errorf("Push() again = %v, %v; want %v: the tap holds the file", again, err, taprepo.OutcomeHeld)
+	}
+	if after := snapshot(t, project); !maps.Equal(after, before) {
+		t.Errorf("Push(), run from a git hook in %s, changed that repository", project)
+	}
+	checkMadeAfter(t, m, bare, start)
+}
+
+// hookIn makes the repository project and is the environment a git hook in
+// it hands on to what it runs: its repository, work tree, index and refs,
+// and an author and dates of its own.
+func (m *mac) hookIn(t *testing.T, project string) []string {
+	t.Helper()
+	if err := os.MkdirAll(project, 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(project, "README.md"), []byte("# A project\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	if err := m.commitAll(t.Context(), project, "Start the project", "make the project a git hook runs in"); err != nil {
+		t.Fatal(err)
+	}
+	repo := filepath.Join(project, ".git")
+	return []string{
+		"GIT_DIR=" + repo, "GIT_WORK_TREE=" + project, "GIT_INDEX_FILE=" + filepath.Join(repo, "index"),
+		"GIT_REFERENCE_BACKEND=files://" + repo,
+		"GIT_AUTHOR_NAME=A hook", "GIT_AUTHOR_DATE=@0 +0000", "GIT_COMMITTER_DATE=@0 +0000",
+	}
+}
+
+// snapshot is what each file under dir holds, by its path, hashed.
+func snapshot(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	held := map[string]string{}
+	err := filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		sum := sha256.Sum256(data)
+		held[path] = hex.EncodeToString(sum[:])
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return held
+}
+
+// checkMadeAfter fails the test where the tap bare's tip wasn't authored
+// and committed by someone, at start or after: by the identity and on the
+// clock git's own config and the Mac give it, not a hook's.
+func checkMadeAfter(t *testing.T, m *mac, bare string, start time.Time) {
+	t.Helper()
+	got := m.run(t, runner.Command{Name: "git", Args: []string{"log", "-1", "--format=%an %at %ct", "main"}, Dir: bare}).Stdout
+	var (
+		author              string
+		authored, committed int64
+	)
+	if _, err := fmt.Sscanf(got, "%s %d %d", &author, &authored, &committed); err != nil {
+		t.Fatalf("the tap's tip reads %q: %v", got, err)
+	}
+	if author != "Someone" || authored < start.Unix() || committed < start.Unix() {
+		t.Errorf("the tap's tip was authored by %s at %d and committed at %d; want Someone, both at %d or after", author, authored, committed, start.Unix())
 	}
 }
 

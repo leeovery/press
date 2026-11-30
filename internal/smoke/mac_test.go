@@ -254,8 +254,7 @@ func asSomeone() []string {
 
 // asSomeoneGlobally is git's global config, written in dir, that has every
 // git given it as GIT_CONFIG_GLOBAL commit as someone: as press's own
-// commits, which take no arguments of the smoke test's, and inherit no
-// GIT_CONFIG_COUNT, which press withholds from the tap's git.
+// commits, which take no arguments of the smoke test's.
 func asSomeoneGlobally(t *testing.T, dir string) string {
 	t.Helper()
 	var config strings.Builder

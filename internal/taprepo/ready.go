@@ -68,7 +68,7 @@ func (c Clone) clone(ctx context.Context) error {
 		return fmt.Errorf("make the taps' folder: %w", err)
 	}
 	g := apart(gitrepo.Command(taps, "clone", "--origin", "origin", c.URL, c.Dir))
-	_, err := must(ctx, c.r, g, "git can't clone the tap, "+c.shown, "")
+	_, err := c.remote().must(ctx, g, "git can't clone the tap, "+c.shown, "")
 	return err
 }
 
@@ -86,18 +86,18 @@ func (c Clone) reclone(ctx context.Context, why string) error {
 	if err != nil || still == "" {
 		return err
 	}
-	return failure.Fail(fmt.Sprintf("the tap's clone, %s, cloned again, isn't the tap's still: %s", c.Dir, still), c.removeIt())
+	return failure.Fail(fmt.Sprintf("the tap's clone, %s, cloned again, isn't the tap's still: %s", c.Dir, still), c.putRight())
 }
 
-// damaged says why the clone isn't the tap's: it's no repository whose top
-// is the clone, or its origin is another; "" where it is the tap's.
+// damaged says why the clone isn't the tap's: git can't read it as a
+// repository, or its origin is another; "" where it is the tap's.
 func (c Clone) damaged(ctx context.Context) (string, error) {
 	res, err := runner.Try(ctx, c.r, c.git("rev-parse", "--show-toplevel"), "git can't read the tap's clone")
 	if err != nil {
 		return "", err
 	}
-	if !res.OK() || !sameFolder(strings.TrimSpace(res.Stdout), c.Dir) {
-		return "it isn't a git repository of its own", nil
+	if !res.OK() {
+		return "it isn't a git repository", nil
 	}
 	res, err = runner.Try(ctx, c.r, c.git("config", "--get", "remote.origin.url"), "git can't read the tap's clone")
 	if err != nil {
@@ -117,10 +117,10 @@ func (c Clone) damaged(ctx context.Context) (string, error) {
 // is damaged: "" where it didn't.
 func (c Clone) reset(ctx context.Context) (branch, why string, err error) {
 	fix := "should git say the clone itself is broken, remove " + c.Dir + ", and press clones the tap again"
-	if _, err := must(ctx, c.r, c.git("fetch", "--prune", "origin"), "git can't fetch the tap, "+c.shown, fix); err != nil {
+	if _, err := c.remote().must(ctx, c.git("fetch", "--prune", "origin"), "git can't fetch the tap, "+c.shown, fix); err != nil {
 		return "", "", err
 	}
-	branch, err = branchOf(ctx, c.r, c.git("ls-remote", "--symref", "origin", "HEAD"), c.shown)
+	branch, err = c.remote().branchOf(ctx, c.git("ls-remote", "--symref", "origin", "HEAD"))
 	if err != nil {
 		return "", "", err
 	}
@@ -151,7 +151,7 @@ func (c Clone) resetTo(ctx context.Context, branch string) (why string, err erro
 
 // wontReset is the clone, cloned afresh, failing to reset as why says.
 func (c Clone) wontReset(why string) error {
-	return failure.Fail(fmt.Sprintf("the tap's clone, %s, cloned afresh, won't reset: %s", c.Dir, why), "put right what git says, then "+c.removeIt())
+	return failure.Fail(fmt.Sprintf("the tap's clone, %s, cloned afresh, won't reset: %s", c.Dir, why), c.putRight())
 }
 
 // removeIt is the fix for a clone that's broken: remove it, so the next run
@@ -160,10 +160,8 @@ func (c Clone) removeIt() string {
 	return "remove " + c.Dir + ", and press clones the tap again"
 }
 
-// sameFolder reports whether a and b are one folder, however their paths
-// read: git resolves a clone's links as it names its top.
-func sameFolder(a, b string) bool {
-	ia, errA := os.Stat(a)
-	ib, errB := os.Stat(b)
-	return errA == nil && errB == nil && os.SameFile(ia, ib)
+// putRight is the fix for a clone that's broken afresh: put right what
+// breaks it, then remove it.
+func (c Clone) putRight() string {
+	return "put right what git says, then " + c.removeIt()
 }

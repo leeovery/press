@@ -178,8 +178,8 @@ func TestPush_AnyOtherFailureFailsAtOnce(t *testing.T) {
 		{
 			name:     "a key that would ask for its passphrase",
 			answer:   runner.Result{Code: 128, Stderr: "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"},
-			wantWhat: "git can't push to the tap, git@github.com:example/homebrew-tap.git: git wants a credential, and can't ask for one, as press gives it no terminal: git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
-			wantFix:  "load the tap's SSH key into the agent, as ssh-add --apple-use-keychain ~/.ssh/<key> does",
+			wantWhat: "git can't push to the tap, git@github.com:example/homebrew-tap.git: " + noKeyMeans + ": git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
+			wantFix:  noKeyFix,
 		},
 	}
 	for _, tt := range tests {

@@ -448,11 +448,14 @@ func TestTell_AFailureSaysTheReleaseIsUploadedAndHowToFinish(t *testing.T) {
 		wantFix  string
 	}{
 		{
-			name:     "a fetch failing",
-			project:  kit2,
-			fetch:    runner.Result{Code: 128, Stderr: "git@github.com: Permission denied (publickey).\n"},
-			wantWhat: untold + "git can't fetch the tap, git@github.com:example/homebrew-tap.git: git wants a credential, and can't ask for one, as press gives it no terminal: git@github.com: Permission denied (publickey).",
-			wantFix:  "load the tap's SSH key into the agent, as ssh-add --apple-use-keychain ~/.ssh/<key> does; then " + again,
+			name:    "a fetch failing",
+			project: kit2,
+			fetch:   runner.Result{Code: 128, Stderr: "git@github.com: Permission denied (publickey).\n"},
+			wantWhat: untold + "git can't fetch the tap, git@github.com:example/homebrew-tap.git: the tap's host took none of the keys ssh offered: " +
+				"either the one it knows needs its passphrase, which ssh can't ask for, as press gives it no terminal, or it knows none of them: " +
+				"git@github.com: Permission denied (publickey).",
+			wantFix: "load the key into the agent, as ssh-add --apple-use-keychain ~/.ssh/<key> does, " +
+				"or add this Mac's key to the account that can push to the tap; then " + again,
 		},
 		{
 			name:     "a push a hook refuses",

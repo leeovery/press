@@ -46,14 +46,14 @@ var (
 // command inherits from it, as the signing keychain's password is: a command
 // that names one in its own Env passes it on purpose.
 func (e Exec) Withhold(names ...string) Runner {
-	return Exec{Env: without(e.Env, names)}
+	return Exec{Env: without(e.Env, func(name string) bool { return slices.Contains(names, name) })}
 }
 
-// without is env but the variables named.
-func without(env, names []string) []string {
+// without is env but the variables whose names left reports.
+func without(env []string, left func(name string) bool) []string {
 	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(names, name)
+		return left(name)
 	})
 }
 
@@ -301,7 +301,7 @@ func (e Exec) environment(c Command) []string {
 	if c.CleanEnv {
 		return append([]string{}, c.Env...)
 	}
-	return append(without(e.Env, c.Withhold), c.Env...)
+	return append(without(e.Env, c.Withholds), c.Env...)
 }
 
 // locate is the program c runs: found on path, or, named by a path relative

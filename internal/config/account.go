@@ -65,11 +65,8 @@ const tokenPlaceholder = "{token}"
 // readTap reads [tap]: its file's paths Formula/{token}.rb and
 // Casks/{token}.rb, unless given.
 func readTap(t table) *Tap {
-	for _, key := range t.keys() {
-		if slices.Contains(oldTapKeys, key) {
-			t.d.failFix(`replace them with url = "<the tap's git URL>", as url = "git@github.com:owner/homebrew-tap.git"`,
-				"%s is gone: press pushes to the tap itself, from its own clone, so [tap] takes the tap's git URL", t.name(key))
-		}
+	if old := slices.DeleteFunc(t.keys(), func(key string) bool { return !slices.Contains(oldTapKeys, key) }); len(old) > 0 {
+		refuseOldTap(t, old)
 	}
 	t.only("url", "formula", "cask")
 	return &Tap{
@@ -81,6 +78,25 @@ func readTap(t table) *Tap {
 
 // oldTapKeys are [tap]'s keys from when press dispatched the tap's workflow.
 var oldTapKeys = []string{"repo", "workflow", "event"}
+
+// refuseOldTap refuses old, the keys t gives from when press dispatched the
+// tap's workflow, in the file's order: to be removed where t gives url
+// too, else replaced with it.
+func refuseOldTap(t table, old []string) {
+	names := make([]string, len(old))
+	for i, key := range old {
+		names[i] = t.name(key)
+	}
+	listed, are, them := names[0], "is", "it"
+	if last := len(names) - 1; last > 0 {
+		listed, are, them = strings.Join(names[:last], ", ")+" and "+names[last], "are", "them"
+	}
+	fix := "replace " + them + ` with url = "<the tap's git URL>", as url = "git@github.com:owner/homebrew-tap.git"`
+	if t.has("url") {
+		fix = "remove " + listed
+	}
+	t.d.failFix(fix, "%s %s gone: press pushes to the tap itself, from its own clone, so [tap] takes the tap's git URL", listed, are)
+}
 
 // check refuses a tap git can't clone, or press can't name its clone of, a
 // file's path that isn't one in the tap, holding the token once, and a
@@ -96,8 +112,8 @@ func (t Tap) check(d *doc) {
 	checkTapPath(d, "tap.formula", t.Formula)
 	checkTapPath(d, "tap.cask", t.Cask)
 	if strings.EqualFold(t.Formula, t.Cask) {
-		d.failFix("give casks a folder of their own, as Casks/"+tokenPlaceholder+".rb",
-			"tap.formula and tap.cask must name different files, as a Mac reads them: both are %s", t.Cask)
+		d.failFix("give each its own path, as Formula/"+tokenPlaceholder+".rb and Casks/"+tokenPlaceholder+".rb",
+			"tap.formula, %s, and tap.cask, %s, name one file, as a Mac reads them", t.Formula, t.Cask)
 	}
 }
 

@@ -44,7 +44,7 @@ type Tree struct{ dir string }
 // Read is the file at path in the tap, and whether it holds one. A path
 // through a symbolic link is refused.
 func (t Tree) Read(path string) (text string, found bool, err error) {
-	full, err := within(t.dir, path)
+	full, err := within(t.dir, path, "read")
 	if err != nil {
 		return "", false, err
 	}
@@ -58,11 +58,12 @@ func (t Tree) Read(path string) (text string, found bool, err error) {
 	return string(data), true, nil
 }
 
-// within is the file at path, relative, in the clone dir, refusing a path
-// through a symbolic link the tap holds, as a file or a folder: press would
-// write where it leads, outside the clone, and git stage the link as it
-// was, so the tap would seem to hold the file already.
-func within(dir, path string) (string, error) {
+// within is the file at path, relative, in the clone dir, which press is
+// doing to, as read or write, refusing a path through a symbolic link the
+// tap holds, as a file or a folder: press would write where it leads,
+// outside the clone, and git stage the link as it was, so the tap would
+// seem to hold the file already.
+func within(dir, path, doing string) (string, error) {
 	full := dir
 	for part := range strings.SplitSeq(path, "/") {
 		full = filepath.Join(full, part)
@@ -71,21 +72,21 @@ func within(dir, path string) (string, error) {
 			return filepath.Join(dir, path), nil
 		}
 		if err != nil {
-			return "", fmt.Errorf("read the tap's %s: %w", path, err)
+			return "", fmt.Errorf("%s the tap's %s: %w", doing, path, err)
 		}
 		if info.Mode()&fs.ModeSymlink != 0 {
-			return "", linked(dir, path, full)
+			return "", linked(dir, path, full, doing)
 		}
 	}
 	return full, nil
 }
 
-// linked refuses path, in the clone dir, as link, a symbolic link, is the
-// file or one of its folders.
-func linked(dir, path, link string) error {
+// linked refuses path, in the clone dir, which press is doing to, as link,
+// a symbolic link, is the file or one of its folders.
+func linked(dir, path, link, doing string) error {
 	rel, err := filepath.Rel(dir, link)
 	if err != nil {
-		return fmt.Errorf("read the tap's %s: %w", path, err)
+		return fmt.Errorf("%s the tap's %s: %w", doing, path, err)
 	}
 	if rel == path {
 		return failure.Fail("the tap's "+path+" is a symbolic link, and press reads and writes a tap's files as themselves, never through one",
@@ -141,7 +142,7 @@ func (c Clone) Push(ctx context.Context, ch Change) (Outcome, error) {
 		if err != nil || done != outcomeStaged {
 			return done, err
 		}
-		if _, err := must(ctx, c.r, c.git("commit", "-m", ch.Message), "git can't commit to the tap's clone", ""); err != nil {
+		if _, err := c.remote().must(ctx, c.git("commit", "-m", ch.Message), "git can't commit to the tap's clone", ""); err != nil {
 			return outcomeStaged, err
 		}
 		behind, err := c.push(ctx, branch)
@@ -168,7 +169,7 @@ func (c Clone) Diff(ctx context.Context, ch Change) (string, Outcome, error) {
 	if err != nil || done != outcomeStaged {
 		return "", done, err
 	}
-	res, err := must(ctx, c.r, c.git("diff", "--cached", "--no-ext-diff", "--no-color"), "git can't show what would change in the tap", "")
+	res, err := c.remote().must(ctx, c.git("diff", "--cached", "--no-ext-diff", "--no-textconv", "--no-color"), "git can't show what would change in the tap", "")
 	if err != nil {
 		return "", outcomeStaged, err
 	}
@@ -197,7 +198,7 @@ func (c Clone) stage(ctx context.Context, ch Change) (branch string, done Outcom
 	if err := c.write(ch.Path, f.Text); err != nil {
 		return "", outcomeStaged, err
 	}
-	if _, err := must(ctx, c.r, c.git("add", "--", ch.Path), "git can't stage the tap's "+ch.Path, ""); err != nil {
+	if _, err := c.remote().must(ctx, c.git("add", "--", ch.Path), "git can't stage the tap's "+ch.Path, ""); err != nil {
 		return "", outcomeStaged, err
 	}
 	why := "git can't compare the tap's " + ch.Path + " with what it holds"
@@ -210,13 +211,13 @@ func (c Clone) stage(ctx context.Context, ch Change) (branch string, done Outcom
 	case res.Code == 1:
 		return branch, outcomeStaged, nil
 	}
-	return "", outcomeStaged, gitFailed(why, "", res)
+	return "", outcomeStaged, c.remote().failed(why, "", res)
 }
 
 // write writes text, whole, as the file at path in the clone, never
 // through a symbolic link.
 func (c Clone) write(path, text string) error {
-	full, err := within(c.Dir, path)
+	full, err := within(c.Dir, path, "write")
 	if err != nil {
 		return err
 	}
@@ -246,7 +247,7 @@ func (c Clone) push(ctx context.Context, branch string) (behind bool, err error)
 	case rejectedBehind.MatchString(res.Stdout):
 		return true, nil
 	}
-	return false, gitFailed(why, "", res)
+	return false, c.remote().failed(why, "", res)
 }
 
 // pause is how long a push waits before it's tried again: a second or two,
