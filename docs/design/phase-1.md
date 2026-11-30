@@ -7,7 +7,7 @@ This is what phase 1 builds before the Mac Studio arrives:
 - the current press on the new names;
 - Ferry's first tagged release to close it.
 
-Phase 2, press rebuilt in Go in its own repo, gets a spec of its own. The decisions behind this are in `DESIGN.md`, and the rename research in `docs/secrets-rename.md`.
+Phase 2, press rebuilt in Go in its own repo, gets a spec of its own. The decisions behind this are in `docs/design/design.md`, and the rename research in `docs/design/secrets-rename.md`.
 
 Each line ends with where it comes from. "Claude's proposal" marks anything you haven't explicitly agreed. Tick what you agree with, comment on anything else, and tell me in the chat when you've left comments.
 
@@ -15,7 +15,7 @@ Each line ends with where it comes from. "Claude's proposal" marks anything you 
 
 ### 1.1 What signs what
 
-1.1.1 Four credentials cover everything: the Developer ID identity, the Apple Development identity, the App Store Connect key and the signing password. [DESIGN.md, the design in short]
+1.1.1 Four credentials cover everything: the Developer ID identity, the Apple Development identity, the App Store Connect key and the signing password. [docs/design/design.md, the design in short]
 
 1.1.2 A new Developer ID Application certificate is made now and every Mac release signs with it. It is valid until 26 Dec 2027, so it renews yearly, which 2.1.7 warns of. [Lee, 26 Nov: decision 2]
 
@@ -31,7 +31,7 @@ Each line ends with where it comes from. "Claude's proposal" marks anything you 
 
 1.1.8 Apple Distribution stays cloud-managed by Xcode, through the App Store Connect key, and nothing of it is kept on a Mac. [Ferry's DESIGN.md, TestFlight]
 
-1.1.9 The team ID, the key ID and the issuer are not secrets. They live once, in press's config, and nothing else repeats them. [DESIGN.md, the design in short]
+1.1.9 The team ID, the key ID and the issuer are not secrets. They live once, in press's config, and nothing else repeats them. [docs/design/design.md, the design in short]
 
 ### 1.2 1Password
 
@@ -48,9 +48,9 @@ Each line ends with where it comes from. "Claude's proposal" marks anything you 
 - npmrc moves into a new npm section, and composer-auth into a new Composer section.
 - Harvest moves in from Homelab.
 
-[docs/secrets-rename.md, revised]
+[docs/design/secrets-rename.md, revised]
 
-1.2.5 Fields are named in kebab-case as `<thing>-<kind>`, never repeating their section's name. A file field keeps its extension. [docs/secrets-rename.md, the convention]
+1.2.5 Fields are named in kebab-case as `<thing>-<kind>`, never repeating their section's name. A file field keeps its extension. [docs/design/secrets-rename.md, the convention]
 
 1.2.6 The field renames:
 
@@ -73,13 +73,13 @@ Each line ends with where it comes from. "Claude's proposal" marks anything you 
 - `GPG/key` → `GPG/secret-key.asc`
 - Homelab `Mini/harvest` → Example Secrets `Harvest/credentials.json`
 
-[docs/secrets-rename.md, the rename table]
+[docs/design/secrets-rename.md, the rename table]
 
 1.2.7 `Apple/notarytool-password` is deleted once notarising with the App Store Connect key works, and the app-specific password behind it is revoked at appleid.apple.com. [Lee, 26 Nov: decision 1]
 
 ### 1.3 Variables and files
 
-1.3.1 Environment variables follow `VENDOR_PRODUCT_QUALIFIER_KIND`. The kinds are `_TOKEN`, `_API_KEY`, `_PASSWORD` and `_PASSPHRASE`. A name fixed by the tool that reads it stays, and its declaration says `tool-fixed: <tool>`. [docs/secrets-rename.md, the convention]
+1.3.1 Environment variables follow `VENDOR_PRODUCT_QUALIFIER_KIND`. The kinds are `_TOKEN`, `_API_KEY`, `_PASSWORD` and `_PASSPHRASE`. A name fixed by the tool that reads it stays, and its declaration says `tool-fixed: <tool>`. [docs/design/secrets-rename.md, the convention]
 
 1.3.2 Five variables change:
 - `DEVELOPER_ID_P12_PASSWORD` → `APPLE_SIGNING_PASSWORD`
@@ -88,9 +88,9 @@ Each line ends with where it comes from. "Claude's proposal" marks anything you 
 - `RESEND_API_KEY_BETA` → `RESEND_BETA_API_KEY`
 - `RESEND_API_KEY_GAMMA` → `RESEND_GAMMA_API_KEY`
 
-`NOTARYTOOL_PASSWORD` is retired. [docs/secrets-rename.md, revised]
+`NOTARYTOOL_PASSWORD` is retired. [docs/design/secrets-rename.md, revised]
 
-1.3.3 The .p12s stay at `~/.config/apple/`. kit writes the .p8 to Apple's own path, `~/.appstoreconnect/private_keys/AuthKey_<key id>.p8`. Harvest's file moves to `~/.config/harvest/credentials.json`. [docs/secrets-rename.md, the rename table]
+1.3.3 The .p12s stay at `~/.config/apple/`. kit writes the .p8 to Apple's own path, `~/.appstoreconnect/private_keys/AuthKey_<key id>.p8`. Harvest's file moves to `~/.config/harvest/credentials.json`. [docs/design/secrets-rename.md, the rename table]
 
 1.3.4 Signing's secrets and step are declared for the MacBook only, and the Studio gets them by being made from the MacBook's declarations once phase 1 is done. The shared declarations would also put them on the Mac mini, which never releases. [Claude's proposal]
 
@@ -107,7 +107,7 @@ Each line ends with where it comes from. "Claude's proposal" marks anything you 
 
 It never deletes, locks or remakes a keychain that's already there. [developer-id step, today]
 
-2.1.3 It imports the Developer ID and Apple Development identities from their .p12s. Each keychain holds one valid identity of each kind. [developer-id step, today; DESIGN.md]
+2.1.3 It imports the Developer ID and Apple Development identities from their .p12s. Each keychain holds one valid identity of each kind. [developer-id step, today; docs/design/design.md]
 
 2.1.4 It removes the stale certificates of each kind, as a renewal leaves the old one, without removing a key another certificate still uses. [developer-id and apple-development steps, today]
 
@@ -133,7 +133,7 @@ Left to the builder: the step's internal helpers, and how it shares code between
 
 2.2.3 The spare Apple Development certificate in the login keychain, which has no key, is deleted. [audit, 26 Nov]
 
-2.2.4 vm-test, the Studio rehearsal copy whose files have drifted, is removed from kit-config. [docs/secrets-rename.md, judgment call 10]
+2.2.4 vm-test, the Studio rehearsal copy whose files have drifted, is removed from kit-config. [docs/design/secrets-rename.md, judgment call 10]
 
 ## 3. press on the new names
 
@@ -155,7 +155,7 @@ Left to the builder: the step's internal helpers, and how it shares code between
 
 ### 4.1 The order
 
-4.1.1 The renames that keep their variable or file land first. The fields are renamed in Example Secrets, then every declaration follows in one commit. `kit secret sync` must report 0 changed. [docs/secrets-rename.md, migration step 2]
+4.1.1 The renames that keep their variable or file land first. The fields are renamed in Example Secrets, then every declaration follows in one commit. `kit secret sync` must report 0 changed. [docs/design/secrets-rename.md, migration step 2]
 
 4.1.2 Next, the four non-Apple variables:
 1. The new names are added beside the old ones.
@@ -163,21 +163,21 @@ Left to the builder: the step's internal helpers, and how it shares code between
 3. The Resend MCP servers are applied again, and those Claude sessions restarted.
 4. The old names are removed only once Composer and Resend are proven working.
 
-[docs/secrets-rename.md, migration step 3]
+[docs/design/secrets-rename.md, migration step 3]
 
-4.1.3 Harvest moves next, proven with `harvest.sh me` before its old file is removed. [docs/secrets-rename.md, migration step 4]
+4.1.3 Harvest moves next, proven with `harvest.sh me` before its old file is removed. [docs/design/secrets-rename.md, migration step 4]
 
-4.1.4 Apple lands in one commit: the credentials in Example Secrets, `apple-signing`, the retired steps and press. [docs/secrets-rename.md, migration step 5]
+4.1.4 Apple lands in one commit: the credentials in Example Secrets, `apple-signing`, the retired steps and press. [docs/design/secrets-rename.md, migration step 5]
 
-4.1.5 The Mac mini syncs once, with you at its screen to approve 1Password. Expect 0 changed. [docs/secrets-rename.md, migration step 6]
+4.1.5 The Mac mini syncs once, with you at its screen to approve 1Password. Expect 0 changed. [docs/design/secrets-rename.md, migration step 6]
 
 4.1.6 Ferry's first tagged release, 0.3.0, run over SSH, closes phase 1. [Lee, 26 Nov: decision 6]
 
-4.1.7 The Studio is made from the MacBook's declarations only after 4.1.1 to 4.1.5. [docs/secrets-rename.md, judgment call 11]
+4.1.7 The Studio is made from the MacBook's declarations only after 4.1.1 to 4.1.5. [docs/design/secrets-rename.md, judgment call 11]
 
 ### 4.2 Proof
 
-4.2.1 `kit status` is clean on the MacBook and the Mac mini. [docs/secrets-rename.md, migration]
+4.2.1 `kit status` is clean on the MacBook and the Mac mini. [docs/design/secrets-rename.md, migration]
 
 4.2.2 A real `press prepare` of Switchboard, with no upload, runs over SSH and signs with the new Developer ID. It notarises with the App Store Connect key, asking nothing. [Claude's proposal]
 

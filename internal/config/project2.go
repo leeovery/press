@@ -44,7 +44,7 @@ func loadSchema2(d *doc, root table) (Project, error) {
 		return Project{}, d.err
 	}
 	if r.macAppStore {
-		d.fail("press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)")
+		d.fail("press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned")
 	}
 	checkName(d, r.Name)
 	if strings.EqualFold(r.Name, TapsFolder) {
@@ -423,7 +423,7 @@ func (r *project2) checkTap(d *doc, o *TapOutput) {
 	key := "output." + string(o.Kind)
 	if !IsToken(o.Token) {
 		if r.tokenGiven[o.Kind] {
-			d.fail("%s.token must be lower-case letters, digits and -, as kit", key)
+			d.fail("%s.token must be lower-case letters, digits and -, as widget", key)
 		} else {
 			d.failFix("give "+key+".token", "%s.token is the name, %s, which isn't lower-case letters, digits and -", key, r.Name)
 		}

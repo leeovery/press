@@ -1,6 +1,6 @@
 Usage: press testflight <version> [--dry-run]
 
-The testflight block alone: uploads the kept build to App Store Connect, for
+The testflight block alone: uploads the kept release to App Store Connect, for
 TestFlight, building the tag again where what's kept doesn't fit it, then
 waits on Apple's processing.
 

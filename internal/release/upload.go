@@ -243,7 +243,7 @@ func (u uploader) ensureReleased(s standing) error {
 	case standingTagged:
 		return failure.Fail(
 			"gh finds no GitHub release "+j.Tag+", which the release tool makes as it tags",
-			"make it, as "+u.createRelease()+", then "+u.then,
+			"make it, as "+u.createRelease()+", then "+u.then+"; if GitHub has it already, gh auth status says whether gh is signed in",
 		)
 	case standingReleased:
 	}

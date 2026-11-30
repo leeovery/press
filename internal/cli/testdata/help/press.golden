@@ -19,7 +19,7 @@ Usage:
                                    upload the kept release to GitHub
   press tap <version> [--dry-run]  push the formula or cask to the tap
   press testflight <version> [--dry-run]
-                                   upload the kept build to TestFlight
+                                   upload the kept release to TestFlight
   press version                    print press's version
   press help [<verb>]              this help, or a verb's
 

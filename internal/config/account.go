@@ -9,6 +9,8 @@ import (
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/leeovery/press/internal/failure"
 )
 
 // The rules account.toml is held to.
@@ -18,8 +20,8 @@ var (
 	issuerRule = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 )
 
-// Account is account.toml: facts about the Apple and GitHub accounts press
-// releases for, the same on every Mac.
+// Account is account.toml: the Apple team press releases for, its App Store
+// Connect key and the Homebrew tap, the same on every Mac.
 type Account struct {
 	// Path is the file read.
 	Path string
@@ -201,12 +203,12 @@ func noAccount(dir, path string) error {
 	if _, err := os.Stat(filepath.Join(dir, "config.toml")); err == nil {
 		return configError(
 			dir+" has config.toml, the Python press's config, and no account.toml",
-			"press 2 reads account.toml and machine.toml (docs/phase-2-plan.md §2.2, §2.3)",
+			"press 2 reads account.toml and machine.toml ("+failure.Doc("reference/account-toml.md")+")",
 		)
 	}
 	return configError(
 		"press has no account config at "+path,
-		"write one with schema = 2, [apple] team, and [app_store_connect] key_id and issuer (docs/phase-2-plan.md §2.2); PRESS_CONFIG_DIR names another folder",
+		"write one with schema = 2, [apple] team, and [app_store_connect] key_id and issuer ("+failure.Doc("reference/account-toml.md")+"); PRESS_CONFIG_DIR names another folder",
 	)
 }
 
@@ -217,7 +219,7 @@ func checkSchema2(d *doc, root table, file string) {
 	switch {
 	case d.err != nil:
 	case !given:
-		d.failFix(file+" says schema = 2 at its top", "schema is required")
+		d.failFix("add schema = 2 at the top of "+file, "schema is required")
 	case schema > 2:
 		d.failFix("brew upgrade leeovery/tools/press", "schema %d is newer than this press reads (1 and 2)", schema)
 	case schema != 2:

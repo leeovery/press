@@ -14,6 +14,7 @@ import (
 	"github.com/leeovery/press/internal/appstore"
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/logs"
 	"github.com/leeovery/press/internal/process"
@@ -250,8 +251,8 @@ func processOf(p config.Project, ps config.Processes) (process.Process, error) {
 		}
 		return process.Process{}, &failure.Error{
 			Kind: failure.KindConfig,
-			What: p.Source + " is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)",
-			Fix:  fmt.Sprintf("move it to schema 2, naming a process or writing [workflows]; or run its blocks alone, from press %s <version>", first),
+			What: p.Source + " is schema 1, which has no process: press run needs schema 2",
+			Fix:  fmt.Sprintf("move it to schema 2, naming a process or writing [workflows] (%s); or run its blocks alone, from press %s <version>", failure.Doc("reference/press-toml.md"), first),
 		}
 	}
 	proc, err := process.Resolve(p, ps)
@@ -262,7 +263,7 @@ func processOf(p config.Project, ps config.Processes) (process.Process, error) {
 		return process.Process{}, &failure.Error{
 			Kind: failure.KindConfig,
 			What: p.Source + " has no process, so press run has nothing to run",
-			Fix:  `name one in processes.toml, as process = "go-tool", or write [workflows] of its own (docs/phase-2-plan.md §9.2)`,
+			Fix:  `name one in processes.toml, as process = "go-tool", or write [workflows] of its own (` + failure.Doc("reference/processes-toml.md") + ")",
 		}
 	}
 	return proc, nil
@@ -497,12 +498,15 @@ func inFolder(ctx context.Context, j *job.Job, b config.Block) error {
 // the checkout's, its state saying what's built.
 func builtProject(j *job.Job) error {
 	if j.Project.Route() == config.RouteAppStore {
+		if !files.IsRegular(j.Work.StateFile) {
+			return nothingBuilt(j)
+		}
 		return nil
 	}
 	path := filepath.Join(j.Work.Tree, configFile)
 	text, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return failure.Fail("nothing is built in "+j.Work.Root, j.Builds("<version>")+" builds it")
+		return nothingBuilt(j)
 	}
 	if err != nil {
 		return fmt.Errorf("read what's built: %w", err)
@@ -513,6 +517,12 @@ func builtProject(j *job.Job) error {
 	}
 	useProject(j, p)
 	return nil
+}
+
+// nothingBuilt refuses j's block, with nothing built in the work folder,
+// saying how j's route builds it.
+func nothingBuilt(j *job.Job) error {
+	return failure.Fail("nothing is built in "+j.Work.Root, j.Builds("<version>")+" builds it")
 }
 
 // buildable readies j to run b, a block that builds, alone: the commit

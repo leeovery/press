@@ -1,7 +1,7 @@
 // Package process is a project's process: the workflows press run runs, each
 // an ordered list of blocks, taken from the user's processes.toml or written
 // in the project's .press.toml, and checked by the order rules
-// (docs/phase-2-plan.md §9.3). Press holds no process of its own: what this
+// (docs/design/phase-2-plan.md §9.3). Press holds no process of its own: what this
 // package knows is each block's route, its chain's order and what it needs.
 package process
 
@@ -171,7 +171,7 @@ func pick(p config.Project, ps config.Processes) (Process, error) {
 	if !ps.Found {
 		return Process{}, refuse(
 			fmt.Sprintf("%s names process %s, and %s has no processes.toml", p.Source, p.Process, filepath.Dir(ps.Path)),
-			fmt.Sprintf("write %s, with [%s] and its workflows (docs/phase-2-plan.md §9.2)", ps.Path, p.Process),
+			fmt.Sprintf("write %s, with [%s] and its workflows (%s)", ps.Path, p.Process, failure.Doc("reference/processes-toml.md")),
 		)
 	}
 	named, ok := ps.Find(p.Process)
@@ -315,7 +315,7 @@ func (c checker) checkPublishing() error {
 	}
 	return refuse(
 		fmt.Sprintf("%s: %s publishes, and %s", c.proc.Source, label, why),
-		"build and keep in exactly one workflow: press runs it again to build a tag its kept build doesn't fit",
+		"build and keep in exactly one workflow: press runs it again to build a tag its kept release doesn't fit",
 	)
 }
 

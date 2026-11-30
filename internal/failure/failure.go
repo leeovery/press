@@ -66,6 +66,12 @@ func Fail(what, fix string) error {
 	return &Error{Kind: KindFailed, What: what, Fix: fix}
 }
 
+// Doc is the address of page, a path under the user docs as
+// "reference/press-toml.md", for a fix to point at.
+func Doc(page string) string {
+	return "https://github.com/leeovery/press/blob/main/docs/" + page
+}
+
 // JoinFixes is each fix given, as sentences of one fix: an empty one, as a
 // Mac's machine.toml may leave a fix, is left out.
 func JoinFixes(fixes ...string) string {
