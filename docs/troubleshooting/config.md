@@ -1,0 +1,162 @@
+# Troubleshooting: config files and processes
+
+These failures come from the four config files, and from the process a project picks. press reads
+each file strictly and refuses it whole, so a typing slip stops press before it does anything. A
+config failure exits 3. Every key is on the [Configuration](../configuration.md) pages.
+
+A config failure starts with the path of the file, then what's wrong in it:
+
+```text
+press: ~/.config/press/account.toml: unknown key apple.teams
+```
+
+## No account config
+
+```text
+press: press has no account config at ~/.config/press/account.toml
+```
+
+Every command but `press version` and `press help` needs `account.toml`. press looks in
+`~/.config/press`, or in the folder `PRESS_CONFIG_DIR` names.
+
+Write the file with `schema = 2`, your team under `[apple]`, and your key under
+`[app_store_connect]`. [`account.toml`](../reference/account-toml.md) shows a whole one. If you
+keep your config somewhere else, set `PRESS_CONFIG_DIR` to that folder.
+
+## An unknown key
+
+```text
+press: ~/.config/press/account.toml: unknown key apple.teams
+```
+
+press refuses any key it doesn't know, rather than ignore a misspelt one. Check the spelling, and
+the table the key sits under, against the reference page for the file. If the key is from a newer
+press, run `brew upgrade leeovery/tools/press`.
+
+## A value of the wrong type
+
+```text
+press: .press.toml: binary.targets must be a list of strings
+```
+
+Each key takes one type of value, such as a string in quotes or a list in brackets. Correct the
+value as the message says. A message such as
+`apple.team must be a team ID, as ABCDE12345` gives the shape press expects.
+
+## The file isn't TOML
+
+```text
+press: .press.toml: isn't TOML: line 4: …
+```
+
+The file doesn't parse, so press reads none of it. The line number and the words after it say
+where the parser stopped. A missing quote, or a key given twice, are the usual causes.
+
+## schema is required
+
+```text
+press: ~/.config/press/machine.toml: schema is required
+fix: machine.toml says schema = 2 at its top
+```
+
+`account.toml`, `machine.toml` and `processes.toml` must each start with `schema = 2`. Add the
+line at the top of the file.
+
+`.press.toml` is different: without a `schema` line, press reads it as schema 1. If you meant
+schema 2, add the line. Without it, `press run` refuses the project, as the next problem shows.
+
+## press run needs schema 2
+
+```text
+press: .press.toml is schema 1, which has no process: press run needs schema 2
+```
+
+A schema 1 `.press.toml` has no process, so its blocks run only as commands of their own. Most
+often the file lacks `schema = 2`.
+
+Add `schema = 2` at the top, and pick a process with `process = "<name>"`, or write `[workflows]`.
+[`.press.toml`](../reference/press-toml.md) shows both schemas.
+
+## The project has no process
+
+```text
+press: .press.toml has no process, so press run has nothing to run
+```
+
+`.press.toml` names no process and writes no `[workflows]`. Add a line such as
+`process = "go-tool"`, naming a process in `processes.toml`, or write the workflows in
+`.press.toml` itself.
+
+## The process isn't there
+
+```text
+press: ~/.config/press/processes.toml has no process go-tool, which .press.toml names
+fix: it has mac-app, ios-app: name one of them, or add [go-tool] to it
+```
+
+`.press.toml` names a process that `processes.toml` doesn't hold. If `processes.toml` is missing
+altogether, press says so, and names the folder it looked in.
+
+| If | Then |
+|---|---|
+| The name is misspelt | Correct `process` in `.press.toml` |
+| This Mac lacks the process | Copy `processes.toml` from the Mac that has it |
+| No Mac has it yet | Add it, as [`processes.toml`](../reference/processes-toml.md) shows |
+
+`processes.toml` is the same on every Mac that releases, so copy it with `account.toml`.
+
+## A process and its own workflows
+
+```text
+press: .press.toml: process names go-tool, and [workflows] writes the project's own: a project takes one or the other
+```
+
+A project takes a named process whole, or writes its own workflows. Neither wins, so press refuses
+the file. Keep `process`, or keep `[workflows]`.
+
+## A process breaks an order rule
+
+```text
+press: ~/.config/press/processes.toml: go-tool.prepare builds, so notarise needs sign before it
+```
+
+press checks the order of the blocks in each workflow at `press check`, at `press run`, and when a
+publishing block runs alone. Each refusal names the rule it broke and how to fix it. The messages
+take these shapes:
+
+- `… builds and publishes, but a workflow that builds runs before the tag`
+- `… builds, so <block> needs <block> before it`
+- `… runs <block> before <block>`
+- `… publishes, and no workflow builds and keeps`
+- `… ships a formula, and no workflow of … holds tap to push it`
+- `… holds tap, and widget has no formula or cask for it to push`
+
+[`processes.toml`](../reference/processes-toml.md) lists every rule. If the process serves other
+projects too, the fix may suggest naming another process rather than changing this one.
+
+## The workflow isn't in the process
+
+```text
+press: widget's process has no workflow publsh
+fix: name one it has: prepare, publish
+```
+
+`press run` takes a workflow name from the process. The name is misspelt, or the process doesn't
+hold it. This is a usage error, so press exits 2 and prints the help for `press run`.
+
+## --dry-run or a ref the workflow doesn't take
+
+```text
+press: --dry-run is for a workflow of publishing blocks alone, and prepare holds build
+press: a ref is for a workflow that builds, and publish doesn't
+```
+
+`--dry-run` sends nothing, so it suits only a workflow made of publishing blocks. A ref names what
+to build, so only a workflow that builds takes one. Both exit 2. Leave out the flag or the ref,
+or run a block of the workflow by itself, such as `press tap 1.4.0 --dry-run`.
+
+## Related
+
+- [Processes: your release steps, named once in config](../processes.md)
+- [`processes.toml`](../reference/processes-toml.md)
+- [Troubleshooting](../troubleshooting.md)
