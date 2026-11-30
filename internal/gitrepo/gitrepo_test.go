@@ -171,15 +171,15 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "clean",
-			script: []runnertest.Answer{{Argv: git("status", "--porcelain"), Result: ok("")}},
-			run:    func(g *gitrepo.Repo) (any, error) { return g.Clean(t.Context()) },
-			want:   true,
+			script: []runnertest.Answer{{Argv: git("status", "--porcelain", "--untracked-files=normal"), Result: ok("")}},
+			run:    func(g *gitrepo.Repo) (any, error) { return cleanOf(t.Context(), g) },
+			want:   [2]any{true, ""},
 		},
 		{
 			name:   "changed",
-			script: []runnertest.Answer{{Argv: git("status", "--porcelain"), Result: ok(" M main.go\n")}},
-			run:    func(g *gitrepo.Repo) (any, error) { return g.Clean(t.Context()) },
-			want:   false,
+			script: []runnertest.Answer{{Argv: git("status", "--porcelain", "--untracked-files=normal"), Result: ok(" M main.go\n")}},
+			run:    func(g *gitrepo.Repo) (any, error) { return cleanOf(t.Context(), g) },
+			want:   [2]any{false, ""},
 		},
 		{
 			name:   "tagged",
@@ -225,7 +225,7 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "changed beyond",
-			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md"), Result: ok("main.go\x00go.mod\x00")}},
+			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", "--ignore-submodules=none", commit, "v1.2.3", "--", ".", ":(top,literal,exclude)CHANGELOG.md"), Result: ok("main.go\x00go.mod\x00")}},
 			run: func(g *gitrepo.Repo) (any, error) {
 				return g.ChangedBeyond(t.Context(), commit, "v1.2.3", []string{"CHANGELOG.md"})
 			},
@@ -233,7 +233,7 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "changed beyond, a name not in ASCII",
-			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md"), Result: ok("Résumé/café.txt\x00")}},
+			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", "--ignore-submodules=none", commit, "v1.2.3", "--", ".", ":(top,literal,exclude)CHANGELOG.md"), Result: ok("Résumé/café.txt\x00")}},
 			run: func(g *gitrepo.Repo) (any, error) {
 				return g.ChangedBeyond(t.Context(), commit, "v1.2.3", []string{"CHANGELOG.md"})
 			},
@@ -241,7 +241,7 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 		},
 		{
 			name:   "changed beyond, a name with a space first",
-			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", commit, "v1.2.3", "--", ".", ":(top,exclude)CHANGELOG.md"), Result: ok(" notes.md\x00main.go\x00")}},
+			script: []runnertest.Answer{{Argv: git("diff", "--name-only", "-z", "--ignore-submodules=none", commit, "v1.2.3", "--", ".", ":(top,literal,exclude)CHANGELOG.md"), Result: ok(" notes.md\x00main.go\x00")}},
 			run: func(g *gitrepo.Repo) (any, error) {
 				return g.ChangedBeyond(t.Context(), commit, "v1.2.3", []string{"CHANGELOG.md"})
 			},

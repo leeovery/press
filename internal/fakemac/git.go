@@ -72,15 +72,9 @@ func (r *Repo) Child(parent, commit string, files map[string]string) string {
 	return commit
 }
 
-// Untracked writes text at path in the checkout, which git doesn't track.
-func (r *Repo) Untracked(path, text string) {
-	r.t.Helper()
-	r.write(path, text)
-}
-
-// Edit writes text at path in the checkout, a change to a file git tracks
-// that HEAD's commit doesn't hold.
-func (r *Repo) Edit(path, text string) {
+// Write writes text at path in the checkout, HEAD's commit left as it is: a
+// file git doesn't track, or a change to one it does.
+func (r *Repo) Write(path, text string) {
 	r.t.Helper()
 	r.write(path, text)
 }
@@ -126,16 +120,16 @@ func (m *Mac) git(c runner.Command) runner.Result {
 		return r.verify(args[3])
 	case len(args) == 2 && args[0] == "show":
 		return r.show(args[1])
-	case slices.Equal(args, []string{"status", "--porcelain"}):
+	case slices.Equal(args, []string{"status", "--porcelain", "--untracked-files=normal"}):
 		return r.status(nil)
-	case len(args) > 3 && slices.Equal(args[:3], []string{"status", "--porcelain", "--"}):
-		if leftOut, excluded := leftOutBy(args[3:]); excluded {
+	case len(args) > 4 && slices.Equal(args[:4], []string{"status", "--porcelain", "--untracked-files=normal", "--"}):
+		if leftOut, excluded := leftOutBy(args[4:]); excluded {
 			return r.status(leftOut)
 		}
 	case len(args) == 4 && slices.Equal(args[:2], []string{"merge-base", "--is-ancestor"}):
 		return r.ancestor(args[2], args[3])
-	case len(args) >= 6 && slices.Equal(args[:3], []string{"diff", "--name-only", "-z"}) && args[5] == "--":
-		return r.diff(args[3], args[4], args[6:], "\x00")
+	case len(args) >= 7 && slices.Equal(args[:4], []string{"diff", "--name-only", "-z", "--ignore-submodules=none"}) && args[6] == "--":
+		return r.diff(args[4], args[5], args[7:], "\x00")
 	case len(args) >= 5 && slices.Equal(args[:2], []string{"diff", "--name-only"}) && args[4] == "--":
 		return r.diff(args[2], args[3], args[5:], "\n")
 	case len(args) == 4 && args[0] == "ls-tree" && args[2] == "--":
@@ -430,9 +424,9 @@ func quoted(path string) string {
 }
 
 // excludedPath is the path an excluding pathspec takes away, and whether
-// spec is one.
+// spec is one. The fake takes every path literally, as press names each.
 func excludedPath(spec string) (string, bool) {
-	for _, magic := range []string{":(top,exclude)", ":(exclude,top)", ":(exclude)", ":!", ":^"} {
+	for _, magic := range []string{excludePathspec, ":(top,exclude)", ":(exclude,top)", ":(exclude)", ":!", ":^"} {
 		if path, found := strings.CutPrefix(spec, magic); found {
 			return path, true
 		}

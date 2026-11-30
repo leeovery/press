@@ -463,7 +463,7 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		return strings.Replace(kit, `bookkeeping = ["CHANGELOG.md", ".mint.toml"]`, "bookkeeping = ["+entries+"]", 1)
 	}
 	const (
-		paths  = "give each relative, inside the repository, with no .. and no glob"
+		paths  = "give each relative, inside the repository, with no .., glob or backslash"
 		gitTag = "give one git takes, as v{version} or release/v{version}"
 	)
 	tests := []struct {
@@ -492,6 +492,8 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		{name: "a bookkeeping path absolute", text: bookkeeping(`"/Users/someone/CHANGELOG.md"`), wantWhat: "t: bookkeeping holds /Users/someone/CHANGELOG.md, which isn't a path inside the repository", wantFix: paths},
 		{name: "a bookkeeping path with ..", text: bookkeeping(`"docs/../../CHANGELOG.md"`), wantWhat: "t: bookkeeping holds docs/../../CHANGELOG.md, which isn't a path inside the repository", wantFix: paths},
 		{name: "a bookkeeping glob", text: bookkeeping(`"docs/*.md"`), wantWhat: "t: bookkeeping holds docs/*.md, which isn't a path inside the repository", wantFix: paths},
+		{name: "a bookkeeping path with a backslash", text: bookkeeping(`'foo\bar'`), wantWhat: `t: bookkeeping holds foo\bar, which isn't a path inside the repository`, wantFix: paths},
+		{name: "a line pattern's path with a backslash", text: bookkeeping(`{ path = 'foo\bar', line = "{version}" }`), wantWhat: `t: bookkeeping holds foo\bar, which isn't a path inside the repository`, wantFix: paths},
 		{name: "a line pattern's path with ..", text: bookkeeping(`{ path = "../VERSION", line = "{version}" }`), wantWhat: "t: bookkeeping holds ../VERSION, which isn't a path inside the repository", wantFix: paths},
 		{name: "a bookkeeping path twice", text: bookkeeping(`"VERSION", { path = "VERSION", line = "{version}" }`), wantWhat: "t: bookkeeping lists VERSION twice"},
 		{name: "bookkeeping holding .press.toml", text: bookkeeping(`"CHANGELOG.md", ".press.toml"`), wantWhat: "t: bookkeeping lists .press.toml, and a change to it changes what's built", wantFix: "take .press.toml out of bookkeeping"},
@@ -517,10 +519,11 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		{name: "a cask with no app", text: "schema = 2\nname = \"tool\"\n[binary]\nkind = \"go\"\nidentifier = \"x\"\ntargets = [\"darwin/arm64\"]\nbuild = \"go build -o {out}\"\nversion = \"{version}\"\n[package]\nname = \"tool.zip\"\n[output.cask]\n", wantWhat: "t: a cask installs an app, and its archive holds none", wantFix: "give an [[app]] that isn't embedded"},
 		{name: "TestFlight without Xcode", text: "schema = 2\nname = \"Ferry\"\n[output.testflight]\n", wantWhat: "t: [output.testflight] has nothing to upload", wantFix: "add [xcode], naming the project and scheme to archive"},
 		{name: "Xcode without TestFlight", text: strings.Replace(ferry, "[output.testflight]\ninternal_only = true\n", "", 1), wantWhat: "t: [xcode] archives an app, and nothing ships it", wantFix: "add [output.testflight]"},
-		{name: "an absolute include", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"/Users/someone/Local.xcconfig"`, 1), wantWhat: "t: worktree_include holds /Users/someone/Local.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .. and no glob"},
-		{name: "an include climbing out", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/../../Local.xcconfig"`, 1), wantWhat: "t: worktree_include holds Config/../../Local.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .. and no glob"},
-		{name: "a glob", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/*.xcconfig"`, 1), wantWhat: "t: worktree_include holds Config/*.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .. and no glob"},
-		{name: "an include with a / after it", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/"`, 1), wantWhat: "t: worktree_include holds Config/, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .. and no glob"},
+		{name: "an absolute include", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"/Users/someone/Local.xcconfig"`, 1), wantWhat: "t: worktree_include holds /Users/someone/Local.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .., glob or backslash"},
+		{name: "an include climbing out", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/../../Local.xcconfig"`, 1), wantWhat: "t: worktree_include holds Config/../../Local.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .., glob or backslash"},
+		{name: "a glob", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/*.xcconfig"`, 1), wantWhat: "t: worktree_include holds Config/*.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .., glob or backslash"},
+		{name: "an include with a backslash", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `'Config\Local.xcconfig'`, 1), wantWhat: `t: worktree_include holds Config\Local.xcconfig, which isn't a path inside the repository`, wantFix: "give each relative, inside the repository, with no .., glob or backslash"},
+		{name: "an include with a / after it", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/"`, 1), wantWhat: "t: worktree_include holds Config/, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .., glob or backslash"},
 		{name: "an include twice", text: strings.Replace(ferry, `["Config/Local.xcconfig"]`, `["Config/Local.xcconfig", "Config/Local.xcconfig"]`, 1), wantWhat: "t: worktree_include lists Config/Local.xcconfig twice"},
 		{name: "an unknown template name", text: strings.Replace(kit, "-o {out}", "-o {output}", 1), wantWhat: "t: binary.build has {output}, which isn't one of {arch}, {dir}, {os}, {out}, {team}, {temp}, {version}"},
 		{name: "the Mac App Store", text: ferry + "[output.mac_app_store]\n", wantWhat: "t: press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)"},

@@ -11,7 +11,7 @@ security list-keychains -d user
 security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
 security find-certificate -a -Z -p -c 'Apple Development: Someone (FGHIJ67890)' ~/Library/Keychains/signing.keychain-db
 codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign C61BEA21A6AA61DF37D0D02B15F677FD6D3DB5C3 $TMPDIR/press-check-*/true
-git status --porcelain -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git status --porcelain --untracked-files=normal -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
 git rev-parse -q --verify 'HEAD^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
 git rev-parse HEAD
@@ -20,13 +20,13 @@ git ls-files --error-unmatch -- Config/Local.xcconfig
 git check-ignore -q -- Config/Local.xcconfig
 git ls-files --error-unmatch -- Config/Local.xcconfig
 git check-ignore -q -- Config/Local.xcconfig
-git status --porcelain -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git status --porcelain --untracked-files=normal -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
 git rev-parse -q --verify 'HEAD^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse HEAD
-git status --porcelain -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git status --porcelain --untracked-files=normal -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
 git rev-parse -q --verify 'HEAD^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
 git worktree remove -f -f ~/cache/Ferry/work/tree
@@ -38,11 +38,11 @@ plutil -convert xml1 -o - ~/cache/Ferry/work/dist/Ferry.xcarchive/Info.plist
 codesign -d --extract-certificates=~/cache/Ferry/work/temp/certificates-*/cert ~/cache/Ferry/work/dist/Ferry.xcarchive/Products/Applications/Ferry.app
 xcodebuild -exportArchive -archivePath ~/cache/Ferry/work/dist/Ferry.xcarchive -exportOptionsPlist ~/cache/Ferry/work/temp/ExportOptions-export.plist -exportPath ~/cache/Ferry/work/temp/out -allowProvisioningUpdates -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 -authenticationKeyID KEY1234567 -authenticationKeyIssuerID 00000000-0000-0000-0000-000000000000
 git rev-parse HEAD
-git status --porcelain -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git status --porcelain --untracked-files=normal -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
 git rev-parse -q --verify 'HEAD^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
 git rev-parse HEAD
-git status --porcelain -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git status --porcelain --untracked-files=normal -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
 git rev-parse -q --verify 'HEAD^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
 git worktree remove -f -f ~/cache/Ferry/work/tree

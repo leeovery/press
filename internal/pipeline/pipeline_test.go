@@ -651,7 +651,7 @@ func TestCheck_TakesTheVersionGivenAlone(t *testing.T) {
 			m := fakemac.New(t, t.TempDir())
 			signsATrialCopy(m)
 			j, _ := newJob(t, m, tt.project, mints)
-			m.Repo.Untracked("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
+			m.Repo.Write("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
 			m.Repo.Ignore("Config/Local.xcconfig")
 			j.Version = tt.given
 
@@ -700,8 +700,8 @@ func TestCheck_ChangesNothing(t *testing.T) {
 			m := fakemac.New(t, t.TempDir())
 			signsATrialCopy(m)
 			j, said := newJob(t, m, tt.project, nil)
-			m.Repo.Untracked("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
-			m.Repo.Untracked("secrets/key.txt", "made-up\n")
+			m.Repo.Write("Config/Local.xcconfig", "TEAM = ABCDE12345\n")
+			m.Repo.Write("secrets/key.txt", "made-up\n")
 			m.Repo.Ignore("Config/Local.xcconfig", "secrets")
 			write(t, filepath.Join(j.Machine.Logs, "kit-1.0.0.log"), "an earlier release's log\n")
 			chmod(t, j.Machine.Logs, 0o700)

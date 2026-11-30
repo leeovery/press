@@ -22,15 +22,20 @@ func (g *Repo) EnsureUnmoved(ctx context.Context, commit string) error {
 	if head != commit {
 		return failure.Fail(fmt.Sprintf("HEAD moved from %s, the commit this release builds, to %s, so the tag would name a commit press didn't build", commit, head), "release again")
 	}
-	clean, err := g.Clean(ctx)
-	if err != nil {
+	clean, why, err := g.Clean(ctx)
+	switch {
+	case err != nil:
 		return err
-	}
-	if !clean {
+	case clean:
+		return nil
+	case why != "":
 		return failure.Fail(
-			fmt.Sprintf("the checkout changed during the release of %s: the tag would hold changes press didn't build", Short(commit)),
-			"undo, remove or commit them, or have git ignore them, then release again",
+			fmt.Sprintf("the checkout changed during the release of %s: %s, so the tag would hold changes press didn't build", Short(commit), why),
+			"undo or commit that change, then release again",
 		)
 	}
-	return nil
+	return failure.Fail(
+		fmt.Sprintf("the checkout changed during the release of %s: the tag would hold changes press didn't build", Short(commit)),
+		"undo, remove or commit them, or have git ignore them, then release again",
+	)
 }

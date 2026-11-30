@@ -28,9 +28,9 @@ func release(bookkeeping ...config.Bookkeeping) gitrepo.Release {
 // changedBeyond is the diff Beyond runs of v1.2.3 since commit, leaving each
 // of whole out, git listing listed: names, each ending in NUL.
 func changedBeyond(listed string, whole ...string) runnertest.Answer {
-	args := []string{"diff", "--name-only", "-z", commit, "v1.2.3", "--", "."}
+	args := []string{"diff", "--name-only", "-z", "--ignore-submodules=none", commit, "v1.2.3", "--", "."}
 	for _, path := range whole {
-		args = append(args, ":(top,exclude)"+path)
+		args = append(args, ":(top,literal,exclude)"+path)
 	}
 	return runnertest.Answer{Argv: git(args...), Result: ok(listed)}
 }
@@ -151,12 +151,39 @@ func TestBeyond_ALinePatternRefusesAnotherVersion(t *testing.T) {
 
 func TestBeyond_ALinePatternMatchingNoLineAtTheTagDoesntFit(t *testing.T) {
 	t.Parallel()
-	fake := runnertest.New(t, versionFileSince("x\nVERSION = 1.2.2\n", "x\nversion: 1.2.3\n")...)
+	tests := []struct{ name, atTag string }{
+		{name: "another shape of line", atTag: "x\nversion: 1.2.3\n"},
+		{name: "its version blank", atTag: "x\nVERSION = \n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := runnertest.New(t, versionFileSince("x\nVERSION = 1.2.2\n", tt.atTag)...)
 
-	why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, versionFile))
+			why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, versionFile))
 
-	if want := "changes VERSION, but its version line doesn't read VERSION = 1.2.3"; err != nil || why != want {
-		t.Errorf("Beyond() with no line of VERSION the pattern matches = %q, %v, want %q", why, err, want)
+			if want := "changes VERSION, which holds no line matching VERSION = {version}"; err != nil || why != want {
+				t.Errorf("Beyond() with %s at the tag = %q, %v, want %q", tt.name, why, err, want)
+			}
+		})
+	}
+}
+
+func TestBeyond_EachLinePatternFileChangedMustFit(t *testing.T) {
+	t.Parallel()
+	plist := config.Bookkeeping{Path: "Info.plist", Line: "<string>{version}</string>"}
+	fake := runnertest.New(t, slices.Concat(
+		[]runnertest.Answer{changedBeyond("Info.plist\x00VERSION\x00")},
+		shows(commit, commit, "Info.plist", "<key>v</key>\n<string>1.2.2</string>\n"),
+		shows("v1.2.3", tagged, "Info.plist", "<key>v</key>\n<string>1.2.3</string>\n"),
+		shows(commit, commit, "VERSION", "x\nVERSION = 1.2.2\n"),
+		shows("v1.2.3", tagged, "VERSION", "y\nVERSION = 1.2.3\n"),
+	)...)
+
+	why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(plist, versionFile))
+
+	if want := "changes VERSION beyond its version line"; err != nil || why != want {
+		t.Errorf("Beyond() with Info.plist fitting and VERSION not = %q, %v, want %q", why, err, want)
 	}
 }
 

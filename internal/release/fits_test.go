@@ -121,6 +121,25 @@ func TestFits_ATagChangingOnlyBookkeepingFits(t *testing.T) {
 	}
 }
 
+func TestFits_ATagHoldingNoConfigListsNone(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	for _, commit := range []string{fakemac.Commit, tagCommit} {
+		delete(m.Repo.Commits[commit], ".press.toml")
+	}
+	// The checkout's config is j's, listing CHANGELOG.md, as an upload
+	// readies it where the tag holds none.
+	j.Commit = ""
+	keepRelease(t, j, fakemac.Commit, "built")
+
+	got, err := release.Fits(t.Context(), j)
+
+	if want := "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than its bookkeeping:\nCHANGELOG.md"; err != nil || got != want {
+		t.Errorf("Fits() of a tag holding no .press.toml, the checkout's listing CHANGELOG.md = %q, %v, want %q", got, err, want)
+	}
+}
+
 func TestFits_ASchema1TagListsNone(t *testing.T) {
 	t.Parallel()
 	const v1 = `name = "kit"

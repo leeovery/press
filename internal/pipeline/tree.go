@@ -115,7 +115,7 @@ func setUp(ctx context.Context, j *job.Job) error {
 // already. An App Store project's tag made at HEAD is a release built
 // again. It says how the checkout stands.
 func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
-	clean, err := j.Repo.Clean(ctx)
+	clean, why, err := j.Repo.Clean(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -125,7 +125,7 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 		if appStore {
 			builds = "archives"
 		}
-		return "", failure.Fail("the checkout has changes", "press "+builds+" HEAD, so commit or remove them, or have git ignore them")
+		return "", checkoutChanged(why, "press "+builds+" HEAD")
 	}
 	head, err := j.Repo.Head(ctx)
 	if err != nil {
@@ -154,6 +154,16 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 		return "", failure.Fail(j.Tag+" is tagged already, at another commit than HEAD", "check out "+j.Tag+" to build it again")
 	}
 	return stands + "; " + j.Tag + " is HEAD", nil
+}
+
+// checkoutChanged refuses a checkout with changes, its fix led by what press
+// makes of HEAD: why a bookkeeping file is one, where it is, else what git's
+// status lists.
+func checkoutChanged(why, makes string) error {
+	if why != "" {
+		return failure.Fail("the checkout has changes: "+why, makes+", so undo or commit that change")
+	}
+	return failure.Fail("the checkout has changes", makes+", so commit or remove them, or have git ignore them")
 }
 
 // checkInclude refuses a worktree_include path the build can't be given: one

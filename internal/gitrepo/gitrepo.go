@@ -157,12 +157,14 @@ func (g *Repo) Head(ctx context.Context) (string, error) {
 }
 
 // Clean reports whether the checkout is as HEAD has it: no tracked file
-// changed, and no file untracked that git doesn't ignore, but the
-// bookkeeping LeaveOut names. A path listed whole is left out of git's
-// status, a folder with all it holds; a path with a line pattern is left
-// out of it too, then may differ from HEAD's on its version line alone.
-func (g *Repo) Clean(ctx context.Context) (bool, error) {
-	args := []string{"status", "--porcelain"}
+// changed, and no file untracked that git doesn't ignore, whatever the
+// user's settings, but the bookkeeping LeaveOut names. A path listed whole
+// is left out of git's status, a folder with all it holds; a path with a
+// line pattern is left out of it too, then may differ from HEAD's on its
+// version line alone. Where such a file is why the checkout isn't clean,
+// why says so; it's "" where git's status lists the change.
+func (g *Repo) Clean(ctx context.Context) (clean bool, why string, err error) {
+	args := []string{"status", "--porcelain", "--untracked-files=normal"}
 	if len(g.leftOut) > 0 {
 		args = append(args, "--")
 	}
@@ -171,17 +173,17 @@ func (g *Repo) Clean(ctx context.Context) (bool, error) {
 	}
 	changed, err := g.must(ctx, "git can't say whether the checkout has changes", args...)
 	if err != nil || changed != "" {
-		return false, err
+		return false, "", err
 	}
 	for _, b := range g.leftOut {
 		if b.Line == "" {
 			continue
 		}
-		if same, err := g.versionLineAloneInCheckout(ctx, b); err != nil || !same {
-			return false, err
+		if why, err := g.versionLineAloneInCheckout(ctx, b); why != "" || err != nil {
+			return false, why, err
 		}
 	}
-	return true, nil
+	return true, "", nil
 }
 
 // LeaveOut has Clean, and so the unmoved check, leave bookkeeping out: the
@@ -204,14 +206,15 @@ func (g *Repo) IsAncestor(ctx context.Context, a, b string) (bool, error) {
 	return yesOrNo(res, "git can't say whether "+b+" comes after "+a)
 }
 
-// ChangedBeyond are the files that differ between a and b, but those in
-// exclude, each a path from the repository's top, as named: git quotes a
-// name not in ASCII, and trims none, but where it lists them each ending in
-// NUL.
+// ChangedBeyond are the files that differ between a and b, a submodule's
+// commit among them whatever the user's settings, but those in exclude,
+// each a path from the repository's top taken literally, a folder with all
+// it holds. They're as named: git quotes a name not in ASCII, and trims
+// none, but where it lists them each ending in NUL.
 func (g *Repo) ChangedBeyond(ctx context.Context, a, b string, exclude []string) ([]string, error) {
-	args := []string{"diff", "--name-only", "-z", a, b, "--", "."}
+	args := []string{"diff", "--name-only", "-z", "--ignore-submodules=none", a, b, "--", "."}
 	for _, p := range exclude {
-		args = append(args, ":(top,exclude)"+p)
+		args = append(args, ":(top,literal,exclude)"+p)
 	}
 	res, err := runner.Must(ctx, g.r, command(g.Root, args...), "git couldn't compare "+b+" with "+a)
 	if err != nil || res.Stdout == "" {

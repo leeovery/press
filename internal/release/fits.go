@@ -19,7 +19,8 @@ import (
 
 // Fits says why the release kept for j's version isn't its tag's, or ""
 // where it is: what's kept is whole (keptWhole), and its commit is under
-// the tag, which changes nothing since but the bookkeeping its config lists.
+// the tag, which changes nothing since but the bookkeeping its own config
+// lists (job.TagRelease).
 func Fits(ctx context.Context, j *job.Job) (why string, err error) {
 	commit, why, err := keptWhole(j)
 	if why != "" || err != nil {
@@ -32,7 +33,7 @@ func Fits(ctx context.Context, j *job.Job) (why string, err error) {
 	if !under {
 		return commit + ", the commit built, isn't under " + j.Tag, nil
 	}
-	beyond, err := j.Repo.Beyond(ctx, commit, gitrepo.Release{Tag: j.Tag, Version: j.Version, Bookkeeping: j.Project.Bookkeeping})
+	beyond, err := j.Repo.Beyond(ctx, commit, j.TagRelease())
 	if err != nil || beyond == "" {
 		return "", err
 	}

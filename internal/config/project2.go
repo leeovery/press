@@ -139,12 +139,14 @@ func (r *project2) readTap(o table, kind TapKind) *TapOutput {
 }
 
 // checkPaths refuses a path key lists that isn't a plain path inside the
-// repository, or one listed twice.
+// repository, or one listed twice. A glob's characters and a backslash,
+// which escapes the next in a pathspec, are refused, so git reads each
+// path as written.
 func checkPaths(d *doc, key string, paths []string) {
 	seen := make(map[string]bool)
 	for _, p := range paths {
-		if !inRepo(p) || strings.ContainsAny(p, "*?[") {
-			d.failFix("give each relative, inside the repository, with no .. and no glob", "%s holds %s, which isn't a path inside the repository", key, p)
+		if !inRepo(p) || strings.ContainsAny(p, `*?[\`) {
+			d.failFix("give each relative, inside the repository, with no .., glob or backslash", "%s holds %s, which isn't a path inside the repository", key, p)
 		}
 		if seen[p] {
 			d.fail("%s lists %s twice", key, p)

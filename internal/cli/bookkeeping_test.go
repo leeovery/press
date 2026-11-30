@@ -43,25 +43,33 @@ func TestCheck_TheCheckoutLeavesTheBookkeepingOut(t *testing.T) {
 			bookkeeping: `["CHANGELOG.md"]`,
 			change: func(r *fakemac.Repo) {
 				r.Track("CHANGELOG.md", "## 1.2.2\n")
-				r.Edit("CHANGELOG.md", "## 1.2.3\n")
+				r.Write("CHANGELOG.md", "## 1.2.3\n")
 			},
 		},
 		{
 			name:        "a file listed whole, new",
 			bookkeeping: `["NEXT_RELEASE.md"]`,
-			change:      func(r *fakemac.Repo) { r.Untracked("NEXT_RELEASE.md", "## 1.2.3\n") },
+			change:      func(r *fakemac.Repo) { r.Write("NEXT_RELEASE.md", "## 1.2.3\n") },
 		},
 		{
 			name:        "a file in a listed folder",
 			bookkeeping: `["docs/releases"]`,
-			change:      func(r *fakemac.Repo) { r.Untracked("docs/releases/1.2.3.md", "## 1.2.3\n") },
+			change:      func(r *fakemac.Repo) { r.Write("docs/releases/1.2.3.md", "## 1.2.3\n") },
 		},
 		{
 			name:        "a version file on its version line",
 			bookkeeping: "[" + versionLine + "]",
 			change: func(r *fakemac.Repo) {
 				r.Track("VERSION", "x\nVERSION = 1.2.2\n")
-				r.Edit("VERSION", "x\nVERSION = 1.2.3\n")
+				r.Write("VERSION", "x\nVERSION = 1.2.3\n")
+			},
+		},
+		{
+			name:        "a version file new, and ignored",
+			bookkeeping: "[" + versionLine + "]",
+			change: func(r *fakemac.Repo) {
+				r.Write("VERSION", "VERSION = 1.2.3\n")
+				r.Ignore("VERSION")
 			},
 		},
 	}
@@ -92,19 +100,28 @@ func TestCheck_TheCheckoutChangedBeyondTheBookkeepingIsRefused(t *testing.T) {
 		// HEAD doesn't.
 		bookkeeping string
 		change      func(r *fakemac.Repo)
+		want        string
 	}{
 		{
 			name:        "a file not listed",
 			bookkeeping: `["CHANGELOG.md"]`,
-			change:      func(r *fakemac.Repo) { r.Untracked("NEXT_RELEASE.md", "## 1.2.3\n") },
+			change:      func(r *fakemac.Repo) { r.Write("NEXT_RELEASE.md", "## 1.2.3\n") },
+			want:        "press: the checkout has changes\nfix: press builds HEAD, so commit or remove them, or have git ignore them\n",
 		},
 		{
 			name:        "a version file beyond its version line",
 			bookkeeping: "[" + versionLine + "]",
 			change: func(r *fakemac.Repo) {
 				r.Track("VERSION", "x\nVERSION = 1.2.2\n")
-				r.Edit("VERSION", "y\nVERSION = 1.2.3\n")
+				r.Write("VERSION", "y\nVERSION = 1.2.3\n")
 			},
+			want: "press: the checkout has changes: bookkeeping lets VERSION change on its version line alone, and more of it changed\nfix: press builds HEAD, so undo or commit that change\n",
+		},
+		{
+			name:        "a version file new, and not ignored",
+			bookkeeping: "[" + versionLine + "]",
+			change:      func(r *fakemac.Repo) { r.Write("VERSION", "VERSION = 1.2.3\n") },
+			want:        "press: the checkout has changes: bookkeeping lets VERSION change on its version line alone, and it's new\nfix: press builds HEAD, so undo or commit that change\n",
 		},
 	}
 	for _, tt := range tests {
@@ -118,8 +135,8 @@ func TestCheck_TheCheckoutChangedBeyondTheBookkeepingIsRefused(t *testing.T) {
 
 				code, _, stderr := b.press(t.Context(), "check", "1.2.3")
 
-				if want := "press: the checkout has changes\n"; code != 1 || !strings.Contains(stderr, want) {
-					t.Errorf("press check 1.2.3 with %s = %d, saying\n%s\nwant 1, saying %q", tt.name, code, stderr, want)
+				if code != 1 || !strings.Contains(stderr, tt.want) {
+					t.Errorf("press check 1.2.3 with %s = %d, saying\n%s\nwant 1, saying %q", tt.name, code, stderr, tt.want)
 				}
 			})
 		})
@@ -131,7 +148,7 @@ func TestCheck_MintsNotesFileLeavesNothingOut(t *testing.T) {
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
 		projectNamed(t, "kit", 2).on(t, b)
-		b.m.Repo.Untracked("NEXT_RELEASE.md", "## 1.2.3\n")
+		b.m.Repo.Write("NEXT_RELEASE.md", "## 1.2.3\n")
 		b.env["MINT_NOTES_FILE"] = filepath.Join(b.m.Repo.Root, "NEXT_RELEASE.md")
 
 		code, _, stderr := b.press(t.Context(), "check", "1.2.3")
@@ -261,6 +278,19 @@ func TestUpload_ATagChangingMoreBuildsItAgain(t *testing.T) {
 			set: func(t *testing.T, b *bench) {
 				preparedAndTagged(t, b)
 				b.m.Repo.Track("README.md", "# kit, changed\n")
+			},
+			want: "changes more than its bookkeeping:\nREADME.md",
+		},
+		{
+			// The tag's own config is the rule, not the checkout's.
+			name:        "a file listed by a commit after the tag alone",
+			bookkeeping: `["CHANGELOG.md"]`,
+			set: func(t *testing.T, b *bench) {
+				preparedAndTagged(t, b)
+				b.m.Repo.Track("README.md", "# kit, changed\n")
+				r := b.m.Repo
+				r.Head = r.Child(tagCommit, strings.Repeat("c", 40), r.Commits[tagCommit])
+				bookkept(t, b, `["CHANGELOG.md", "README.md"]`)
 			},
 			want: "changes more than its bookkeeping:\nREADME.md",
 		},

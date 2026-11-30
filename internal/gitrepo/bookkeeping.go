@@ -11,6 +11,7 @@ import (
 	"strings"
 
 	"github.com/leeovery/press/internal/config"
+	"github.com/leeovery/press/internal/failure"
 	"github.com/leeovery/press/internal/version"
 )
 
@@ -87,6 +88,8 @@ func (g *Repo) versionLineAlone(ctx context.Context, commit string, r Release, b
 		return "adds " + b.Path, nil
 	case !inTag:
 		return "removes " + b.Path, nil
+	case !line.Matches(after):
+		return fmt.Sprintf("changes %s, which holds no line matching %s", b.Path, b.Line), nil
 	case !line.Holds(after, r.Version):
 		return fmt.Sprintf("changes %s, but its version line doesn't read %s", b.Path, line.Fill(r.Version)), nil
 	case line.Blank(before) != line.Blank(after):
@@ -95,21 +98,60 @@ func (g *Repo) versionLineAlone(ctx context.Context, commit string, r Release, b
 	return "", nil
 }
 
-// versionLineAloneInCheckout reports whether b's file in the checkout is
-// HEAD's but for the version on the lines b's pattern matches: both there,
-// and the same with the version blanked, or neither there.
-func (g *Repo) versionLineAloneInCheckout(ctx context.Context, b config.Bookkeeping) (bool, error) {
+// versionLineAloneInCheckout says how b's file in the checkout differs from
+// HEAD's beyond the version on the lines b's pattern matches, "" where it
+// doesn't: both there and the same with the version blanked, neither there,
+// or there alone and ignored, as no tag can hold it then.
+func (g *Repo) versionLineAloneInCheckout(ctx context.Context, b config.Bookkeeping) (string, error) {
 	committed, inHead, err := g.Show(ctx, "HEAD", b.Path)
 	if err != nil {
-		return false, err
+		return "", err
 	}
-	data, err := os.ReadFile(filepath.Join(g.Root, filepath.FromSlash(b.Path)))
-	if errors.Is(err, fs.ErrNotExist) {
-		return !inHead, nil
-	}
+	text, inCheckout, err := g.readCheckout(b)
 	if err != nil {
-		return false, fmt.Errorf("read the checkout: %w", err)
+		return "", err
 	}
 	line := version.Line(b.Line)
-	return inHead && line.Blank(committed) == line.Blank(string(data)), nil
+	switch {
+	case inHead && inCheckout && line.Blank(committed) == line.Blank(text):
+		return "", nil
+	case inHead && inCheckout:
+		return lineAlone(b, "more of it changed"), nil
+	case inHead:
+		return lineAlone(b, "it's gone"), nil
+	case !inCheckout:
+		return "", nil
+	}
+	ignored, err := g.Ignored(ctx, b.Path)
+	if err != nil || ignored {
+		return "", err
+	}
+	return lineAlone(b, "it's new"), nil
+}
+
+// lineAlone says b's file may change on its version line alone, and how it
+// changed otherwise.
+func lineAlone(b config.Bookkeeping, how string) string {
+	return fmt.Sprintf("bookkeeping lets %s change on its version line alone, and %s", b.Path, how)
+}
+
+// readCheckout is the text of b's file in the checkout, and whether it's
+// there. A folder there is refused: a line is a file's.
+func (g *Repo) readCheckout(b config.Bookkeeping) (string, bool, error) {
+	path := filepath.Join(g.Root, filepath.FromSlash(b.Path))
+	data, err := os.ReadFile(path)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return "", false, nil
+	case err == nil:
+		return string(data), true, nil
+	}
+	if info, statErr := os.Stat(path); statErr == nil && info.IsDir() {
+		return "", false, &failure.Error{
+			Kind: failure.KindConfig,
+			What: "bookkeeping's entry for " + b.Path + " names a folder in the checkout, and a line is a file's",
+			Fix:  "name the file the line is in, or list the folder whole",
+		}
+	}
+	return "", false, fmt.Errorf("read the checkout: %w", err)
 }
