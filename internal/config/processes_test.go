@@ -114,7 +114,7 @@ func TestLoadProcesses_Refusals(t *testing.T) {
 		wantWhat string
 		wantFix  string
 	}{
-		{name: "no schema", text: "[go-tool]\nprepare = [\"build\"]\n", wantWhat: "schema is required", wantFix: "processes.toml says schema = 2 at its top"},
+		{name: "no schema", text: "[go-tool]\nprepare = [\"build\"]\n", wantWhat: "schema is required", wantFix: "add schema = 2 at the top of processes.toml"},
 		{name: "schema 1", text: "schema = 1\n[go-tool]\nprepare = [\"build\"]\n", wantWhat: "schema must be 2"},
 		{name: "a key that isn't a process", text: "schema = 2\nkind = \"go\"\n", wantWhat: "unknown key kind"},
 		{name: "a process name in capitals", text: "schema = 2\n[Go-Tool]\nprepare = [\"build\"]\n", wantWhat: "Go-Tool names a process, and must be lower-case letters, digits and -, as go-tool"},

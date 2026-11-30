@@ -121,7 +121,7 @@ func TestPatch_RefusesAFileOfAnotherShape(t *testing.T) {
 
 			_, err := tap.Patch(tt.output, tt.current, tt.values)
 
-			checkFailure(t, "Patch", err, tt.want, "move "+tt.output.Token+" to schema 2, with the tap's file as its template (docs/phase-2-plan.md §2.4, §2.6)")
+			checkFailure(t, "Patch", err, tt.want, "move "+tt.output.Token+" to schema 2, with the tap's file as its template (https://github.com/leeovery/press/blob/main/docs/homebrew.md)")
 		})
 	}
 }
@@ -148,7 +148,7 @@ func TestPatch_RefusesWhatTheTapCantTake(t *testing.T) {
 			output:   config.TapOutput{Kind: config.TapKindFormula, Token: "Kit"},
 			current:  kit,
 			wantWhat: "the tap takes no formula named Kit: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
-			wantFix:  "move the project to schema 2, naming its formula with output.formula.token (docs/phase-2-plan.md §2.4)",
+			wantFix:  "move the project to schema 2, naming its formula with output.formula.token (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)",
 		},
 	}
 	for _, tt := range tests {

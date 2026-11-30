@@ -154,7 +154,7 @@ func TestResolve_NoProcessesFile(t *testing.T) {
 
 	refused(t, err,
 		source+" names process go-tool, and /Users/someone/.config/press has no processes.toml",
-		"write "+processesToml+", with [go-tool] and its workflows (docs/phase-2-plan.md §9.2)",
+		"write "+processesToml+", with [go-tool] and its workflows (https://github.com/leeovery/press/blob/main/docs/reference/processes-toml.md)",
 	)
 }
 
@@ -247,13 +247,13 @@ func TestResolve_OrderRules(t *testing.T) {
 			name:     "a publishing process with no workflow that builds and keeps",
 			project:  own(tool(), workflow("prepare", "build", "sign", "notarise", "staple", "verify", "package", "sum"), workflow("publish", publish...)),
 			wantWhat: source + ": [workflows] publishes, and no workflow builds and keeps",
-			wantFix:  "build and keep in exactly one workflow: press runs it again to build a tag its kept build doesn't fit",
+			wantFix:  "build and keep in exactly one workflow: press runs it again to build a tag its kept release doesn't fit",
 		},
 		{
 			name:     "a publishing process with two workflows that build and keep",
 			project:  own(tool(), workflow("prepare", prepare...), workflow("again", prepare...), workflow("publish", publish...)),
 			wantWhat: source + ": [workflows] publishes, and workflows.prepare, workflows.again each build and keep",
-			wantFix:  "build and keep in exactly one workflow: press runs it again to build a tag its kept build doesn't fit",
+			wantFix:  "build and keep in exactly one workflow: press runs it again to build a tag its kept release doesn't fit",
 		},
 		{
 			name:     "tap without a formula or cask output",

@@ -4,10 +4,11 @@ Guidance for Claude Code working in this repository.
 
 press builds, signs, notarises and ships a project's release on a Mac. A project says what it
 builds and ships in `.press.toml`; `account.toml`, `machine.toml` and `processes.toml`, in
-`~/.config/press` or the folder `PRESS_CONFIG_DIR` names, say whose Apple and GitHub accounts it
-releases for, how this Mac signs, and the processes projects take.
+`~/.config/press` or the folder `PRESS_CONFIG_DIR` names, say which Apple team it releases for,
+with its App Store Connect key and Homebrew tap, how this Mac signs, and the processes projects
+take.
 
-press is building blocks (`DESIGN.md` decision 11, `docs/phase-2-plan.md` §9): each block a
+press is building blocks (`docs/design/design.md` decision 11, `docs/design/phase-2-plan.md` §9): each block a
 command (`build`, `sign`, `notarise`, `staple`, `verify`, `package`, `sum`, `keep`, `archive`,
 `github-release`, `tap`, `testflight`), a project's process its workflows, each an ordered list
 of blocks in config (`processes.toml`, or the project's own `[workflows]`), run by `press run
@@ -15,8 +16,8 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
 `MINT_*` variable; a release tool's hook passes the version, as `press run prepare
 "$MINT_NEW_VERSION"`. A schema 1 `.press.toml` has no process: its blocks run alone.
 
-- `DESIGN.md` holds the decisions; `docs/phase-2-plan.md` is the build plan the Go press follows,
-  slice by slice. Where this file and the plan differ, this file says why.
+- `docs/design/design.md` holds the decisions; `docs/design/phase-2-plan.md` is the build plan
+  the Go press follows, slice by slice. Where this file and the plan differ, this file says why.
 - Go style is the go-* skills in `.claude/skills` (go-architecture, go-actions, go-errors,
   go-types, go-interfaces, go-concurrency, go-testing, go-quality), installed with agntc
   (`.agntc/manifest.json`). Follow them in every change. Where the plan disagrees with a skill,
@@ -214,8 +215,8 @@ scripts/personal-data-scan  # no personal data in the files or the history
 - **Nothing personal, ever,** in code, tests, fixtures, docs or commit messages: the repository
   goes public with its history. Use team `ABCDE12345`, App Store Connect key `KEY1234567`, issuer
   `00000000-0000-0000-0000-000000000000`, `Example Ltd`, `Someone`, `com.example.*` and
-  `/Users/someone`. Real values live in kit-config alone. `DESIGN.md`,
-  `docs/phase-1*.md`, `docs/secrets-rename.md` and `tools/`, phase 1's records, hold placeholders
+  `/Users/someone`. Real values live in kit-config alone. `docs/design/design.md`,
+  `docs/design/phase-1*.md`, `docs/design/secrets-rename.md` and `tools/`, phase 1's records, hold placeholders
   too, in every revision, and `scripts/personal-data-scan` skips nothing but itself. The public
   repository, `leeovery/press`, which the module path, the formula and the tap need, starts at
   the Go press's first commit, the first whose tree holds `go.mod` or `.agntc/manifest.json`.
@@ -229,9 +230,8 @@ scripts/personal-data-scan  # no personal data in the files or the history
 The README and `docs/` are written for developers who ship Mac software outside the App Store, or
 iPhone apps to TestFlight, from their own Mac: Mac first, iOS second. These rules are the
 readme-and-docs skill's, adapted to press where this section says so. Every page keeps them, and
-a reviewer checks them. The contributor records, `DESIGN.md`, `docs/phase-*.md` (with
-`docs/phase-2-plan.md`) and `docs/secrets-rename.md`, are outside these rules. The code wins
-over any page: check every claim against it.
+a reviewer checks them. The contributor records, everything under `docs/design/`, are outside
+these rules. The code wins over any page: check every claim against it.
 
 1. **One idea a sentence.** Fewer than 5% of a page's sentences run over 25 words.
 2. **One topic a paragraph,** its point first, 3 to 5 sentences. No paragraph runs over 100 words.
@@ -284,13 +284,12 @@ python3 -I $S/measure.py --root . \
   docs/processes.md --detail
 # Measure the README and docs/, records left out
 python3 -I $S/measure.py --root . \
-  --exclude 'docs/phase-*.md' \
-  --exclude docs/secrets-rename.md
+  --exclude 'docs/design/*'
 ```
 
-With no page named, the meter measures `README.md` and `docs/`, so `DESIGN.md` is never in it.
-The glob `docs/phase-*.md` covers `docs/phase-2-plan.md` too. Fix what it flags in the prose,
-never by bending the prose to the meter.
+With no page named, the meter measures `README.md` and `docs/`, the records under `docs/design/`
+among them unless left out. Fix what it flags in the prose, never by bending the prose to the
+meter.
 
 **Nothing personal,** as the house rules say. The docs keep placeholders of their own, apart from
 the code's, the same way on every page:
@@ -405,7 +404,7 @@ Releases are the maintainer's alone: never tag or release. press ships through m
   block pushes `Formula/press.rb`, filled from `packaging/homebrew/press.rb`, to the tap itself.
 - `scripts/smoke` must leave nothing in the tree that git doesn't ignore: `press prepare`
   (from 0.2.0, `press run prepare`) runs straight after it and refuses a checkout with changes.
-- `docs/phase-2-plan.md` §6 holds the bootstrap and its recovery: for one command, `go run
+- `docs/design/phase-2-plan.md` §6 holds the bootstrap and its recovery: for one command, `go run
   ./cmd/press <command> [<args>]` from a checkout at the fix; for a whole release, the
   checkout's press built into a folder put first on `PATH` before `./release`, which mint's
   hooks inherit.

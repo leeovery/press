@@ -1,6 +1,7 @@
 package asc
 
 import (
+	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -84,25 +85,31 @@ func (c *Client) sign(now time.Time) (string, error) {
 	return signed + "." + encode(sig), nil
 }
 
+// keyFix is what puts right a key press can't read: machine.toml's fix,
+// else the page setting the key up.
+func (c *Client) keyFix() string {
+	return cmp.Or(c.Fix, "set the App Store Connect key up as "+failure.Doc("app-store-connect-key.md")+" says")
+}
+
 // signingKey is the key's .p8: a P-256 private key in PKCS#8, as App Store
 // Connect gives it.
 func (c *Client) signingKey() (*ecdsa.PrivateKey, error) {
 	path := c.Key.Path
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, &failure.Error{What: "there's no App Store Connect key to read at " + path, Fix: c.Fix, Err: err}
+		return nil, &failure.Error{What: "there's no App Store Connect key to read at " + path, Fix: c.keyFix(), Err: err}
 	}
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "PRIVATE KEY" {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: it holds no PEM private key", c.Fix)
+		return nil, failure.Fail(path+" isn't an App Store Connect key: it holds no PEM private key", c.keyFix())
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: "+err.Error(), c.Fix)
+		return nil, failure.Fail(path+" isn't an App Store Connect key: "+err.Error(), c.keyFix())
 	}
 	key, isEC := parsed.(*ecdsa.PrivateKey)
 	if !isEC || key.Curve != elliptic.P256() {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: it isn't a P-256 key, which ES256 signs with", c.Fix)
+		return nil, failure.Fail(path+" isn't an App Store Connect key: it isn't a P-256 key, which ES256 signs with", c.keyFix())
 	}
 	return key, nil
 }

@@ -262,6 +262,18 @@ func TestUnlock_Refusals(t *testing.T) {
 	}
 }
 
+func TestUnlock_WithNoFixOfMachinesTheFixIsThePageSettingTheKeychainUp(t *testing.T) {
+	t.Parallel()
+	m := newMac(t)
+	m.machine.Fixes = config.Fixes{}
+	m.machine.Keychain = filepath.Join(t.TempDir(), "none.keychain-db")
+
+	err := m.keychain(runnertest.New(t), "env-pw").Unlock(t.Context())
+
+	refused(t, err, "there's no signing keychain at "+m.machine.Keychain,
+		"set the signing keychain up as https://github.com/leeovery/press/blob/main/docs/signing-keychain.md says")
+}
+
 func TestOne_SignsByTheOneIdentitysHash(t *testing.T) {
 	t.Parallel()
 	mac := fakemac.New(t, t.TempDir())

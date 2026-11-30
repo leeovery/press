@@ -34,7 +34,7 @@ func Patch(o config.TapOutput, current string, values Values) (string, error) {
 	}
 	lines := strings.Split(current, "\n")
 	if err := patchLines(o.Kind, lines, values); err != nil {
-		return "", failure.Fail(err.Error(), fmt.Sprintf("move %s to schema 2, with the tap's file as its template (docs/phase-2-plan.md §2.4, §2.6)", o.Token))
+		return "", failure.Fail(err.Error(), fmt.Sprintf("move %s to schema 2, with the tap's file as its template (%s)", o.Token, failure.Doc("homebrew.md")))
 	}
 	patched := strings.Join(lines, "\n")
 	if err := checkFile(o, patched, values.Version); err != nil {

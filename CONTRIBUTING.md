@@ -44,7 +44,7 @@ If the checkout was clean before and after, `scripts/gate` records the tree as p
 runs `scripts/gated`, which accepts that record. It also accepts a later commit that changes only
 the paths `scripts/gated` lists, which no build or test reads:
 
-- `README.md`, `CLAUDE.md`, `DESIGN.md` and `CHANGELOG.md`;
+- `README.md`, `CONTRIBUTING.md`, `CLAUDE.md` and `CHANGELOG.md`;
 - `.mint.toml`, `.press.toml` and `release`, at the top;
 - anything under `docs/` or `packaging/`.
 

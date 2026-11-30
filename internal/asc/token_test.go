@@ -143,3 +143,14 @@ func TestToken_AKeyItCantReadSaysHowToFixIt(t *testing.T) {
 		})
 	}
 }
+
+func TestToken_AKeyItCantReadWithNoFixOfMachinesPointsAtThePageSettingItUp(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "missing.p8")
+	c := &asc.Client{Key: config.ASCKey{KeyID: keyID, Issuer: issuer, Path: path}}
+
+	_, err := c.Token(now)
+
+	refusedWith(t, err, "there's no App Store Connect key to read at "+path,
+		"set the App Store Connect key up as https://github.com/leeovery/press/blob/main/docs/app-store-connect-key.md says")
+}

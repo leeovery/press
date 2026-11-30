@@ -438,7 +438,7 @@ func TestTap_AFailureSaysTheReleaseIsUploadedAndHowToFinish(t *testing.T) {
 	t.Parallel()
 	const (
 		again   = "press tap 1.2.3, run again, tells the tap"
-		schema2 = "or ship the next version on schema 2, with a template (docs/phase-2-plan.md §2.4, §2.6)"
+		schema2 = "or ship the next version on schema 2, with a template (https://github.com/leeovery/press/blob/main/docs/homebrew.md)"
 	)
 	tests := []struct {
 		name     string
@@ -897,7 +897,7 @@ func TestTap_AloneRefusesAReleaseNotOnGitHub(t *testing.T) {
 		{
 			name: "tagged, with no GitHub release", tagged: true,
 			wantWhat: "gh finds no GitHub release v1.2.3, which the release tool makes as it tags",
-			wantFix:  "make it, as gh release create v1.2.3 --verify-tag -R example/example, then press run publish 1.2.3 uploads the release and tells the tap",
+			wantFix:  "make it, as gh release create v1.2.3 --verify-tag -R example/example, then press run publish 1.2.3 uploads the release and tells the tap; if GitHub has it already, gh auth status says whether gh is signed in",
 		},
 		{
 			name:     "untagged",

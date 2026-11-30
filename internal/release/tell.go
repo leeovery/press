@@ -313,7 +313,7 @@ func (t *teller) patch(current string) (string, error) {
 // ships on schema 2.
 func (t *teller) byHand(what, does string, err error) error {
 	fix := fmt.Sprintf("%s by hand, then run press tap %s, which patches it; "+
-		"or ship the next version on schema 2, with a template (docs/phase-2-plan.md §2.4, §2.6)", does, t.j.Version)
+		"or ship the next version on schema 2, with a template (%s)", does, t.j.Version, failure.Doc("homebrew.md"))
 	return &failure.Error{Kind: failure.KindFailed, What: what, Fix: fix, Err: errors.Join(errFinishedByHand, err)}
 }
 

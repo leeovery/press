@@ -29,7 +29,8 @@ type Keychain struct {
 	// is missing or doesn't open it.
 	PasswordVariable, PasswordFile string
 	// Fix is what puts the keychain right on this Mac, said with any failure
-	// about it or its identities.
+	// about it or its identities: machine.toml's, else the page setting one
+	// up.
 	Fix string
 	// TrialProgram is the small binary a trial signing signs a copy of.
 	TrialProgram string
@@ -60,7 +61,7 @@ func New(r runner.Runner, getenv func(string) string, m config.Machine, trial st
 		Path:             m.Keychain,
 		PasswordVariable: m.PasswordVariable,
 		PasswordFile:     m.PasswordFile,
-		Fix:              m.Fixes.Signing,
+		Fix:              cmp.Or(m.Fixes.Signing, "set the signing keychain up as "+failure.Doc("signing-keychain.md")+" says"),
 		TrialProgram:     trial,
 		r:                r,
 		getenv:           getenv,
