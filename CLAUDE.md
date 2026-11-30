@@ -223,9 +223,8 @@ Ever. Only the smoke test, build tag `smoke`, runs real tools.
 - **testguard fails the run, even when every test passed,** when a stub ran, a dial was blocked,
   the real `account.toml`, `machine.toml` or `processes.toml` changed, anything in
   `~/.appstoreconnect/private_keys` changed, or the real signing keychain's size or modification
-  time did. It doesn't watch the
-  cache and logs folders, which a real release beside the tests writes; the sandbox denies the
-  tests any write there.
+  time did. It doesn't watch the cache and logs folders, which a real release beside the tests
+  writes; the sandbox denies the tests any write there.
 - **testguard's source guards** (`source_test.go`) fail on: a package with tests without that
   `TestMain`, but the smoke test's files built under its tag; `os/exec` or another way to start a
   process outside `internal/runner`; the process read outside `cmd/press` and `testguard`; the

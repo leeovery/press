@@ -114,6 +114,10 @@ func LoadProcesses(dir string) (Processes, error) {
 // readProcess reads the process root's key name gives: a table of workflows.
 func readProcess(root table, name string) Process {
 	t, ok := root.m[name].(map[string]any)
+	if _, list := root.m[name].([]any); list {
+		root.d.failFix("put it under its process's name, as [go-tool]", "%s is a workflow outside a process: a process is a table of workflows", name)
+		return Process{}
+	}
 	if !ok {
 		root.d.fail("unknown key %s", name)
 		return Process{}
@@ -129,7 +133,7 @@ func readProcess(root table, name string) Process {
 func readWorkflows(t table) []Workflow {
 	names := t.keys()
 	if len(names) == 0 {
-		t.d.fail("%s holds no workflow", strings.TrimSuffix(t.prefix, "."))
+		t.d.failFix(`give it one, as prepare = ["build", "sign"]`, "%s holds no workflow", strings.TrimSuffix(t.prefix, "."))
 	}
 	workflows := make([]Workflow, 0, len(names))
 	for _, name := range names {
@@ -143,7 +147,7 @@ func readWorkflows(t table) []Workflow {
 
 // readBlocks reads the workflow t's key gives.
 func readBlocks(t table, key string) []Block {
-	given := t.optStrs(key)
+	given := t.anyStrs(key)
 	if t.d.err == nil && len(given) == 0 {
 		t.d.fail("%s holds no block: give at least one", t.name(key))
 	}
@@ -151,8 +155,10 @@ func readBlocks(t table, key string) []Block {
 	for _, g := range given {
 		b := Block(g)
 		switch {
+		case g == "":
+			t.d.failFix("name each block as press does, as build", "%s holds an empty block", t.name(key))
 		case !slices.Contains(Blocks(), b):
-			t.d.fail("%s holds %s, which isn't one of press's blocks: %s", t.name(key), g, joinBlocks(Blocks()))
+			t.d.fail("%s holds %s, which isn't one of press's blocks: %s", t.name(key), g, JoinBlocks(Blocks()))
 		case slices.Contains(blocks, b):
 			t.d.fail("%s holds %s twice: each block runs once in a workflow", t.name(key), g)
 		}
@@ -161,8 +167,8 @@ func readBlocks(t table, key string) []Block {
 	return blocks
 }
 
-// joinBlocks lists blocks as a message does: "build, sign, notarise".
-func joinBlocks(blocks []Block) string {
+// JoinBlocks lists blocks as a message does: "build, sign, notarise".
+func JoinBlocks(blocks []Block) string {
 	words := make([]string, len(blocks))
 	for i, b := range blocks {
 		words[i] = string(b)

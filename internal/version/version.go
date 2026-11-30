@@ -100,8 +100,12 @@ func Resolve(given string, getenv func(string) string) (version, tag string) {
 	return version, tag
 }
 
+// Placeholder stands for the version in a tag pattern, and in a line
+// pattern of a project's bookkeeping.
+const Placeholder = "{version}"
+
 // DefaultTag is the tag pattern of a project that gives none: v1.2.3.
-const DefaultTag = "v{version}"
+const DefaultTag = "v" + Placeholder
 
 // Tag is pattern, a project's tag pattern, filled with version: DefaultTag's
 // where pattern is "", as a schema 1 project gives none.
@@ -109,7 +113,7 @@ func Tag(pattern, version string) string {
 	if pattern == "" {
 		pattern = DefaultTag
 	}
-	return strings.Replace(pattern, "{version}", version, 1)
+	return strings.Replace(pattern, Placeholder, version, 1)
 }
 
 // BuildNumber is App Store Connect's build number for an archive made at t:

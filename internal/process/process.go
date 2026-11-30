@@ -34,9 +34,9 @@ type Workflow struct {
 }
 
 // Resolve is p's process: the one ps names p picks, or p's own workflows,
-// checked by the order rules for what p builds and ships. A project with
-// neither has no process, the zero Process, and no error: each block runs
-// alone on it.
+// checked by every order rule for what p builds and ships, each block once
+// in a workflow among them. A project with neither has no process, the zero
+// Process, and no error: each block runs alone on it.
 func Resolve(p config.Project, ps config.Processes) (Process, error) {
 	if p.Process == "" && p.Workflows == nil {
 		return Process{}, nil
@@ -45,16 +45,17 @@ func Resolve(p config.Project, ps config.Processes) (Process, error) {
 	if err != nil {
 		return Process{}, err
 	}
-	if err := proc.check(p); err != nil {
+	c := checker{proc: proc, p: p, others: slices.DeleteFunc(ps.Names(), func(n string) bool { return n == proc.Name })}
+	if err := c.check(); err != nil {
 		return Process{}, err
 	}
 	return proc, nil
 }
 
-// BuildWorkflow is the one workflow that builds and keeps, up to keep: the
-// blocks press runs again to build a tag whose kept build doesn't fit it.
-// It's false where no one workflow builds and keeps, as in a process that
-// doesn't publish.
+// BuildWorkflow is the one workflow that builds and keeps, up to keep: in a
+// process that publishes, the blocks press runs again to build a tag whose
+// kept build doesn't fit it. It's false where no workflow, or more than one,
+// builds and keeps, as only a process that doesn't publish may have.
 func (proc Process) BuildWorkflow() (Workflow, bool) {
 	found := proc.buildingAndKeeping()
 	if len(found) != 1 {
@@ -99,38 +100,53 @@ func copied(workflows []config.Workflow) []Workflow {
 	return out
 }
 
-// check refuses proc where it breaks an order rule for p: each workflow's
-// blocks of p's route, in their chain's order, and holding what each needs
-// where it builds; then one workflow that builds and keeps where proc
-// publishes; then a tap where p ships a formula or cask, and only there.
-func (proc Process) check(p config.Project) error {
-	for _, w := range proc.Workflows {
-		if err := proc.checkWorkflow(p, w); err != nil {
+// checker checks proc by the order rules for the project p, which takes it.
+type checker struct {
+	proc Process
+	p    config.Project
+	// others are the processes processes.toml has but proc, which p could
+	// name in its place.
+	others []string
+}
+
+// check refuses c's process where it breaks an order rule: each workflow's
+// blocks of the project's route, once each, in their chain's order, and
+// holding what each needs where it builds; then one workflow that builds
+// and keeps where the process publishes; then a tap where the project ships
+// a formula or cask, and only there.
+func (c checker) check() error {
+	for _, w := range c.proc.Workflows {
+		if err := c.checkWorkflow(w); err != nil {
 			return err
 		}
 	}
-	if err := proc.checkPublishing(); err != nil {
+	if err := c.checkPublishing(); err != nil {
 		return err
 	}
-	return proc.checkTap(p)
+	return c.checkTap()
 }
 
-// checkWorkflow refuses w where a block isn't of p's route, runs out of its
-// chain's order, or, where w builds, lacks a block it needs.
-func (proc Process) checkWorkflow(p config.Project, w Workflow) error {
-	route := p.Route()
+// checkWorkflow refuses w where a block isn't of the project's route, is
+// there twice, runs out of its chain's order, or, where w builds, lacks a
+// block it needs.
+func (c checker) checkWorkflow(w Workflow) error {
+	route := c.p.Route()
 	order := chain(route)
+	key := c.proc.key(w)
 	for i, b := range w.Blocks {
-		if !runsOn(b, route) {
+		switch {
+		case !runsOn(b, route):
 			return refuse(
-				fmt.Sprintf("%s: %s holds %s, %s block, and %s is %s project", proc.Source, proc.key(w), b, routed(other(route)), p.Name, routed(route)),
-				fmt.Sprintf("%s project's blocks are %s", routed(route), join(order)),
+				fmt.Sprintf("%s: %s holds %s, %s block, and %s is %s project, whose blocks are %s",
+					c.proc.Source, key, b, routed(other(route)), c.p.Name, routed(route), config.JoinBlocks(order)),
+				c.fix(fmt.Sprintf("take %s out of %s", b, key)),
 			)
-		}
-		if i > 0 && slices.Index(order, b) < slices.Index(order, w.Blocks[i-1]) {
+		case slices.Contains(w.Blocks[:i], b):
+			return refuse(fmt.Sprintf("%s: %s holds %s twice", c.proc.Source, key, b), fmt.Sprintf("take one %s out of %s: each block runs once in a workflow", b, key))
+		case i > 0 && slices.Index(order, b) < slices.Index(order, w.Blocks[i-1]):
 			return refuse(
-				fmt.Sprintf("%s: %s runs %s before %s", proc.Source, proc.key(w), w.Blocks[i-1], b),
-				fmt.Sprintf("run %s project's blocks in their order, any left out: %s", routed(route), join(order)),
+				fmt.Sprintf("%s: %s runs %s before %s", c.proc.Source, key, w.Blocks[i-1], b),
+				fmt.Sprintf("run %s project's blocks in their order, any left out: %s", routed(route), config.JoinBlocks(order)),
 			)
 		}
 	}
@@ -141,60 +157,97 @@ func (proc Process) checkWorkflow(p config.Project, w Workflow) error {
 	// before its block in the chain, so a need held is a need held before.
 	for _, b := range w.Blocks {
 		for _, n := range needs(b) {
-			if n.when.holds(p) && !slices.Contains(w.Blocks, n.block) {
-				return refuse(
-					fmt.Sprintf("%s: %s builds, so %s needs %s before it%s", proc.Source, proc.key(w), b, n.block, n.when.because(p)),
-					fmt.Sprintf("add %s to %s, before %s", n.block, proc.key(w), b),
-				)
+			if n.when.holds(c.p) && !slices.Contains(w.Blocks, n.block) {
+				return c.lacks(w, b, n)
 			}
 		}
 	}
 	return nil
 }
 
+// lacks refuses w, which builds, for holding b without n before it. A need
+// only some projects have is the project's to put right as well as the
+// process's.
+func (c checker) lacks(w Workflow, b config.Block, n need) error {
+	key := c.proc.key(w)
+	why := n.when.because(c.p)
+	fix := fmt.Sprintf("add %s to %s, before %s", n.block, key, b)
+	if why != "" {
+		fix = c.fix(fix)
+	}
+	return refuse(fmt.Sprintf("%s: %s builds, so %s needs %s before it%s", c.proc.Source, key, b, n.block, why), fix)
+}
+
 // checkPublishing refuses a process that publishes without exactly one
 // workflow that builds and keeps, which press runs again to build a tag.
-func (proc Process) checkPublishing() error {
-	if !slices.ContainsFunc(proc.Workflows, Workflow.publishes) {
+func (c checker) checkPublishing() error {
+	if !slices.ContainsFunc(c.proc.Workflows, Workflow.publishes) {
 		return nil
 	}
-	found := proc.buildingAndKeeping()
+	found := c.proc.buildingAndKeeping()
 	if len(found) == 1 {
 		return nil
 	}
 	why := "no workflow builds and keeps"
 	if len(found) > 1 {
-		names := make([]string, len(found))
+		keys := make([]string, len(found))
 		for i, w := range found {
-			names[i] = w.Name
+			keys[i] = c.proc.key(w)
 		}
-		why = strings.Join(names, ", ") + " each build and keep"
+		why = strings.Join(keys, ", ") + " each build and keep"
+	}
+	label := c.proc.Name
+	if label == "" {
+		label = "[workflows]"
 	}
 	return refuse(
-		fmt.Sprintf("%s: %s publishes, and %s", proc.Source, proc.table(), why),
+		fmt.Sprintf("%s: %s publishes, and %s", c.proc.Source, label, why),
 		"build and keep in exactly one workflow: press runs it again to build a tag its kept build doesn't fit",
 	)
 }
 
 // checkTap refuses a tap with no formula or cask to push, and a formula or
 // cask no workflow taps.
-func (proc Process) checkTap(p config.Project) error {
-	i := slices.IndexFunc(proc.Workflows, func(w Workflow) bool { return slices.Contains(w.Blocks, config.BlockTap) })
-	out := p.Outputs.Tap()
+func (c checker) checkTap() error {
+	i := slices.IndexFunc(c.proc.Workflows, func(w Workflow) bool { return slices.Contains(w.Blocks, config.BlockTap) })
+	out := c.p.Outputs.Tap()
 	switch {
 	case i >= 0 && out == nil:
-		key := proc.key(proc.Workflows[i])
-		return refuse(
-			fmt.Sprintf("%s: %s holds tap, and %s has no formula or cask for it to push", proc.Source, key, p.Name),
-			"give "+p.Name+" an [output.formula] or [output.cask], or take tap out of "+key,
-		)
+		key := c.proc.key(c.proc.Workflows[i])
+		give := "give " + c.p.Name + " an [output.formula] or [output.cask]"
+		fix := give + ", or take tap out of " + key
+		if c.proc.Name != "" {
+			fix = c.fix("take tap out of "+key) + "; or " + give
+		}
+		return refuse(fmt.Sprintf("%s: %s holds tap, and %s has no formula or cask for it to push", c.proc.Source, key, c.p.Name), fix)
 	case i < 0 && out != nil:
-		return refuse(
-			fmt.Sprintf("%s ships a %s, and no workflow of %s holds tap to push it", p.Source, out.Kind, proc.named()),
-			fmt.Sprintf("add tap to the workflow that publishes, after github-release, or take [output.%s] out", out.Kind),
-		)
+		where := "its own [workflows]"
+		if c.proc.Name != "" {
+			where = "process " + c.proc.Name + " in " + c.proc.Source
+		}
+		add := "add tap to the workflow that publishes, after github-release"
+		drop := fmt.Sprintf("take [output.%s] out", out.Kind)
+		fix := add + ", or " + drop
+		if c.proc.Name != "" {
+			fix = c.fix(add) + "; or " + drop
+		}
+		return refuse(fmt.Sprintf("%s ships a %s, and no workflow of %s holds tap to push it", c.p.Source, out.Kind, where), fix)
 	}
 	return nil
+}
+
+// fix is edit, a change to the process, as a fix: the project's own lists
+// are its alone to change, but other projects may take a named process
+// too, so naming another comes first.
+func (c checker) fix(edit string) string {
+	if c.proc.Name == "" {
+		return edit
+	}
+	another := "add a process for " + c.p.Name + " to processes.toml, and name it in " + c.p.Source
+	if len(c.others) > 0 {
+		another = "name another process in " + c.p.Source + ", as " + orList(c.others)
+	}
+	return another + "; or " + edit + ", though other projects may take " + c.proc.Name + " too"
 }
 
 // buildingAndKeeping are proc's workflows that build and keep.
@@ -208,25 +261,12 @@ func (proc Process) buildingAndKeeping() []Workflow {
 	return found
 }
 
-// table is the table proc's workflows are in: the process's name, or
-// workflows, the project's own.
-func (proc Process) table() string {
-	if proc.Name == "" {
-		return "workflows"
-	}
-	return proc.Name
-}
-
 // key is w as its file names it: go-tool.prepare, or workflows.prepare.
-func (proc Process) key(w Workflow) string { return proc.table() + "." + w.Name }
-
-// named is proc as a message about the project names it: process go-tool in
-// processes.toml, or its own [workflows].
-func (proc Process) named() string {
+func (proc Process) key(w Workflow) string {
 	if proc.Name == "" {
-		return "its own [workflows]"
+		return "workflows." + w.Name
 	}
-	return "process " + proc.Name + " in " + proc.Source
+	return proc.Name + "." + w.Name
 }
 
 // builds reports whether w holds a block that builds.
@@ -251,13 +291,13 @@ func routed(route config.Route) string {
 	return "a " + route.String()
 }
 
-// join lists blocks as a message does: "build, sign, notarise".
-func join(blocks []config.Block) string {
-	words := make([]string, len(blocks))
-	for i, b := range blocks {
-		words[i] = string(b)
+// orList lists names as choices: "mac-app", "mac-app or ios-app", "a, b or
+// c".
+func orList(names []string) string {
+	if len(names) == 1 {
+		return names[0]
 	}
-	return strings.Join(words, ", ")
+	return strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
 }
 
 // refuse is a config error saying what, with fix.

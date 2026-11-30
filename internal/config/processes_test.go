@@ -59,6 +59,25 @@ func TestLoadProcesses_KeepsTheFilesOrder(t *testing.T) {
 	}
 }
 
+func TestLoadProcesses_KeepsTheFilesOrderOfDottedKeys(t *testing.T) {
+	t.Parallel()
+	dir := t.TempDir()
+	write(t, filepath.Join(dir, "processes.toml"), "schema = 2\nzeta.ship = [\"keep\"]\nalpha.run = [\"sign\"]\nzeta.build = [\"build\"]\n")
+
+	got, err := config.LoadProcesses(dir)
+
+	if err != nil {
+		t.Fatalf("LoadProcesses() error = %v", err)
+	}
+	if names := got.Names(); !reflect.DeepEqual(names, []string{"zeta", "alpha"}) {
+		t.Errorf("LoadProcesses() names = %q, want zeta, alpha", names)
+	}
+	zeta, _ := got.Find("zeta")
+	if len(zeta.Workflows) != 2 || zeta.Workflows[0].Name != "ship" || zeta.Workflows[1].Name != "build" {
+		t.Errorf("LoadProcesses() zeta = %+v, want ship then build", zeta)
+	}
+}
+
 func TestLoadProcesses_NoFileIsNoProcesses(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
@@ -100,11 +119,13 @@ func TestLoadProcesses_Refusals(t *testing.T) {
 		{name: "a key that isn't a process", text: "schema = 2\nkind = \"go\"\n", wantWhat: "unknown key kind"},
 		{name: "a process name in capitals", text: "schema = 2\n[Go-Tool]\nprepare = [\"build\"]\n", wantWhat: "Go-Tool names a process, and must be lower-case letters, digits and -, as go-tool"},
 		{name: "a process name with _", text: "schema = 2\n[go_tool]\nprepare = [\"build\"]\n", wantWhat: "go_tool names a process, and must be lower-case letters, digits and -, as go-tool"},
-		{name: "a process with no workflow", text: "schema = 2\n[go-tool]\n", wantWhat: "go-tool holds no workflow"},
+		{name: "a workflow outside a process", text: "schema = 2\nprepare = [\"build\"]\n", wantWhat: "prepare is a workflow outside a process: a process is a table of workflows", wantFix: "put it under its process's name, as [go-tool]"},
+		{name: "a process with no workflow", text: "schema = 2\n[go-tool]\n", wantWhat: "go-tool holds no workflow", wantFix: `give it one, as prepare = ["build", "sign"]`},
 		{name: "a workflow name press can't take", text: "schema = 2\n[go-tool]\n-prepare = [\"build\"]\n", wantWhat: "go-tool.-prepare names a workflow, and must be lower-case letters, digits and -, as prepare"},
 		{name: "a workflow not a list", text: "schema = 2\n[go-tool]\nprepare = \"build\"\n", wantWhat: "go-tool.prepare must be a list of strings"},
 		{name: "a workflow of numbers", text: "schema = 2\n[go-tool]\nprepare = [1, 2]\n", wantWhat: "go-tool.prepare must be a list of strings"},
 		{name: "a workflow a table", text: "schema = 2\n[go-tool.prepare]\nfirst = \"build\"\n", wantWhat: "go-tool.prepare must be a list of strings"},
+		{name: "an empty block", text: "schema = 2\n[go-tool]\nprepare = [\"build\", \"\"]\n", wantWhat: "go-tool.prepare holds an empty block", wantFix: "name each block as press does, as build"},
 		{name: "an empty workflow", text: "schema = 2\n[go-tool]\nprepare = []\n", wantWhat: "go-tool.prepare holds no block: give at least one"},
 		{name: "an unknown block", text: "schema = 2\n[go-tool]\nprepare = [\"build\", \"deploy\"]\n", wantWhat: "go-tool.prepare holds deploy, which isn't one of press's blocks: " + blocks},
 		{name: "a block in another's case", text: "schema = 2\n[go-tool]\nprepare = [\"Build\"]\n", wantWhat: "go-tool.prepare holds Build, which isn't one of press's blocks: " + blocks},

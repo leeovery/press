@@ -101,10 +101,19 @@ func (t table) byFile(a, b string) int {
 // at is where the file first gives key of t's, past every key where it
 // can't be told.
 func (t table) at(key string) int {
-	if i, found := t.d.order[keyPath(append(slices.Clone(t.path), key)...)]; found {
+	path := keyPath(append(slices.Clone(t.path), key)...)
+	if i, found := t.d.order[path]; found {
 		return i
 	}
-	return math.MaxInt
+	// A table given only by dotted keys, as zeta.ship = [...], has no key of
+	// its own: it's given where its first key is.
+	first := math.MaxInt
+	for p, i := range t.d.order {
+		if strings.HasPrefix(p, path+"\x00") {
+			first = min(first, i)
+		}
+	}
+	return first
 }
 
 // has reports whether t gives key.
@@ -164,6 +173,17 @@ func (t table) strs(key string) []string {
 // optStrs is the list of strings key gives, each not empty, or none where t
 // doesn't give it.
 func (t table) optStrs(key string) []string {
+	list := t.anyStrs(key)
+	if slices.Contains(list, "") {
+		t.d.fail("%s must be a list of strings", t.name(key))
+		return nil
+	}
+	return list
+}
+
+// anyStrs is the list of strings key gives, an empty one among them, or none
+// where t doesn't give it.
+func (t table) anyStrs(key string) []string {
 	v, ok := t.m[key]
 	if !ok {
 		return nil
@@ -176,7 +196,7 @@ func (t table) optStrs(key string) []string {
 	out := make([]string, 0, len(list))
 	for _, item := range list {
 		s, ok := item.(string)
-		if !ok || s == "" {
+		if !ok {
 			t.d.fail("%s must be a list of strings", t.name(key))
 			return nil
 		}

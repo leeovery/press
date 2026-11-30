@@ -1,6 +1,7 @@
 package config
 
 import (
+	"fmt"
 	"regexp"
 	"strings"
 
@@ -15,13 +16,11 @@ var slugRule = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 var tagRule = regexp.MustCompile(`^[A-Za-z0-9._/-]*$`)
 
 // The names schema 2 keeps for itself: the project's config, which a release
-// never changes between the build and the tag, the cache's folder of the
-// taps' clones, which no project's cache folder may be, and the one
-// template a tag and a line pattern hold.
+// never changes between the build and the tag, and the cache's folder of the
+// taps' clones, which no project's cache folder may be.
 const (
-	configFile      = ".press.toml"
-	tapsFolder      = "taps"
-	versionTemplate = "{version}"
+	configFile = ".press.toml"
+	tapsFolder = "taps"
 )
 
 // IsToken reports whether token can name a tap's file: lower-case letters,
@@ -155,32 +154,77 @@ func checkPaths(d *doc, key string, paths []string) {
 }
 
 // readBookkeeping reads the bookkeeping list: each entry a path, or a table
-// of a path and the line pattern it may change on.
+// of a path and the line pattern it may change on. An empty list is none.
 func readBookkeeping(root table) []Bookkeeping {
 	v, ok := root.m["bookkeeping"]
 	if !ok {
 		return nil
 	}
-	list, ok := v.([]any)
+	list, ok := listOf(v)
 	if !ok {
 		root.d.fail("bookkeeping must be a list of paths, or of { path, line } tables")
 		return nil
 	}
-	entries := make([]Bookkeeping, 0, len(list))
+	var entries []Bookkeeping
 	for _, item := range list {
 		switch e := item.(type) {
 		case string:
-			entries = append(entries, Bookkeeping{Path: e})
+			entries = append(entries, readWhole(root.d, e))
 		case map[string]any:
-			t := root.child("bookkeeping", e)
-			t.only("path", "line")
-			entries = append(entries, Bookkeeping{Path: t.str("path"), Line: t.str("line")})
+			entries = append(entries, readLine(root.child("bookkeeping", e)))
 		default:
 			root.d.fail("bookkeeping must be a list of paths, or of { path, line } tables")
 			return nil
 		}
 	}
 	return entries
+}
+
+// listOf is v as a list, as the TOML decoder gives an array: as []any, or,
+// where each of its elements is a table, as []map[string]any.
+func listOf(v any) ([]any, bool) {
+	switch list := v.(type) {
+	case []any:
+		return list, true
+	case []map[string]any:
+		out := make([]any, len(list))
+		for i, m := range list {
+			out[i] = m
+		}
+		return out, true
+	}
+	return nil, false
+}
+
+// readWhole reads a bookkeeping path that may change whole: a folder may be
+// written with a / after it.
+func readWhole(d *doc, path string) Bookkeeping {
+	if path == "" {
+		d.failFix(`give each file's path, as "CHANGELOG.md"`, "bookkeeping holds an empty path")
+	}
+	if len(path) > 1 {
+		path = strings.TrimSuffix(path, "/")
+	}
+	return Bookkeeping{Path: path}
+}
+
+// readLine reads a bookkeeping table, t: a file's path, and the line it may
+// change on.
+func readLine(t table) Bookkeeping {
+	t.only("path", "line")
+	b := Bookkeeping{Path: t.optStr("path", ""), Line: t.optStr("line", "")}
+	switch {
+	case t.d.err != nil:
+	case b.Path == "" && b.Line == "":
+		t.d.failFix(`give it a path, as "CHANGELOG.md" or { path = "VERSION", line = "{version}" }`, "a bookkeeping entry has no path")
+	case b.Path == "":
+		t.d.failFix(fmt.Sprintf("name the file the line is in, as { path = \"VERSION\", line = %q }", b.Line), "bookkeeping's entry with line %q has no path", b.Line)
+	case b.Line == "":
+		t.d.failFix(fmt.Sprintf("write a file that may change whole as its path alone, %q", b.Path), "bookkeeping's entry for %s has no line", b.Path)
+	case strings.HasSuffix(b.Path, "/"):
+		t.d.failFix("name the file the line is in", "bookkeeping's entry for %s names a folder, and a line is a file's", b.Path)
+	}
+	return b
 }
 
 // checkProcess refuses a project that both names a process and writes its
@@ -192,21 +236,49 @@ func checkProcess(d *doc, p Project) {
 	}
 }
 
-// checkTag refuses a tag pattern that doesn't hold {version} once, or holds
-// a character a tag of press's can't.
+// checkTag refuses a tag pattern that doesn't hold {version} once, holds a
+// character a tag of press's can't, or makes a tag git refuses.
 func checkTag(d *doc, tag string) {
-	if strings.Count(tag, versionTemplate) != 1 {
+	if strings.Count(tag, version.Placeholder) != 1 {
 		d.fail("tag must hold {version} exactly once, as v{version}")
 		return
 	}
-	if !tagRule.MatchString(strings.Replace(tag, versionTemplate, "", 1)) {
+	if !tagRule.MatchString(strings.Replace(tag, version.Placeholder, "", 1)) {
 		d.fail("tag is %s, and beside {version} a tag holds only letters, digits, ., _, / and -", tag)
+		return
+	}
+	filled := version.Tag(tag, "1.2.3")
+	for _, r := range gitTagRules() {
+		if r.breaks(filled) {
+			d.failFix("give one git takes, as v{version} or release/v{version}", "tag %s %s", tag, r.why)
+			return
+		}
+	}
+}
+
+// gitTagRule is a way a tag git refuses is shaped, and why it's refused.
+type gitTagRule struct {
+	breaks func(tag string) bool
+	why    string
+}
+
+// gitTagRules are the tags git refuses that tagRule's characters can make.
+func gitTagRules() []gitTagRule {
+	return []gitTagRule{
+		{func(t string) bool { return strings.HasPrefix(t, "-") }, "starts with -, which git reads as an option"},
+		{func(t string) bool { return strings.HasPrefix(t, "/") }, "starts with /, an empty folder"},
+		{func(t string) bool { return strings.Contains(t, "//") }, "holds //, an empty folder"},
+		{func(t string) bool { return strings.Contains(t, "..") }, "holds .., which git reads as a range"},
+		{func(t string) bool { return strings.HasPrefix(t, ".") || strings.Contains(t, "/.") }, "has a part starting with ., which git refuses"},
+		{func(t string) bool { return strings.HasSuffix(t, "/") }, "ends with /, an empty folder"},
+		{func(t string) bool { return strings.HasSuffix(t, ".lock") }, "ends with .lock, which git keeps for its locks"},
+		{func(t string) bool { return strings.HasSuffix(t, ".") }, "ends with ., which git refuses"},
 	}
 }
 
 // checkBookkeeping refuses a bookkeeping path that isn't a plain path inside
-// the repository, one listed twice, or .press.toml, and a line pattern that
-// doesn't hold {version} once, on one line.
+// the repository, one listed twice, or .press.toml, a line pattern that
+// doesn't hold {version} once, on one line, and one in a folder listed whole.
 func checkBookkeeping(d *doc, entries []Bookkeeping) {
 	paths := make([]string, len(entries))
 	for i, e := range entries {
@@ -218,10 +290,24 @@ func checkBookkeeping(d *doc, entries []Bookkeeping) {
 		case e.Path == configFile:
 			d.failFix("take "+configFile+" out of bookkeeping", "bookkeeping lists %s, and a change to it changes what's built", configFile)
 		case e.Line == "":
-		case strings.Count(e.Line, versionTemplate) != 1:
-			d.fail("bookkeeping's line for %s must hold {version} exactly once", e.Path)
+		case strings.Count(e.Line, version.Placeholder) != 1:
+			d.fail("bookkeeping's line for %s must hold {version} exactly once, as MARKETING_VERSION = {version}", e.Path)
 		case strings.ContainsAny(e.Line, "\r\n"):
 			d.fail("bookkeeping's line for %s must be one line", e.Path)
+		default:
+			checkUnderWhole(d, entries, e)
+		}
+	}
+}
+
+// checkUnderWhole refuses e, a path with a line pattern, in a folder entries
+// list whole, which lets it change whole.
+func checkUnderWhole(d *doc, entries []Bookkeeping, e Bookkeeping) {
+	for _, w := range entries {
+		if w.Line == "" && strings.HasPrefix(e.Path, w.Path+"/") {
+			d.failFix(fmt.Sprintf("take %s's entry out, or list what else %s holds in place of it", e.Path, w.Path),
+				"bookkeeping lists %s whole, so %s may change whole, whatever its line", w.Path, e.Path)
+			return
 		}
 	}
 }

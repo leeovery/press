@@ -286,6 +286,25 @@ func TestLoadProject_ReadsTheProcessKeys(t *testing.T) {
 			wantTag:         "v{version}",
 			wantBookkeeping: []config.Bookkeeping{{Path: "CHANGELOG.md"}, {Path: "VERSION", Line: "version {version}"}, {Path: "docs"}},
 		},
+		{
+			name:            "bookkeeping as an array of tables",
+			text:            stitch + "[[bookkeeping]]\npath = \"VERSION\"\nline = \"version {version}\"\n[[bookkeeping]]\npath = \"app/VERSION\"\nline = \"{version}\"\n",
+			wantTag:         "v{version}",
+			wantBookkeeping: []config.Bookkeeping{{Path: "VERSION", Line: "version {version}"}, {Path: "app/VERSION", Line: "{version}"}},
+		},
+		{
+			name:            "bookkeeping of tables alone, inline",
+			text:            with("bookkeeping = [{ path = \"VERSION\", line = \"{version}\" }]\n"),
+			wantTag:         "v{version}",
+			wantBookkeeping: []config.Bookkeeping{{Path: "VERSION", Line: "{version}"}},
+		},
+		{
+			name:            "a folder with a / after it, as the folder",
+			text:            with("bookkeeping = [\"docs/\", \"CHANGELOG.md\"]\n"),
+			wantTag:         "v{version}",
+			wantBookkeeping: []config.Bookkeeping{{Path: "docs"}, {Path: "CHANGELOG.md"}},
+		},
+		{name: "bookkeeping empty, as none", text: with("bookkeeping = []\n"), wantTag: "v{version}"},
 		{name: "none of them, so no process", text: stitch, wantTag: "v{version}"},
 		{name: "schema 1, which has none", text: stitch1},
 	}
@@ -443,7 +462,10 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 	bookkeeping := func(entries string) string {
 		return strings.Replace(kit, `bookkeeping = ["CHANGELOG.md", ".mint.toml"]`, "bookkeeping = ["+entries+"]", 1)
 	}
-	const paths = "give each relative, inside the repository, with no .. and no glob"
+	const (
+		paths  = "give each relative, inside the repository, with no .. and no glob"
+		gitTag = "give one git takes, as v{version} or release/v{version}"
+	)
 	tests := []struct {
 		name     string
 		text     string
@@ -453,10 +475,18 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		{name: "unknown key", text: kit + "tokens = \"kit\"\n", wantWhat: "t: unknown key output.formula.tokens"},
 		{name: "a named process and its own workflows", text: kit + "[workflows]\nprepare = [\"build\"]\n", wantWhat: "t: process names go-tool, and [workflows] writes the project's own: a project takes one or the other", wantFix: "keep process, to take go-tool whole, or [workflows], to write the project's own"},
 		{name: "a workflow of its own with a block press hasn't", text: strings.Replace(kit, "process = \"go-tool\"\n", "", 1) + "[workflows]\nprepare = [\"build\", \"deploy\"]\n", wantWhat: "t: workflows.prepare holds deploy, which isn't one of press's blocks: build, sign, notarise, staple, verify, package, sum, keep, archive, github-release, tap, testflight"},
-		{name: "[workflows] holding none", text: strings.Replace(kit, "process = \"go-tool\"\n", "", 1) + "[workflows]\n", wantWhat: "t: workflows holds no workflow"},
+		{name: "[workflows] holding none", text: strings.Replace(kit, "process = \"go-tool\"\n", "", 1) + "[workflows]\n", wantWhat: "t: workflows holds no workflow", wantFix: `give it one, as prepare = ["build", "sign"]`},
 		{name: "a tag without {version}", text: keys("tag = \"v1\"\n"), wantWhat: "t: tag must hold {version} exactly once, as v{version}"},
 		{name: "a tag with {version} twice", text: keys("tag = \"{version}-{version}\"\n"), wantWhat: "t: tag must hold {version} exactly once, as v{version}"},
 		{name: "a tag with a character outside the rule", text: keys("tag = \"v {version}\"\n"), wantWhat: "t: tag is v {version}, and beside {version} a tag holds only letters, digits, ., _, / and -"},
+		{name: "a tag starting with -", text: keys("tag = \"-{version}\"\n"), wantWhat: "t: tag -{version} starts with -, which git reads as an option", wantFix: gitTag},
+		{name: "a tag starting with /", text: keys("tag = \"/v{version}\"\n"), wantWhat: "t: tag /v{version} starts with /, an empty folder", wantFix: gitTag},
+		{name: "a tag holding //", text: keys("tag = \"release//{version}\"\n"), wantWhat: "t: tag release//{version} holds //, an empty folder", wantFix: gitTag},
+		{name: "a tag holding ..", text: keys("tag = \"v..{version}\"\n"), wantWhat: "t: tag v..{version} holds .., which git reads as a range", wantFix: gitTag},
+		{name: "a tag with a part starting with .", text: keys("tag = \"release/.{version}\"\n"), wantWhat: "t: tag release/.{version} has a part starting with ., which git refuses", wantFix: gitTag},
+		{name: "a tag ending with /", text: keys("tag = \"{version}/\"\n"), wantWhat: "t: tag {version}/ ends with /, an empty folder", wantFix: gitTag},
+		{name: "a tag ending with .", text: keys("tag = \"v{version}.\"\n"), wantWhat: "t: tag v{version}. ends with ., which git refuses", wantFix: gitTag},
+		{name: "a tag ending with .lock", text: keys("tag = \"v{version}.lock\"\n"), wantWhat: "t: tag v{version}.lock ends with .lock, which git keeps for its locks", wantFix: gitTag},
 		{name: "bookkeeping not a list", text: strings.Replace(kit, `["CHANGELOG.md", ".mint.toml"]`, `"CHANGELOG.md"`, 1), wantWhat: "t: bookkeeping must be a list of paths, or of { path, line } tables"},
 		{name: "a bookkeeping entry neither a path nor a table", text: bookkeeping(`"CHANGELOG.md", 2`), wantWhat: "t: bookkeeping must be a list of paths, or of { path, line } tables"},
 		{name: "a bookkeeping path absolute", text: bookkeeping(`"/Users/someone/CHANGELOG.md"`), wantWhat: "t: bookkeeping holds /Users/someone/CHANGELOG.md, which isn't a path inside the repository", wantFix: paths},
@@ -466,10 +496,14 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		{name: "a bookkeeping path twice", text: bookkeeping(`"VERSION", { path = "VERSION", line = "{version}" }`), wantWhat: "t: bookkeeping lists VERSION twice"},
 		{name: "bookkeeping holding .press.toml", text: bookkeeping(`"CHANGELOG.md", ".press.toml"`), wantWhat: "t: bookkeeping lists .press.toml, and a change to it changes what's built", wantFix: "take .press.toml out of bookkeeping"},
 		{name: "a bookkeeping table with another key", text: bookkeeping(`{ path = "VERSION", line = "{version}", lines = 2 }`), wantWhat: "t: unknown key bookkeeping.lines"},
-		{name: "a bookkeeping table without a path", text: bookkeeping(`{ line = "{version}" }`), wantWhat: "t: bookkeeping.path is required"},
-		{name: "a bookkeeping table without a line", text: bookkeeping(`{ path = "VERSION" }`), wantWhat: "t: bookkeeping.line is required"},
-		{name: "a line without {version}", text: bookkeeping(`{ path = "VERSION", line = "version" }`), wantWhat: "t: bookkeeping's line for VERSION must hold {version} exactly once"},
-		{name: "a line with {version} twice", text: bookkeeping(`{ path = "VERSION", line = "{version} {version}" }`), wantWhat: "t: bookkeeping's line for VERSION must hold {version} exactly once"},
+		{name: "a bookkeeping table without a path", text: bookkeeping(`{ line = "{version}" }`), wantWhat: `t: bookkeeping's entry with line "{version}" has no path`, wantFix: `name the file the line is in, as { path = "VERSION", line = "{version}" }`},
+		{name: "a bookkeeping table without a line", text: bookkeeping(`{ path = "VERSION" }`), wantWhat: "t: bookkeeping's entry for VERSION has no line", wantFix: `write a file that may change whole as its path alone, "VERSION"`},
+		{name: "a bookkeeping table with neither", text: bookkeeping(`{}`), wantWhat: "t: a bookkeeping entry has no path", wantFix: `give it a path, as "CHANGELOG.md" or { path = "VERSION", line = "{version}" }`},
+		{name: "a bookkeeping path empty", text: bookkeeping(`"CHANGELOG.md", ""`), wantWhat: "t: bookkeeping holds an empty path", wantFix: `give each file's path, as "CHANGELOG.md"`},
+		{name: "a line pattern's path a folder", text: bookkeeping(`{ path = "docs/", line = "{version}" }`), wantWhat: "t: bookkeeping's entry for docs/ names a folder, and a line is a file's", wantFix: "name the file the line is in"},
+		{name: "a line pattern in a folder listed whole", text: bookkeeping(`"app", { path = "app/VERSION", line = "{version}" }`), wantWhat: "t: bookkeeping lists app whole, so app/VERSION may change whole, whatever its line", wantFix: "take app/VERSION's entry out, or list what else app holds in place of it"},
+		{name: "a line without {version}", text: bookkeeping(`{ path = "VERSION", line = "version" }`), wantWhat: "t: bookkeeping's line for VERSION must hold {version} exactly once, as MARKETING_VERSION = {version}"},
+		{name: "a line with {version} twice", text: bookkeeping(`{ path = "VERSION", line = "{version} {version}" }`), wantWhat: "t: bookkeeping's line for VERSION must hold {version} exactly once, as MARKETING_VERSION = {version}"},
 		{name: "a line holding a newline", text: bookkeeping(`{ path = "VERSION", line = "{version}\nmore" }`), wantWhat: "t: bookkeeping's line for VERSION must be one line"},
 		{name: "a line holding a carriage return", text: bookkeeping(`{ path = "VERSION", line = "{version}\r" }`), wantWhat: "t: bookkeeping's line for VERSION must be one line"},
 		{name: "the name taps", text: strings.Replace(kit, `name = "kit"`, `name = "taps"`, 1), wantWhat: "t: name can't be taps: press keeps its clones of the taps in the cache's taps folder", wantFix: "give the project another name"},
@@ -486,6 +520,7 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		{name: "an absolute include", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"/Users/someone/Local.xcconfig"`, 1), wantWhat: "t: worktree_include holds /Users/someone/Local.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .. and no glob"},
 		{name: "an include climbing out", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/../../Local.xcconfig"`, 1), wantWhat: "t: worktree_include holds Config/../../Local.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .. and no glob"},
 		{name: "a glob", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/*.xcconfig"`, 1), wantWhat: "t: worktree_include holds Config/*.xcconfig, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .. and no glob"},
+		{name: "an include with a / after it", text: strings.Replace(ferry, `"Config/Local.xcconfig"`, `"Config/"`, 1), wantWhat: "t: worktree_include holds Config/, which isn't a path inside the repository", wantFix: "give each relative, inside the repository, with no .. and no glob"},
 		{name: "an include twice", text: strings.Replace(ferry, `["Config/Local.xcconfig"]`, `["Config/Local.xcconfig", "Config/Local.xcconfig"]`, 1), wantWhat: "t: worktree_include lists Config/Local.xcconfig twice"},
 		{name: "an unknown template name", text: strings.Replace(kit, "-o {out}", "-o {output}", 1), wantWhat: "t: binary.build has {output}, which isn't one of {arch}, {dir}, {os}, {out}, {team}, {temp}, {version}"},
 		{name: "the Mac App Store", text: ferry + "[output.mac_app_store]\n", wantWhat: "t: press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)"},

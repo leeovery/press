@@ -170,15 +170,21 @@ func TestResolve_OrderRules(t *testing.T) {
 		{
 			name:     "an App Store block on a Developer ID project",
 			project:  own(tool(), workflow("prepare", "build", "archive")),
-			wantWhat: source + ": workflows.prepare holds archive, an App Store block, and tool is a Developer ID project",
-			wantFix:  "a Developer ID project's blocks are " + devid,
+			wantWhat: source + ": workflows.prepare holds archive, an App Store block, and tool is a Developer ID project, whose blocks are " + devid,
+			wantFix:  "take archive out of workflows.prepare",
 		},
 		{
 			name:      "a Developer ID block on an App Store project, in a named process",
 			project:   picks(mobile(), "go-tool"),
-			processes: processes(goTool()),
-			wantWhat:  processesToml + ": go-tool.prepare holds build, a Developer ID block, and mobile is an App Store project",
-			wantFix:   "an App Store project's blocks are archive, keep, testflight",
+			processes: processes(goTool(), named("ios-app", workflow("prepare", "archive", "keep"))),
+			wantWhat:  processesToml + ": go-tool.prepare holds build, a Developer ID block, and mobile is an App Store project, whose blocks are archive, keep, testflight",
+			wantFix:   "name another process in " + source + ", as ios-app; or take build out of go-tool.prepare, though other projects may take go-tool too",
+		},
+		{
+			name:     "a block twice",
+			project:  own(tool(), workflow("prepare", "build", "sign", "sign")),
+			wantWhat: source + ": workflows.prepare holds sign twice",
+			wantFix:  "take one sign out of workflows.prepare: each block runs once in a workflow",
 		},
 		{
 			name:     "notarise before sign",
@@ -211,6 +217,19 @@ func TestResolve_OrderRules(t *testing.T) {
 			wantFix:  "add staple to workflows.prepare, before package",
 		},
 		{
+			name:     "a workflow that builds without staple before verify, where an app ships",
+			project:  own(viewer(), workflow("prepare", "build", "sign", "notarise", "verify", "package", "sum", "keep")),
+			wantWhat: source + ": workflows.prepare builds, so verify needs staple before it, as viewer ships an app",
+			wantFix:  "add staple to workflows.prepare, before verify",
+		},
+		{
+			name:      "a named process without staple, where the project ships an app and no other process is there",
+			project:   picks(viewer(), "lean"),
+			processes: processes(named("lean", workflow("prepare", "build", "sign", "notarise", "verify", "package", "sum", "keep"), workflow("publish", publish...))),
+			wantWhat:  processesToml + ": lean.prepare builds, so verify needs staple before it, as viewer ships an app",
+			wantFix:   "add a process for viewer to processes.toml, and name it in " + source + "; or add staple to lean.prepare, before verify, though other projects may take lean too",
+		},
+		{
 			name:     "github-release after build without keep",
 			project:  own(tool(), workflow("release", "build", "sign", "notarise", "staple", "verify", "package", "sum", "github-release", "tap")),
 			wantWhat: source + ": workflows.release builds, so github-release needs keep before it",
@@ -225,13 +244,13 @@ func TestResolve_OrderRules(t *testing.T) {
 		{
 			name:     "a publishing process with no workflow that builds and keeps",
 			project:  own(tool(), workflow("prepare", "build", "sign", "notarise", "staple", "verify", "package", "sum"), workflow("publish", publish...)),
-			wantWhat: source + ": workflows publishes, and no workflow builds and keeps",
+			wantWhat: source + ": [workflows] publishes, and no workflow builds and keeps",
 			wantFix:  "build and keep in exactly one workflow: press runs it again to build a tag its kept build doesn't fit",
 		},
 		{
 			name:     "a publishing process with two workflows that build and keep",
 			project:  own(tool(), workflow("prepare", prepare...), workflow("again", prepare...), workflow("publish", publish...)),
-			wantWhat: source + ": workflows publishes, and prepare, again each build and keep",
+			wantWhat: source + ": [workflows] publishes, and workflows.prepare, workflows.again each build and keep",
 			wantFix:  "build and keep in exactly one workflow: press runs it again to build a tag its kept build doesn't fit",
 		},
 		{
@@ -239,6 +258,13 @@ func TestResolve_OrderRules(t *testing.T) {
 			project:  withoutTap(own(tool(), workflow("prepare", prepare...), workflow("publish", publish...))),
 			wantWhat: source + ": workflows.publish holds tap, and tool has no formula or cask for it to push",
 			wantFix:  "give tool an [output.formula] or [output.cask], or take tap out of workflows.publish",
+		},
+		{
+			name:      "tap in a named process without a formula or cask output",
+			project:   picks(withoutTap(tool()), "go-tool"),
+			processes: processes(goTool(), named("mac-app", workflow("prepare", prepare...), workflow("publish", publish...))),
+			wantWhat:  processesToml + ": go-tool.publish holds tap, and tool has no formula or cask for it to push",
+			wantFix:   "name another process in " + source + ", as mac-app; or take tap out of go-tool.publish, though other projects may take go-tool too; or give tool an [output.formula] or [output.cask]",
 		},
 		{
 			name:     "a formula output no workflow taps",
@@ -249,9 +275,9 @@ func TestResolve_OrderRules(t *testing.T) {
 		{
 			name:      "a cask output no workflow of a named process taps",
 			project:   picks(viewer(), "app-only"),
-			processes: processes(named("app-only", workflow("prepare", prepare...), workflow("publish", "github-release"))),
+			processes: processes(named("app-only", workflow("prepare", prepare...), workflow("publish", "github-release")), goTool(), named("mac-app", workflow("prepare", prepare...), workflow("publish", publish...))),
 			wantWhat:  source + " ships a cask, and no workflow of process app-only in " + processesToml + " holds tap to push it",
-			wantFix:   "add tap to the workflow that publishes, after github-release, or take [output.cask] out",
+			wantFix:   "name another process in " + source + ", as go-tool or mac-app; or add tap to the workflow that publishes, after github-release, though other projects may take app-only too; or take [output.cask] out",
 		},
 	}
 	for _, tt := range tests {
@@ -270,19 +296,31 @@ func TestResolve_OrderRules(t *testing.T) {
 
 func TestResolve_AWorkflowThatDoesntBuildIsCheckedForOrderAlone(t *testing.T) {
 	t.Parallel()
-	// Neither builds, so neither holds what its blocks need: each works on
-	// what's built or kept, as a block run alone does.
-	p := own(viewer(),
-		workflow("prepare", prepare...),
-		workflow("resign", "sign", "verify"),
-		workflow("publish", "keep", "github-release", "tap"),
-	)
+	t.Run("what its blocks need isn't asked", func(t *testing.T) {
+		t.Parallel()
+		// Neither resign nor publish builds, so neither holds what its blocks
+		// need: each works on what's built or kept, as a block run alone does.
+		p := own(viewer(),
+			workflow("prepare", prepare...),
+			workflow("resign", "sign", "verify"),
+			workflow("publish", "keep", "github-release", "tap"),
+		)
 
-	got, err := process.Resolve(p, config.Processes{})
+		got, err := process.Resolve(p, config.Processes{})
 
-	if err != nil || len(got.Workflows) != 3 {
-		t.Errorf("Resolve() = %+v, %v, want its three workflows", got, err)
-	}
+		if err != nil || len(got.Workflows) != 3 {
+			t.Errorf("Resolve() = %+v, %v, want its three workflows", got, err)
+		}
+	})
+	t.Run("its order is", func(t *testing.T) {
+		t.Parallel()
+		p := own(viewer(), workflow("prepare", prepare...), workflow("resign", "verify", "sign"))
+
+		_, err := process.Resolve(p, config.Processes{})
+
+		refused(t, err, source+": workflows.resign runs verify before sign",
+			"run a Developer ID project's blocks in their order, any left out: build, sign, notarise, staple, verify, package, sum, keep, github-release, tap")
+	})
 }
 
 func TestBuildWorkflow_IsTheOneThatBuildsAndKeepsUpToKeep(t *testing.T) {
