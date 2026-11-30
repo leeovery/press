@@ -114,7 +114,7 @@ func checkApps(d *doc, apps []App) {
 	for i, a := range apps {
 		key := "app[" + strconv.Itoa(i) + "]"
 		if !strings.HasSuffix(a.Path, ".app") || strings.Contains(a.Path, "/") {
-			d.fail("%s.path must name an app, as kit.app", key)
+			d.fail("%s.path must name an app, as Widget.app", key)
 		}
 		for _, c := range a.Build {
 			checkTemplates(d, key+".build", c, appTemplates())

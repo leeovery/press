@@ -211,7 +211,7 @@ func TestLoadAccount_NoneSaysWhatToWrite(t *testing.T) {
 
 	configRefusal(t, err,
 		"press has no account config at "+filepath.Join(dir, "account.toml"),
-		"write one with schema = 2, [apple] team, and [app_store_connect] key_id and issuer (docs/phase-2-plan.md §2.2); PRESS_CONFIG_DIR names another folder")
+		"write one with schema = 2, [apple] team, and [app_store_connect] key_id and issuer (https://github.com/leeovery/press/blob/main/docs/reference/account-toml.md); PRESS_CONFIG_DIR names another folder")
 }
 
 func TestLoadAccount_ConfigTomlAloneSaysItIsThePythonPresss(t *testing.T) {
@@ -223,7 +223,7 @@ func TestLoadAccount_ConfigTomlAloneSaysItIsThePythonPresss(t *testing.T) {
 
 	configRefusal(t, err,
 		dir+" has config.toml, the Python press's config, and no account.toml",
-		"press 2 reads account.toml and machine.toml (docs/phase-2-plan.md §2.2, §2.3)")
+		"press 2 reads account.toml and machine.toml (https://github.com/leeovery/press/blob/main/docs/reference/account-toml.md)")
 }
 
 func TestLoadAccount_Refusals(t *testing.T) {
@@ -263,7 +263,7 @@ func TestLoadAccount_Refusals(t *testing.T) {
 		{name: "no apple", text: "schema = 2\n[app_store_connect]\nkey_id = \"KEY1234567\"\nissuer = \"00000000-0000-0000-0000-000000000000\"\n", wantWhat: "apple is required"},
 		{name: "unknown key", text: account + "title = \"x\"\n", wantWhat: "unknown key tap.title"},
 		{name: "a key of the wrong type", text: strings.Replace(account, `key_id = "KEY1234567"`, "key_id = 3", 1), wantWhat: "app_store_connect.key_id must be a string, not empty"},
-		{name: "no schema", text: strings.Replace(account, "schema = 2\n", "", 1), wantWhat: "schema is required", wantFix: "account.toml says schema = 2 at its top"},
+		{name: "no schema", text: strings.Replace(account, "schema = 2\n", "", 1), wantWhat: "schema is required", wantFix: "add schema = 2 at the top of account.toml"},
 		{name: "schema 1", text: strings.Replace(account, "schema = 2", "schema = 1", 1), wantWhat: "schema must be 2"},
 		{name: "schema 3", text: strings.Replace(account, "schema = 2", "schema = 3", 1), wantWhat: "schema 3 is newer than this press reads (1 and 2)", wantFix: "brew upgrade leeovery/tools/press"},
 		{name: "not TOML", text: "[apple\n", wantWhat: "isn't TOML: line 2: expected '.' or ']' to end table name, but got '\\n' instead"},

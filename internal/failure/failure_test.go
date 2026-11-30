@@ -157,3 +157,11 @@ func TestWaitingf_IsAWaitWithItsFix(t *testing.T) {
 		t.Errorf("Waitingf() = %#v, want a wait, worded, with its fix", err)
 	}
 }
+
+func TestDoc_IsThePageOnGitHub(t *testing.T) {
+	t.Parallel()
+	want := "https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md"
+	if got := failure.Doc("reference/press-toml.md"); got != want {
+		t.Errorf("Doc(%q) = %q, want %q", "reference/press-toml.md", got, want)
+	}
+}

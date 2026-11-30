@@ -788,8 +788,8 @@ func TestRun_ASchema1ProjectHasNoProcess(t *testing.T) {
 
 		code, _, stderr := b.press(t.Context(), "run", "prepare", "1.2.3")
 
-		want := "press: HEAD:.press.toml is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)\n" +
-			"fix: move it to schema 2, naming a process or writing [workflows]; or run its blocks alone, from press build <version>"
+		want := "press: HEAD:.press.toml is schema 1, which has no process: press run needs schema 2\n" +
+			"fix: move it to schema 2, naming a process or writing [workflows] (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md); or run its blocks alone, from press build <version>"
 		if got := shown(stderr); code != 3 || got != want {
 			t.Errorf("press run prepare 1.2.3 of a schema 1 project = %d, showing\n%s\nwant 3, showing\n%s", code, got, want)
 		}

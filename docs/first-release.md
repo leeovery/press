@@ -34,10 +34,11 @@ two hooks to your release tool. Every later release is then one run of your rele
    url = "git@github.com:acme/homebrew-tap.git"
    ```
 
-4. Copy the `go-tool` process from [Processes](processes.md) into
-   `~/.config/press/processes.toml`. Every command-line tool you ship can then pick it.
+4. Copy the whole `processes.toml` example from [Processes](processes.md), `schema = 2`
+   included, into `~/.config/press/processes.toml`. Every command-line tool you ship can then
+   pick its `go-tool` process.
 
-5. Write `.press.toml` at the top of the project, and commit it:
+5. Write `.press.toml` at the top of the project:
 
    ```toml
    schema = 2
@@ -54,6 +55,7 @@ two hooks to your release tool. Every later release is then one run of your rele
    go build -ldflags \
      "-X main.version={version}" \
      -o {out} ./cmd/widget"""
+   # What `widget --version` prints, exactly
    version = "widget version {version}"
 
    [package]
@@ -64,7 +66,8 @@ two hooks to your release tool. Every later release is then one run of your rele
    [output.formula]
    ```
 
-   The formula template goes in `packaging/homebrew/widget.rb`. [Homebrew](homebrew.md) shows one.
+   Then write the formula template, `packaging/homebrew/widget.rb`: [Homebrew](homebrew.md)
+   shows one. Commit both files, because press reads them from the commit it builds.
 
 6. Check the release before anything runs:
 
@@ -98,7 +101,7 @@ two hooks to your release tool. Every later release is then one run of your rele
 ## Good to know
 
 - The version comes only from the command line. press reads none of your release tool's variables, so each hook passes it.
-- `machine.toml` is optional. You need it only if your signing keychain, cache or logs live somewhere else.
+- You need `machine.toml` if press reads the keychain password from a file, as [Signing keychain](signing-keychain.md) sets up. You also need it if your keychain, cache or logs live somewhere else.
 - `bookkeeping` lists the files your release tool changes between the build and the tag. [Before the tag](before-the-tag.md) explains it.
 - Your release tool makes the GitHub release when it tags. press uploads to that release, and refuses if it isn't there.
 
