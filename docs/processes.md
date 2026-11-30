@@ -82,7 +82,7 @@ example, a workflow with `notarise` and `build` holds `sign` too.
 ## Good to know
 
 - Your release tool calls `press run prepare "$VERSION"` before the tag, and `press run publish "$VERSION"` after it. The names `prepare` and `publish` are yours: press has no `press prepare` command.
-- press refuses a process that breaks the order rules, at `press check` and before anything runs. [`processes.toml`](reference/processes-toml.md) lists the rules.
+- press refuses a process that breaks the order rules, at `press check`, at `press run`, and when a publishing block runs alone. [`processes.toml`](reference/processes-toml.md) lists the rules.
 - A project that ships differently can write its own `[workflows]` in `.press.toml`, in the same shape. A change to a named process reaches every project that picks it.
 - A process holds blocks only. press has no block for a step of your own, such as writing a changelog, so that step belongs in your release tool.
 

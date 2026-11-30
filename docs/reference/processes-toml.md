@@ -1,10 +1,6 @@
 # `processes.toml`: named processes for every project
 
-`processes.toml` holds your named processes. Each process is a set of workflows, and each
-workflow is an ordered list of blocks. A project picks a process by name in `.press.toml`.
-
-The file lives in the config folder: `~/.config/press/processes.toml`, or the folder
-`PRESS_CONFIG_DIR` names. It's optional, and only a project that names a process needs it.
+Named sets of workflows, each an ordered list of blocks, that a project picks by name.
 
 ## Example
 
@@ -27,16 +23,19 @@ publish = ["testflight"]
 
 A project takes the first with `process = "go-tool"` in `.press.toml`.
 
+The file lives in the config folder: `~/.config/press/processes.toml`, or the folder
+`PRESS_CONFIG_DIR` names. It's optional, and only a project that names a process needs it.
+
 ## Keys
 
 | Key | Type | Meaning |
 |---|---|---|
 | `schema` | integer | Required, and `2` |
-| `[<process>]` | table | A process, named in lower-case letters, digits and `-` |
+| `[<process>]` | table | A process, named in lower-case letters, digits and `-`, starting with a letter or digit |
 | `<workflow>` | list of strings | A workflow in that process: its blocks, in order |
 
-Each process holds at least one workflow. A workflow name takes lower-case letters, digits and
-`-`, such as `prepare`. Each workflow holds at least one block, each a block press has, and
+Each process holds at least one workflow. A workflow name takes lower-case letters, digits and `-`, starting with a letter or digit,
+such as `prepare`. Each workflow holds at least one block, each a block press has, and
 each only once. press reads the file strictly: it refuses any other key, or a value of the wrong
 type.
 
@@ -73,7 +72,7 @@ An App Store project runs `archive`, then `keep`, then `testflight`.
 
 ## Blocks a building workflow needs
 
-A workflow that builds holds each block that the blocks after it need:
+A workflow that builds holds, before each block, the blocks it needs:
 
 | Block | Needs before it |
 |---|---|
@@ -82,7 +81,7 @@ A workflow that builds holds each block that the blocks after it need:
 | `staple` | `notarise` |
 | `verify`, `package` | `sign`; `staple` too if an app ships as itself |
 | `sum` | `package` |
-| `keep` | `sum`; `notarise` if anything is notarised |
+| `keep`, in a Developer ID project | `sum`; `notarise` if anything is notarised |
 | `keep`, in an App Store project | `archive` |
 
 A workflow that doesn't build has no such need: it works on what's already built.
@@ -91,16 +90,22 @@ A workflow that doesn't build has no such need: it works on what's already built
 
 | When | What press checks | Exit code |
 |---|---|---|
-| press reads the file | The keys, names and blocks above | 3 |
-| a project picks the process | That the process is there, and the order rules | 3 |
-| a publishing workflow meets the tag | The order rules, against the tag's `.press.toml` | 1 |
+| press reads the file | The keys, names and blocks | 3 |
+| `press check`, `press run`, or a publishing block run alone | That the process is there, and the order rules | 3 |
+| a publishing workflow meets the tag | That workflow, against the tag's `.press.toml` | 1 |
+| press builds the tag again | HEAD's build workflow, the same way | 1 |
 
-press reads `processes.toml` at `press check` and `press run`, and when a publishing block runs
-alone. No other command reads it, so a broken file never stops `press sign --dev`.
+A project's own `[workflows]` is checked by the same rules, at the same moments. press reads
+`processes.toml` only at the moments in the second row, so a broken file never stops
+`press sign --dev`.
 
-Each refusal names what broke the rule and how to fix it. Before anything is published, a
-publishing workflow is checked against the `.press.toml` in the tag, because the tag may ship
-differently from HEAD.
+At the tag, press checks only the workflow it runs, because the tag may ship differently from
+HEAD. It holds that workflow to the rules for one workflow, and refuses `tap` if the tag ships
+no formula or cask. The two rules for the whole process aren't checked again there. If a
+publishing block must build the tag again, press checks the build workflow in HEAD against the
+tag's `.press.toml` in the same way.
+
+Each refusal names what broke the rule and how to fix it.
 
 ## Related
 

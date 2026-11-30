@@ -230,7 +230,8 @@ The README and `docs/` are written for developers who ship Mac software outside 
 iPhone apps to TestFlight, from their own Mac: Mac first, iOS second. These rules are the
 readme-and-docs skill's, adapted to press where this section says so. Every page keeps them, and
 a reviewer checks them. The contributor records, `DESIGN.md`, `docs/phase-*.md` (with
-`docs/phase-2-plan.md`) and `docs/secrets-rename.md`, are none of this. The code wins over any page: check every claim against it.
+`docs/phase-2-plan.md`) and `docs/secrets-rename.md`, are outside these rules. The code wins
+over any page: check every claim against it.
 
 1. **One idea a sentence.** Fewer than 5% of a page's sentences run over 25 words.
 2. **One topic a paragraph,** its point first, 3 to 5 sentences. No paragraph runs over 100 words.
@@ -288,7 +289,8 @@ python3 -I $S/measure.py --root . \
 ```
 
 With no page named, the meter measures `README.md` and `docs/`, so `DESIGN.md` is never in it.
-The glob `docs/phase-*.md` covers `docs/phase-2-plan.md` too. Fix what it flags in the prose, never by bending the prose to the meter.
+The glob `docs/phase-*.md` covers `docs/phase-2-plan.md` too. Fix what it flags in the prose,
+never by bending the prose to the meter.
 
 **Nothing personal,** as the house rules say. The docs keep placeholders of their own, apart from
 the code's, the same way on every page:
