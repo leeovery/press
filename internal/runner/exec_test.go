@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -763,11 +764,11 @@ func markReady(t *testing.T, path string) {
 	}
 }
 
-// unready removes the file at path, saying the helper didn't get as far as
-// the test needs it to before its timeout, though it made the file.
+// unready removes the file at path, if the helper made it, saying the
+// helper didn't get as far as the test needs it to before its timeout.
 func unready(t *testing.T, path string) {
 	t.Helper()
-	if err := os.Remove(path); err != nil {
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
 }
