@@ -1,6 +1,7 @@
 package fakemac
 
 import (
+	"cmp"
 	"fmt"
 	"io/fs"
 	"maps"
@@ -92,28 +93,34 @@ func (tp *Tap) nextID() string {
 }
 
 // takes reports whether the tap's simulation answers c: a clone, a listing
-// of a remote's HEAD, or any git run in one of its clones.
-func (tp *Tap) takes(c runner.Command) bool {
-	_, inClone := tp.clones[c.Dir]
+// of a remote's HEAD, or any git acting on one of its clones.
+func (tp *Tap) takes(m *Mac, c runner.Command) bool {
+	_, inClone := tp.clones[m.gitFolder(c)]
 	return inClone || c.Args[0] == "clone" || c.Args[0] == "ls-remote"
 }
 
-// git simulates git on the tap and its clones.
+// git simulates git on the tap and its clones, as the environment leads
+// it.
 func (tp *Tap) git(m *Mac, c runner.Command) runner.Result {
-	args := c.Args
+	args, dir := c.Args, m.gitFolder(c)
 	switch {
-	case len(args) == 3 && args[0] == "clone":
-		return tp.clone(args[1], args[2])
+	case len(args) == 5 && slices.Equal(args[:3], []string{"clone", "--origin", "origin"}):
+		if tree := m.getenv(c, "GIT_WORK_TREE"); tree != "" {
+			return failed(128, "fatal: working tree '"+tree+"' already exists.")
+		}
+		return tp.clone(args[3], args[4])
 	case len(args) == 4 && slices.Equal(args[:2], []string{"ls-remote", "--symref"}) && args[3] == "HEAD":
-		return tp.lsRemote(c.Dir, args[2])
+		return tp.lsRemote(dir, args[2])
 	}
-	cl, isClone := tp.clones[c.Dir]
+	cl, isClone := tp.clones[dir]
 	if !isClone {
 		return m.unexpected(c)
 	}
-	if !exists(filepath.Join(c.Dir, ".git")) {
-		return failed(128, "fatal: not a git repository (or any of the parent directories): .git")
+	gitDir := cmp.Or(m.getenv(c, "GIT_DIR"), filepath.Join(dir, ".git"))
+	if !exists(gitDir) {
+		return failed(128, "fatal: not a git repository: '"+gitDir+"'")
 	}
+	c.Dir = dir
 	switch {
 	case slices.Equal(args, []string{"rev-parse", "--show-toplevel"}):
 		return tp.topLevel(c.Dir)
@@ -131,7 +138,7 @@ func (tp *Tap) git(m *Mac, c runner.Command) runner.Result {
 		return tp.add(c.Dir, cl, args[2])
 	case slices.Equal(args, []string{"diff", "--cached", "--quiet"}):
 		return tp.staged(cl)
-	case slices.Equal(args, []string{"diff", "--cached"}):
+	case slices.Equal(args, []string{"diff", "--cached", "--no-ext-diff", "--no-color"}):
 		return ok(diff(cl.head.Files, cl.index))
 	case len(args) == 3 && slices.Equal(args[:2], []string{"commit", "-m"}):
 		return tp.commit(cl, args[2])

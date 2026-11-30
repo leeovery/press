@@ -388,7 +388,7 @@ func TestSmoke_TapPushesToABareRepo(t *testing.T) {
 	}
 	bare := filepath.Join(dir, tapName)
 	r := &racing{
-		Runner: runner.Exec{Env: append(slices.Clone(m.tools), someoneEnv()...)},
+		Runner: runner.Exec{Env: append(slices.Clone(m.tools), "GIT_CONFIG_GLOBAL="+asSomeoneGlobally(t, dir))},
 		other:  func() { anotherRelease(t, m, seed, bare) },
 	}
 	clone := taprepo.New(filepath.Join(dir, "cache"), config.Tap{URL: bare, Formula: "Formula/{token}.rb", Cask: "Casks/{token}.rb"}, r, func(s string) { t.Log(s) })

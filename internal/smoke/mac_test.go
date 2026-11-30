@@ -8,7 +8,6 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
-	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -253,15 +252,22 @@ func asSomeone() []string {
 	return args
 }
 
-// someoneEnv is the environment that has every git it's given commit as
-// someone, as press's own commits, which take no arguments of the smoke
-// test's.
-func someoneEnv() []string {
-	env := []string{"GIT_CONFIG_COUNT=" + strconv.Itoa(len(someone))}
-	for i, kv := range someone {
-		env = append(env, fmt.Sprintf("GIT_CONFIG_KEY_%d=%s", i, kv[0]), fmt.Sprintf("GIT_CONFIG_VALUE_%d=%s", i, kv[1]))
+// asSomeoneGlobally is git's global config, written in dir, that has every
+// git given it as GIT_CONFIG_GLOBAL commit as someone: as press's own
+// commits, which take no arguments of the smoke test's, and inherit no
+// GIT_CONFIG_COUNT, which press withholds from the tap's git.
+func asSomeoneGlobally(t *testing.T, dir string) string {
+	t.Helper()
+	var config strings.Builder
+	for _, kv := range someone {
+		section, key, _ := strings.Cut(kv[0], ".")
+		fmt.Fprintf(&config, "[%s]\n\t%s = %s\n", section, key, kv[1])
 	}
-	return env
+	path := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(path, []byte(config.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
 }
 
 // tapName is the smoke test's own tap's repository, which names press's

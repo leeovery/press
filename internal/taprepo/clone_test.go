@@ -1,9 +1,11 @@
 package taprepo_test
 
 import (
+	"cmp"
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"sync/atomic"
 	"testing"
 
@@ -34,8 +36,8 @@ func TestClone_ClonesWhereThereIsNone(t *testing.T) {
 	}
 
 	first := m.Commands()[0]
-	want := []string{"clone", m.Tap.URL, c.Dir}
-	if first.Name != "git" || !slices.Equal(first.Args, want) || first.Dir != filepath.Dir(c.Dir) {
+	want := cloneArgs(m, c)
+	if got := gitIn(t, m, filepath.Dir(c.Dir), 0); first.Dir != filepath.Dir(c.Dir) || !slices.EqualFunc(got, [][]string{want}, slices.Equal) {
 		t.Errorf("Push() ran first %s in %s, want git %q in %s", first, first.Dir, want, filepath.Dir(c.Dir))
 	}
 	if info, err := os.Stat(filepath.Join(c.Dir, ".git")); err != nil || !info.IsDir() {
@@ -79,8 +81,8 @@ func TestClone_EachUseFetchesThenResetsAndCleansToTheDefaultBranch(t *testing.T)
 	if _, err := os.Stat(stray); !os.IsNotExist(err) {
 		t.Errorf("Push() left %s: %v; want the clone cleaned", stray, err)
 	}
-	if got, _ := m.Tap.File("README.md"); got != "# Example's tap\n" {
-		t.Errorf("the tap's README.md = %q, want the change by hand reset away", got)
+	if got, err := os.ReadFile(filepath.Join(c.Dir, "README.md")); err != nil || string(got) != "# Example's tap\n" {
+		t.Errorf("the clone's README.md = %q, %v; want the change by hand reset away", got, err)
 	}
 }
 
@@ -139,7 +141,7 @@ func TestClone_ADamagedCloneIsClonedAgain(t *testing.T) {
 			if err != nil || outcome != taprepo.OutcomePushed {
 				t.Fatalf("Push() of a damaged clone = %s, %v, want it cloned again and pushed", outcome, err)
 			}
-			if got := gitIn(t, m, filepath.Dir(c.Dir), from); !slices.EqualFunc(got, [][]string{{"clone", m.Tap.URL, c.Dir}}, slices.Equal) {
+			if got := gitIn(t, m, filepath.Dir(c.Dir), from); !slices.EqualFunc(got, [][]string{cloneArgs(m, c)}, slices.Equal) {
 				t.Errorf("Push() of a damaged clone ran %q in the taps' folder, want it cloned again, once", got)
 			}
 			if want := []string{"Cloning the tap again into " + c.Dir + ", as " + tt.wantWhy + "."}; !slices.Equal(s.all(), want) {
@@ -157,7 +159,8 @@ func TestClone_AFreshCloneThatWontResetFails(t *testing.T) {
 
 	_, err := c.Push(t.Context(), kitChange())
 
-	checkFailure(t, err, "the tap's clone, "+c.Dir+", cloned afresh, won't reset: git clean -ffdx failed: warning: failed to remove Formula/: Permission denied", "")
+	checkFailure(t, err, "the tap's clone, "+c.Dir+", cloned afresh, won't reset: git clean -ffdx failed: warning: failed to remove Formula/: Permission denied",
+		"put right what git says, then remove "+c.Dir+", and press clones the tap again")
 	if clones := len(gitIn(t, m, filepath.Dir(c.Dir), 0)); clones != 1 {
 		t.Errorf("Push() cloned the tap %d times, want once: a fresh clone that won't reset isn't cloned again", clones)
 	}
@@ -170,14 +173,93 @@ func TestClone_AFetchThatFailsFailsAndKeepsTheClone(t *testing.T) {
 	if _, err := c.Push(t.Context(), writes("Formula/mint.rb", "class Mint < Formula\nend\n")); err != nil {
 		t.Fatal(err)
 	}
-	m.On(fakemac.Argv("git", "fetch"), fakemac.Gives(runner.Result{Code: 128, Stderr: "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"}))
+	m.On(fakemac.Argv("git", "fetch"), fakemac.Gives(runner.Result{Code: 128, Stderr: "ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known\nfatal: Could not read from remote repository.\n"}))
 	from := len(m.Commands())
 
 	_, err := c.Push(t.Context(), kitChange())
 
-	checkFailure(t, err, "git can't fetch the tap, git@github.com:example/homebrew-tap.git: git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.", "")
+	checkFailure(t, err, "git can't fetch the tap, git@github.com:example/homebrew-tap.git: ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known\nfatal: Could not read from remote repository.",
+		"should git say the clone itself is broken, remove "+c.Dir+", and press clones the tap again")
 	if !files.IsRegular(filepath.Join(c.Dir, "Formula", "mint.rb")) || len(gitIn(t, m, filepath.Dir(c.Dir), from)) != 0 {
 		t.Errorf("Push() with a fetch failing removed or cloned the clone again, want it kept: the network or the key failed, not the clone")
+	}
+}
+
+func TestClone_ACloneNotTheTapsOnceClonedAgainFails(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	c, _ := newClone(t, m)
+	if _, err := c.Push(t.Context(), writes("Formula/mint.rb", "class Mint < Formula\nend\n")); err != nil {
+		t.Fatal(err)
+	}
+	m.On(fakemac.Argv("git", "config", "--get", "remote.origin.url"), fakemac.Gives(runner.Result{Stdout: "git@github.com:example/other.git\n"}))
+	from := len(m.Commands())
+
+	_, err := c.Push(t.Context(), kitChange())
+
+	checkFailure(t, err,
+		"the tap's clone, "+c.Dir+", cloned again, isn't the tap's still: its origin is git@github.com:example/other.git, not git@github.com:example/homebrew-tap.git",
+		"remove "+c.Dir+", and press clones the tap again")
+	if got := gitIn(t, m, c.Dir, from); ranAny(got, "fetch", "checkout", "reset", "clean", "add", "commit", "push") {
+		t.Errorf("Push() of a clone not the tap's, cloned again, went on, running %q", got)
+	}
+	if clones := len(gitIn(t, m, filepath.Dir(c.Dir), from)); clones != 1 {
+		t.Errorf("Push() cloned the tap %d times, want once more", clones)
+	}
+}
+
+func TestClone_GitActsOnTheCloneAloneWhateverPressInherits(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	project := filepath.Join(m.Repo.Root, ".git")
+	m.Env = map[string]string{"GIT_DIR": project, "GIT_WORK_TREE": m.Repo.Root, "GIT_INDEX_FILE": filepath.Join(project, "index")}
+	c, _ := newClone(t, m)
+	head := m.Repo.Head
+
+	for _, text := range []string{kitFormula, strings.Replace(kitFormula, "1.2.3", "1.2.4", 1)} {
+		if outcome, err := c.Push(t.Context(), writes("Formula/kit.rb", text)); err != nil || outcome != taprepo.OutcomePushed {
+			t.Fatalf("Push() under a git hook's environment = %s, %v, want it pushed", outcome, err)
+		}
+	}
+
+	if got, _ := m.Tap.File("Formula/kit.rb"); !strings.Contains(got, "1.2.4") || m.Repo.Head != head {
+		t.Errorf("the tap's Formula/kit.rb =\n%s\nand the project's HEAD %s; want 1.2.4 pushed, and the project as it was, at %s", got, m.Repo.Head, head)
+	}
+	gitIn(t, m, filepath.Dir(c.Dir), 0)
+	gitIn(t, m, c.Dir, 0)
+}
+
+func TestClone_ACredentialGitCantAskForSaysSo(t *testing.T) {
+	t.Parallel()
+	const (
+		key    = "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository."
+		helper = "fatal: could not read Username for 'https://github.com': terminal prompts disabled"
+		cant   = ": git wants a credential, and can't ask for one, as press gives it no terminal: "
+		agent  = "load the tap's SSH key into the agent, as ssh-add --apple-use-keychain ~/.ssh/<key> does"
+		setup  = "set a credential helper that answers for the tap's host, as gh auth setup-git does"
+	)
+	tests := []struct {
+		name     string
+		failing  string
+		said     string
+		wantWhat string
+		wantFix  string
+	}{
+		{name: "a clone, over SSH", failing: "clone", said: key, wantWhat: "git can't clone the tap, git@github.com:example/homebrew-tap.git" + cant + key, wantFix: agent},
+		{name: "a fetch, over HTTPS", failing: "fetch", said: helper, wantWhat: "git can't fetch the tap, git@github.com:example/homebrew-tap.git" + cant + helper, wantFix: setup},
+		{name: "a listing of its HEAD", failing: "ls-remote", said: key, wantWhat: "git can't reach the tap, git@github.com:example/homebrew-tap.git" + cant + key, wantFix: agent},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			c, _ := newClone(t, m)
+			m.On(fakemac.Argv("git", tt.failing), fakemac.Gives(runner.Result{Code: 128, Stderr: tt.said + "\n"}))
+
+			_, err := c.Push(t.Context(), kitChange())
+
+			checkFailure(t, err, tt.wantWhat, tt.wantFix)
+		})
 	}
 }
 
@@ -221,14 +303,14 @@ func TestReach_IsTheTapsDefaultBranchReadingNothingElse(t *testing.T) {
 	m := fakemac.New(t, t.TempDir())
 	m.Tap.Branch = "trunk"
 
-	branch, err := taprepo.Reach(t.Context(), m, m.Tap.URL)
+	branch, err := taprepo.Reach(t.Context(), m, tap(m))
 
 	if err != nil || branch != "trunk" {
 		t.Errorf("Reach() = %q, %v, want trunk", branch, err)
 	}
 	want := [][]string{{"git", "ls-remote", "--symref", m.Tap.URL, "HEAD"}}
-	if got := m.Argvs(""); !slices.EqualFunc(got, want, slices.Equal) {
-		t.Errorf("Reach() ran %q, want %q", got, want)
+	if got := m.Argvs(""); !slices.EqualFunc(got, want, slices.Equal) || !slices.Equal(m.Commands()[0].Withhold, elsewhere) {
+		t.Errorf("Reach() ran %q, withholding %q; want %q, withholding %q", got, m.Commands()[0].Withhold, want, elsewhere)
 	}
 }
 
@@ -236,6 +318,7 @@ func TestReach_Refusals(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string
+		url      string
 		answer   runner.Result
 		wantWhat string
 		wantFix  string
@@ -244,6 +327,12 @@ func TestReach_Refusals(t *testing.T) {
 			name:     "a tap git can't reach",
 			answer:   runner.Result{Code: 128, Stderr: "fatal: Could not read from remote repository.\n"},
 			wantWhat: "git can't reach the tap, git@github.com:example/homebrew-tap.git: fatal: Could not read from remote repository.",
+		},
+		{
+			name:     "a tap whose URL holds a token",
+			url:      "https://someone:secret@git.example.com/example/homebrew-tap.git",
+			answer:   runner.Result{Code: 128, Stderr: "fatal: repository 'https://git.example.com/example/homebrew-tap.git/' not found\n"},
+			wantWhat: "git can't reach the tap, https://git.example.com/example/homebrew-tap.git: fatal: repository 'https://git.example.com/example/homebrew-tap.git/' not found",
 		},
 		{
 			name:     "an empty tap",
@@ -257,8 +346,10 @@ func TestReach_Refusals(t *testing.T) {
 			t.Parallel()
 			m := fakemac.New(t, t.TempDir())
 			m.On(fakemac.Argv("git", "ls-remote"), fakemac.Gives(tt.answer))
+			to := tap(m)
+			to.URL = cmp.Or(tt.url, to.URL)
 
-			_, err := taprepo.Reach(t.Context(), m, m.Tap.URL)
+			_, err := taprepo.Reach(t.Context(), m, to)
 
 			checkFailure(t, err, tt.wantWhat, tt.wantFix)
 		})

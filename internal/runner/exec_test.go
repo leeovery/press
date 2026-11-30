@@ -62,6 +62,21 @@ func TestExec_CleanEnvGivesOnlyTheCommandsEnv(t *testing.T) {
 	}
 }
 
+func TestExec_ACommandWithholdsWhatItNamesOfTheRunnersEnvironment(t *testing.T) {
+	t.Parallel()
+	e := runner.Exec{Env: append(helperEnv(t), "RUNNER_TEST_A=from-exec", "RUNNER_TEST_B=from-exec", "RUNNER_TEST_C=from-exec")}
+	c := helper(t, "report", "RUNNER_TEST_A", "RUNNER_TEST_B", "RUNNER_TEST_C")
+	c.Withhold = []string{"RUNNER_TEST_A", "RUNNER_TEST_B"}
+	c.Env = []string{"RUNNER_TEST_B=from-the-command"}
+
+	res := e.Run(t.Context(), c)
+
+	want := "RUNNER_TEST_A unset\nRUNNER_TEST_B=from-the-command\nRUNNER_TEST_C=from-exec\n"
+	if got := res.Stdout; res.Code != 0 || got != want {
+		t.Errorf("Run(report), withholding A and B, setting B = %d, %q (stderr %q), want 0, %q", res.Code, got, res.Stderr, want)
+	}
+}
+
 func TestExec_WithoutInputStdinIsEmpty(t *testing.T) {
 	t.Parallel()
 

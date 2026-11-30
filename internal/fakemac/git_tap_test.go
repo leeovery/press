@@ -19,7 +19,7 @@ func gitIn(t *testing.T, m *fakemac.Mac, dir string, args ...string) runner.Resu
 func cloned(t *testing.T, m *fakemac.Mac) string {
 	t.Helper()
 	dir := filepath.Join(t.TempDir(), "homebrew-tap")
-	if res := gitIn(t, m, filepath.Dir(dir), "clone", m.Tap.URL, dir); !res.OK() {
+	if res := gitIn(t, m, filepath.Dir(dir), "clone", "--origin", "origin", m.Tap.URL, dir); !res.OK() {
 		t.Fatalf("git clone = %+v", res)
 	}
 	return dir
@@ -122,6 +122,65 @@ func TestTap_LsRemoteNamesItsDefaultBranch(t *testing.T) {
 
 	if want := "ref: refs/heads/trunk\tHEAD\n" + m.Tap.Tip().ID + "\tHEAD\n"; !res.OK() || res.Stdout != want {
 		t.Errorf("git ls-remote --symref = %+v, want %q", res, want)
+	}
+}
+
+func TestTap_GitActsOnTheRepositoryItsEnvironmentNames(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	dir := cloned(t, m)
+	m.Env = map[string]string{"GIT_DIR": filepath.Join(m.Repo.Root, ".git"), "GIT_WORK_TREE": m.Repo.Root}
+	tests := []struct {
+		name string
+		c    runner.Command
+		want string
+	}{
+		{
+			name: "the hook's, inherited",
+			c:    runner.Command{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Dir: dir},
+			want: m.Repo.Root,
+		},
+		{
+			name: "the clone, withholding the hook's",
+			c:    runner.Command{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Dir: dir, Withhold: []string{"GIT_DIR", "GIT_WORK_TREE"}},
+			want: resolved(t, dir),
+		},
+		{
+			name: "the clone, its own given from anywhere",
+			c:    runner.Command{Name: "git", Args: []string{"rev-parse", "--show-toplevel"}, Env: []string{"GIT_DIR=" + filepath.Join(dir, ".git"), "GIT_WORK_TREE=" + dir}},
+			want: resolved(t, dir),
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if res := m.Run(t.Context(), tt.c); !res.OK() || res.Stdout != tt.want+"\n" {
+				t.Errorf("git rev-parse --show-toplevel = %+v, want %s", res, tt.want)
+			}
+		})
+	}
+}
+
+// resolved is path, its links resolved, as git names a repository's top.
+func resolved(t *testing.T, path string) string {
+	t.Helper()
+	got, err := filepath.EvalSymlinks(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return got
+}
+
+func TestTap_ACloneRefusesAnInheritedWorkTree(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	m.Env = map[string]string{"GIT_WORK_TREE": m.Repo.Root}
+	dir := filepath.Join(t.TempDir(), "homebrew-tap")
+
+	res := gitIn(t, m, filepath.Dir(dir), "clone", "--origin", "origin", m.Tap.URL, dir)
+
+	if want := "fatal: working tree '" + m.Repo.Root + "' already exists."; res.Code != 128 || res.Stderr != want {
+		t.Errorf("git clone with GIT_WORK_TREE inherited = %+v, want 128, %q", res, want)
 	}
 }
 

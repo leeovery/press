@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"strings"
 	"time"
 
 	"github.com/leeovery/press/internal/failure"
@@ -40,9 +41,14 @@ type File struct {
 // Tree is the clone's files as a try finds them.
 type Tree struct{ dir string }
 
-// Read is the file at path in the tap, and whether it holds one.
+// Read is the file at path in the tap, and whether it holds one. A path
+// through a symbolic link is refused.
 func (t Tree) Read(path string) (text string, found bool, err error) {
-	data, err := os.ReadFile(filepath.Join(t.dir, path))
+	full, err := within(t.dir, path)
+	if err != nil {
+		return "", false, err
+	}
+	data, err := os.ReadFile(full)
 	if errors.Is(err, fs.ErrNotExist) {
 		return "", false, nil
 	}
@@ -50,6 +56,43 @@ func (t Tree) Read(path string) (text string, found bool, err error) {
 		return "", false, fmt.Errorf("read the tap's %s: %w", path, err)
 	}
 	return string(data), true, nil
+}
+
+// within is the file at path, relative, in the clone dir, refusing a path
+// through a symbolic link the tap holds, as a file or a folder: press would
+// write where it leads, outside the clone, and git stage the link as it
+// was, so the tap would seem to hold the file already.
+func within(dir, path string) (string, error) {
+	full := dir
+	for part := range strings.SplitSeq(path, "/") {
+		full = filepath.Join(full, part)
+		info, err := os.Lstat(full)
+		if errors.Is(err, fs.ErrNotExist) {
+			return filepath.Join(dir, path), nil
+		}
+		if err != nil {
+			return "", fmt.Errorf("read the tap's %s: %w", path, err)
+		}
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return "", linked(dir, path, full)
+		}
+	}
+	return full, nil
+}
+
+// linked refuses path, in the clone dir, as link, a symbolic link, is the
+// file or one of its folders.
+func linked(dir, path, link string) error {
+	rel, err := filepath.Rel(dir, link)
+	if err != nil {
+		return fmt.Errorf("read the tap's %s: %w", path, err)
+	}
+	if rel == path {
+		return failure.Fail("the tap's "+path+" is a symbolic link, and press reads and writes a tap's files as themselves, never through one",
+			"replace the link in the tap with the file itself")
+	}
+	return failure.Fail("the tap's "+path+" is in "+rel+", a symbolic link, and press reads and writes a tap's files as themselves, never through one",
+		"replace the link in the tap with the folder itself")
 }
 
 // Outcome is what a push, or a dry run of one, came to. Its zero is none
@@ -98,7 +141,7 @@ func (c Clone) Push(ctx context.Context, ch Change) (Outcome, error) {
 		if err != nil || done != outcomeStaged {
 			return done, err
 		}
-		if _, err := runner.Must(ctx, c.r, c.git("commit", "-m", ch.Message), "git can't commit to the tap's clone"); err != nil {
+		if _, err := must(ctx, c.r, c.git("commit", "-m", ch.Message), "git can't commit to the tap's clone", ""); err != nil {
 			return outcomeStaged, err
 		}
 		behind, err := c.push(ctx, branch)
@@ -108,7 +151,7 @@ func (c Clone) Push(ctx context.Context, ch Change) (Outcome, error) {
 		case !behind:
 			return OutcomePushed, nil
 		case try == tries:
-			return outcomeStaged, failure.Failf("the tap, %s, moved on each of the %d times press pushed %s to it", c.URL, tries, ch.Path)
+			return outcomeStaged, failure.Failf("the tap, %s, moved on each of the %d times press pushed %s to it", c.shown, tries, ch.Path)
 		}
 		if err := wait(ctx, pause()); err != nil {
 			return outcomeStaged, err
@@ -125,13 +168,13 @@ func (c Clone) Diff(ctx context.Context, ch Change) (string, Outcome, error) {
 	if err != nil || done != outcomeStaged {
 		return "", done, err
 	}
-	res, err := runner.Must(ctx, c.r, c.git("diff", "--cached"), "git can't show what would change in the tap")
+	res, err := must(ctx, c.r, c.git("diff", "--cached", "--no-ext-diff", "--no-color"), "git can't show what would change in the tap", "")
 	if err != nil {
 		return "", outcomeStaged, err
 	}
 	why, err := c.resetTo(ctx, branch)
 	if err == nil && why != "" {
-		err = failure.Fail("the tap's clone, "+c.Dir+", won't reset: "+why, "")
+		err = failure.Fail("the tap's clone, "+c.Dir+", won't reset: "+why, c.removeIt())
 	}
 	return res.Stdout, OutcomeShown, err
 }
@@ -154,7 +197,7 @@ func (c Clone) stage(ctx context.Context, ch Change) (branch string, done Outcom
 	if err := c.write(ch.Path, f.Text); err != nil {
 		return "", outcomeStaged, err
 	}
-	if _, err := runner.Must(ctx, c.r, c.git("add", "--", ch.Path), "git can't stage the tap's "+ch.Path); err != nil {
+	if _, err := must(ctx, c.r, c.git("add", "--", ch.Path), "git can't stage the tap's "+ch.Path, ""); err != nil {
 		return "", outcomeStaged, err
 	}
 	why := "git can't compare the tap's " + ch.Path + " with what it holds"
@@ -167,12 +210,16 @@ func (c Clone) stage(ctx context.Context, ch Change) (branch string, done Outcom
 	case res.Code == 1:
 		return branch, outcomeStaged, nil
 	}
-	return "", outcomeStaged, failure.Failf("%s: %s", why, res.Both())
+	return "", outcomeStaged, gitFailed(why, "", res)
 }
 
-// write writes text, whole, as the file at path in the clone.
+// write writes text, whole, as the file at path in the clone, never
+// through a symbolic link.
 func (c Clone) write(path, text string) error {
-	full := filepath.Join(c.Dir, path)
+	full, err := within(c.Dir, path)
+	if err != nil {
+		return err
+	}
 	if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
 		return fmt.Errorf("write the tap's %s: %w", path, err)
 	}
@@ -189,7 +236,7 @@ var rejectedBehind = regexp.MustCompile(`(?m)^!\t[^\t]*\t\[rejected\] \((non-fas
 // push pushes HEAD to the tap's branch, reporting whether the tap rejected
 // it as behind its tip. Any other failure fails.
 func (c Clone) push(ctx context.Context, branch string) (behind bool, err error) {
-	why := "git can't push to the tap, " + c.URL
+	why := "git can't push to the tap, " + c.shown
 	res, err := runner.Try(ctx, c.r, c.git("push", "--porcelain", "origin", "HEAD:refs/heads/"+branch), why)
 	switch {
 	case err != nil:
@@ -199,7 +246,7 @@ func (c Clone) push(ctx context.Context, branch string) (behind bool, err error)
 	case rejectedBehind.MatchString(res.Stdout):
 		return true, nil
 	}
-	return false, failure.Failf("%s: %s", why, res.Both())
+	return false, gitFailed(why, "", res)
 }
 
 // pause is how long a push waits before it's tried again: a second or two,

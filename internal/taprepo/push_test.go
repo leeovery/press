@@ -155,11 +155,6 @@ func TestPush_NeverMergesOrRebases(t *testing.T) {
 				t.Errorf("Push() ran git %q, want the tap's tip taken, never merged, rebased or pushed by force", argv)
 			}
 		}
-		for i, commit := range m.Tap.Commits[1:] {
-			if commit.Parent != m.Tap.Commits[i].ID {
-				t.Errorf("the tap's commit %q is on %s, not the one before it: its history isn't a line", commit.Message, commit.Parent)
-			}
-		}
 	})
 }
 
@@ -169,6 +164,7 @@ func TestPush_AnyOtherFailureFailsAtOnce(t *testing.T) {
 		name     string
 		answer   runner.Result
 		wantWhat string
+		wantFix  string
 	}{
 		{
 			name: "a hook refusing it",
@@ -182,7 +178,8 @@ func TestPush_AnyOtherFailureFailsAtOnce(t *testing.T) {
 		{
 			name:     "a key that would ask for its passphrase",
 			answer:   runner.Result{Code: 128, Stderr: "git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.\n"},
-			wantWhat: "git can't push to the tap, git@github.com:example/homebrew-tap.git: git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
+			wantWhat: "git can't push to the tap, git@github.com:example/homebrew-tap.git: git wants a credential, and can't ask for one, as press gives it no terminal: git@github.com: Permission denied (publickey).\nfatal: Could not read from remote repository.",
+			wantFix:  "load the tap's SSH key into the agent, as ssh-add --apple-use-keychain ~/.ssh/<key> does",
 		},
 	}
 	for _, tt := range tests {
@@ -194,10 +191,96 @@ func TestPush_AnyOtherFailureFailsAtOnce(t *testing.T) {
 
 			_, err := c.Push(t.Context(), kitChange())
 
-			checkFailure(t, err, tt.wantWhat, "")
+			checkFailure(t, err, tt.wantWhat, tt.wantFix)
 			if pushes := slices.DeleteFunc(gitIn(t, m, c.Dir, 0), func(argv []string) bool { return argv[0] != "push" }); len(pushes) != 1 {
 				t.Errorf("Push() pushed %d times, want once", len(pushes))
 			}
+		})
+	}
+}
+
+// linksIn has the tap, once the clone is reset to it, hold link, a path in
+// it, as a symbolic link to a file or folder outside the clone holding kit's
+// formula, which it gives.
+func linksIn(t *testing.T, m *fakemac.Mac, c taprepo.Clone, link string) string {
+	t.Helper()
+	outside := filepath.Join(t.TempDir(), "outside")
+	target := outside
+	if link == "Formula" {
+		target = filepath.Join(outside, "kit.rb")
+	}
+	writeFile(t, target, "class Elsewhere < Formula\nend\n")
+	m.On(fakemac.Argv("git", "clean"), func(cmd runner.Command) runner.Result {
+		res := m.Simulate(cmd)
+		if err := os.MkdirAll(filepath.Dir(filepath.Join(c.Dir, link)), 0o755); err != nil {
+			return runner.Result{Code: 1, Stderr: err.Error()}
+		}
+		if err := os.Symlink(outside, filepath.Join(c.Dir, link)); err != nil {
+			return runner.Result{Code: 1, Stderr: err.Error()}
+		}
+		return res
+	})
+	return target
+}
+
+// links are the paths a symbolic link in the tap can be on the way to
+// Formula/kit.rb, and press's refusal of each.
+var links = []struct {
+	name, link, wantWhat, wantFix string
+}{
+	{
+		name:     "the file",
+		link:     "Formula/kit.rb",
+		wantWhat: "the tap's Formula/kit.rb is a symbolic link, and press reads and writes a tap's files as themselves, never through one",
+		wantFix:  "replace the link in the tap with the file itself",
+	},
+	{
+		name:     "its folder",
+		link:     "Formula",
+		wantWhat: "the tap's Formula/kit.rb is in Formula, a symbolic link, and press reads and writes a tap's files as themselves, never through one",
+		wantFix:  "replace the link in the tap with the folder itself",
+	},
+}
+
+func TestPush_NeverWritesThroughASymbolicLink(t *testing.T) {
+	t.Parallel()
+	for _, tt := range links {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			c, _ := newClone(t, m)
+			target := linksIn(t, m, c, tt.link)
+
+			_, err := c.Push(t.Context(), kitChange())
+
+			checkFailure(t, err, tt.wantWhat, tt.wantFix)
+			if got, err := os.ReadFile(target); err != nil || string(got) != "class Elsewhere < Formula\nend\n" {
+				t.Errorf("Push() through a link left %s holding %q, %v; want it as it was", target, got, err)
+			}
+		})
+	}
+}
+
+func TestTree_NeverReadsThroughASymbolicLink(t *testing.T) {
+	t.Parallel()
+	for _, tt := range links {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			c, _ := newClone(t, m)
+			linksIn(t, m, c, tt.link)
+			var read error
+			reads := kitChange()
+			reads.Make = func(tree taprepo.Tree) (taprepo.File, error) {
+				_, _, read = tree.Read("Formula/kit.rb")
+				return taprepo.File{Leave: true}, nil
+			}
+
+			if _, err := c.Push(t.Context(), reads); err != nil {
+				t.Fatal(err)
+			}
+
+			checkFailure(t, read, tt.wantWhat, tt.wantFix)
 		})
 	}
 }

@@ -71,8 +71,20 @@ func writes(path, text string) taprepo.Change {
 	}
 }
 
+// elsewhere are the variables that lead git to another repository than the
+// one it runs in, which the tap's git never inherits: those git clears
+// itself to run in another repository, and the namespace.
+var elsewhere = []string{
+	"GIT_DIR", "GIT_WORK_TREE", "GIT_IMPLICIT_WORK_TREE", "GIT_COMMON_DIR", "GIT_INDEX_FILE",
+	"GIT_OBJECT_DIRECTORY", "GIT_ALTERNATE_OBJECT_DIRECTORIES", "GIT_GRAFT_FILE", "GIT_SHALLOW_FILE",
+	"GIT_NO_REPLACE_OBJECTS", "GIT_REPLACE_REF_BASE", "GIT_PREFIX", "GIT_NAMESPACE",
+	"GIT_CONFIG", "GIT_CONFIG_PARAMETERS", "GIT_CONFIG_COUNT",
+}
+
 // gitIn is each git command run in dir from the from'th command on, its
-// argv; it fails the test for one run in the C locale's absence.
+// argv. It fails the test for one that runs other than on dir's repository
+// alone, in the C locale: inheriting none of what leads git elsewhere, and,
+// but for a clone, which makes it, naming dir's repository and work tree.
 func gitIn(t *testing.T, m *fakemac.Mac, dir string, from int) [][]string {
 	t.Helper()
 	var argvs [][]string
@@ -80,12 +92,21 @@ func gitIn(t *testing.T, m *fakemac.Mac, dir string, from int) [][]string {
 		if c.Name != "git" || c.Dir != dir {
 			continue
 		}
-		if !slices.Equal(c.Env, []string{"LC_ALL=C"}) {
-			t.Errorf("git %s ran with %q, want LC_ALL=C alone", strings.Join(c.Args, " "), c.Env)
+		env := []string{"LC_ALL=C"}
+		if c.Args[0] != "clone" {
+			env = append(env, "GIT_DIR="+filepath.Join(dir, ".git"), "GIT_WORK_TREE="+dir)
+		}
+		if !slices.Equal(c.Env, env) || !slices.Equal(c.Withhold, elsewhere) {
+			t.Errorf("git %s ran with %q, withholding %q; want %q, withholding %q", strings.Join(c.Args, " "), c.Env, c.Withhold, env, elsewhere)
 		}
 		argvs = append(argvs, c.Args)
 	}
 	return argvs
+}
+
+// cloneArgs are git's arguments that clone m's tap into c's folder.
+func cloneArgs(m *fakemac.Mac, c taprepo.Clone) []string {
+	return []string{"clone", "--origin", "origin", m.Tap.URL, c.Dir}
 }
 
 // ranAny reports whether a git command's first argument among argvs is

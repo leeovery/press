@@ -51,10 +51,10 @@ func CheckTap(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 			return nil, err
 		}
 	}
-	if _, err := taprepo.Reach(ctx, j.Runner, to.URL); err != nil {
+	if _, err := taprepo.Reach(ctx, j.Runner, to); err != nil {
 		return nil, err
 	}
-	return []job.Finding{{Label: "tap", Text: to.URL + ", " + f.does()}}, nil
+	return []job.Finding{{Label: "tap", Text: to.Shown() + ", " + f.does()}}, nil
 }
 
 // accountTap is the account's tap, which a project shipping out needs.

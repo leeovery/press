@@ -38,6 +38,10 @@ type Command struct {
 	// CleanEnv.
 	Env      []string
 	CleanEnv bool
+	// Withhold names variables the command doesn't inherit from the
+	// runner's environment, as a Withholder leaves them out of every
+	// command's; its own Env may set them still.
+	Withhold []string
 	// Input is the program's standard input; without it, /dev/null. It's
 	// never logged.
 	Input string

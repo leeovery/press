@@ -6,6 +6,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"errors"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
@@ -199,6 +200,9 @@ func write(t *testing.T, path, text string) {
 	}
 }
 
+// untold opens what press says of a failure once the release is uploaded.
+const untold = "the release is uploaded, but the tap isn't told: "
+
 // checkFailure checks err is a failure of kind, what and fix.
 func checkFailure(t *testing.T, err error, kind failure.Kind, what, fix string) {
 	t.Helper()
@@ -358,7 +362,7 @@ func TestTell_TheTokenInTheOtherFolderIsRefused(t *testing.T) {
 	err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 	checkFailure(t, err, failure.KindFailed,
-		"the tap's Casks/kit.rb is in the way: the tap holds kit as a cask, so it can't take it as a formula too; the release is uploaded",
+		untold+"the tap's Casks/kit.rb is in the way: the tap holds kit as a cask, so it can't take it as a formula too",
 		"remove Casks/kit.rb from the tap, if kit is no longer a cask; then run press upload 1.2.3 again")
 	if _, found := r.m.Tap.File("Formula/kit.rb"); found {
 		t.Error("Tell() pushed kit's formula beside its cask")
@@ -430,7 +434,10 @@ func TestTell_APushRedoneAfterARejectionPatchesTheFreshFile(t *testing.T) {
 
 func TestTell_AFailureSaysTheReleaseIsUploadedAndHowToFinish(t *testing.T) {
 	t.Parallel()
-	const again = "run press upload 1.2.3 again"
+	const (
+		again   = "run press upload 1.2.3 again"
+		schema2 = "or ship the next version on schema 2, with a template (docs/phase-2-plan.md §2.4, §2.6)"
+	)
 	tests := []struct {
 		name     string
 		project  string
@@ -444,28 +451,28 @@ func TestTell_AFailureSaysTheReleaseIsUploadedAndHowToFinish(t *testing.T) {
 			name:     "a fetch failing",
 			project:  kit2,
 			fetch:    runner.Result{Code: 128, Stderr: "git@github.com: Permission denied (publickey).\n"},
-			wantWhat: "git can't fetch the tap, git@github.com:example/homebrew-tap.git: git@github.com: Permission denied (publickey).; the release is uploaded",
-			wantFix:  again,
+			wantWhat: untold + "git can't fetch the tap, git@github.com:example/homebrew-tap.git: git wants a credential, and can't ask for one, as press gives it no terminal: git@github.com: Permission denied (publickey).",
+			wantFix:  "load the tap's SSH key into the agent, as ssh-add --apple-use-keychain ~/.ssh/<key> does; then " + again,
 		},
 		{
 			name:     "a push a hook refuses",
 			project:  kit2,
 			push:     runner.Result{Code: 1, Stdout: "To git@github.com:example/homebrew-tap.git\n!\tHEAD:refs/heads/main\t[remote rejected] (protected branch hook declined)\n"},
-			wantWhat: "git can't push to the tap, git@github.com:example/homebrew-tap.git: To git@github.com:example/homebrew-tap.git\n!\tHEAD:refs/heads/main\t[remote rejected] (protected branch hook declined); the release is uploaded",
+			wantWhat: untold + "git can't push to the tap, git@github.com:example/homebrew-tap.git: To git@github.com:example/homebrew-tap.git\n!\tHEAD:refs/heads/main\t[remote rejected] (protected branch hook declined)",
 			wantFix:  again,
 		},
 		{
 			name:     "a schema 1 tag whose tap has no file to patch",
 			project:  kit1,
-			wantWhat: "the tap, git@github.com:example/homebrew-tap.git, has no Formula/kit.rb for press to patch; the release is uploaded",
-			wantFix:  "move kit to schema 2, with the tap's file as its template (docs/phase-2-plan.md §2.4, §2.6); then " + again,
+			wantWhat: untold + "the tap, git@github.com:example/homebrew-tap.git, has no Formula/kit.rb for press to patch",
+			wantFix:  "add Formula/kit.rb to the tap by hand, then run press upload 1.2.3 again, which patches it; " + schema2,
 		},
 		{
 			name:     "a schema 1 tap file of another shape",
 			project:  kit1,
 			tapFile:  strings.Replace(v1Formula, "  homepage", "  version \"1.2.1\"\n  homepage", 1),
-			wantWhat: `the tap's Formula/kit.rb doesn't patch: it has 2 lines '  version "…"', not one; the release is uploaded`,
-			wantFix:  "move kit to schema 2, with the tap's file as its template (docs/phase-2-plan.md §2.4, §2.6); then " + again,
+			wantWhat: untold + `the tap's Formula/kit.rb doesn't patch: it has 2 lines '  version "…"', not one`,
+			wantFix:  "put Formula/kit.rb right in the tap by hand, then run press upload 1.2.3 again, which patches it; " + schema2,
 		},
 	}
 	for _, tt := range tests {
@@ -498,7 +505,7 @@ func TestTell_AnotherReleaseHoldingTheCloneSaysHowToFinish(t *testing.T) {
 	err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
 	checkFailure(t, err, failure.KindFailed,
-		"another press run, process 77, holds "+r.clone()+"; the release is uploaded",
+		untold+"another press run, process 77, holds "+r.clone(),
 		"run again once it ends; then run press upload 1.2.3 again")
 	for _, c := range r.m.Commands() {
 		if c.Dir == r.clone() || slices.Contains(c.Args, "clone") {
@@ -519,7 +526,7 @@ func TestTell_AnInterruptSaysTheReleaseIsUploaded(t *testing.T) {
 
 	err := release.Tell(ctx, r.j, told(t, r.kept))
 
-	checkFailure(t, err, failure.KindInterrupted, "interrupted telling the tap; the release is uploaded", "run press upload 1.2.3 again")
+	checkFailure(t, err, failure.KindInterrupted, untold+"press was interrupted", "run press upload 1.2.3 again")
 	if code := failure.ExitCode(err); code != 130 {
 		t.Errorf("ExitCode(Tell()) = %d, want 130", code)
 	}
@@ -576,6 +583,39 @@ func TestTell_DryRunShowsTheDiffAndPushesNothing(t *testing.T) {
 	if len(r.m.Tap.Commits) != commits || len(pushes(r.m)) != 0 {
 		t.Errorf("Tell() under --dry-run pushed %d times, want nothing pushed", len(pushes(r.m)))
 	}
+	if _, err := os.Stat(filepath.Join(r.clone(), "Formula", "kit.rb")); !os.IsNotExist(err) {
+		t.Errorf("Tell() under --dry-run left Formula/kit.rb in the clone: %v; want the clone reset to the tap", err)
+	}
+	if got := r.m.Run(t.Context(), cloneGit(r, "diff", "--cached", "--quiet")); !got.OK() {
+		t.Errorf("git diff --cached --quiet in the clone after --dry-run = %+v, want nothing staged", got)
+	}
+}
+
+// cloneGit is git with args on press's clone of the tap, as press runs it.
+func cloneGit(r *keptRelease, args ...string) runner.Command {
+	return runner.Command{Name: "git", Args: args, Dir: r.clone(), Env: []string{"GIT_DIR=" + filepath.Join(r.clone(), ".git"), "GIT_WORK_TREE=" + r.clone()}}
+}
+
+func TestTell_HoldsTheCloneWhileItPushes(t *testing.T) {
+	t.Parallel()
+	r := newRelease(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
+	var held string
+	r.m.On(fakemac.Argv("git", "push"), func(c runner.Command) runner.Result {
+		data, err := os.ReadFile(r.clone() + ".lock")
+		held = fmt.Sprintf("%s, %v", data, err)
+		return r.m.Simulate(c)
+	})
+
+	if err := release.Tell(t.Context(), r.j, told(t, r.kept)); err != nil {
+		t.Fatalf("Tell() error = %v", err)
+	}
+
+	if want := "4242, <nil>"; held != want {
+		t.Errorf("as Tell() pushed, %s.lock held %s; want it held by this run, %s", r.clone(), held, want)
+	}
+	if _, err := os.Stat(r.clone() + ".lock"); !os.IsNotExist(err) {
+		t.Errorf("Tell() left %s.lock once it ended: %v; want the clone let go", r.clone(), err)
+	}
 }
 
 func removeKept(t *testing.T, r *keptRelease, name string) {
@@ -625,7 +665,8 @@ func TestTell_ADryRunsFailureIsItsOwn(t *testing.T) {
 
 	err := release.Tell(t.Context(), r.j, told(t, r.kept))
 
-	checkFailure(t, err, failure.KindFailed, "git can't fetch the tap, git@github.com:example/homebrew-tap.git: fatal: unable to access the tap", "")
+	checkFailure(t, err, failure.KindFailed, "git can't fetch the tap, git@github.com:example/homebrew-tap.git: fatal: unable to access the tap",
+		"should git say the clone itself is broken, remove "+r.clone()+", and press clones the tap again")
 }
 
 func TestTell_NothingToTellWithoutATapOutput(t *testing.T) {

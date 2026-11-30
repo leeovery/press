@@ -3,10 +3,12 @@ package config
 import (
 	"errors"
 	"io/fs"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strings"
 )
 
@@ -63,6 +65,12 @@ const tokenPlaceholder = "{token}"
 // readTap reads [tap]: its file's paths Formula/{token}.rb and
 // Casks/{token}.rb, unless given.
 func readTap(t table) *Tap {
+	for _, key := range t.keys() {
+		if slices.Contains(oldTapKeys, key) {
+			t.d.failFix(`replace them with url = "<the tap's git URL>", as url = "git@github.com:owner/homebrew-tap.git"`,
+				"%s is gone: press pushes to the tap itself, from its own clone, so [tap] takes the tap's git URL", t.name(key))
+		}
+	}
 	t.only("url", "formula", "cask")
 	return &Tap{
 		URL:     t.str("url"),
@@ -71,8 +79,12 @@ func readTap(t table) *Tap {
 	}
 }
 
-// check refuses a tap git can't clone, or press can't name its clone of, and
-// a file's path that isn't one in the tap, holding the token once.
+// oldTapKeys are [tap]'s keys from when press dispatched the tap's workflow.
+var oldTapKeys = []string{"repo", "workflow", "event"}
+
+// check refuses a tap git can't clone, or press can't name its clone of, a
+// file's path that isn't one in the tap, holding the token once, and a
+// formula's path that is a cask's.
 func (t Tap) check(d *doc) {
 	if !tapURLRule.MatchString(t.URL) && !path.IsAbs(t.URL) {
 		d.fail("tap.url must be a URL git clones: git@<host>:<path>, ssh://<host>/<path>, https://<host>/<path>, or an absolute path")
@@ -83,6 +95,10 @@ func (t Tap) check(d *doc) {
 	}
 	checkTapPath(d, "tap.formula", t.Formula)
 	checkTapPath(d, "tap.cask", t.Cask)
+	if strings.EqualFold(t.Formula, t.Cask) {
+		d.failFix("give casks a folder of their own, as Casks/"+tokenPlaceholder+".rb",
+			"tap.formula and tap.cask must name different files, as a Mac reads them: both are %s", t.Cask)
+	}
 }
 
 // checkTapPath refuses key's path, p, where it isn't relative, inside the
@@ -108,9 +124,23 @@ func (t Tap) File(kind TapKind, token string) string {
 // Name is the tap's name, which names press's clone of it: its URL's last
 // part, without .git, as homebrew-tap.
 func (t Tap) Name() string {
-	url := strings.TrimRight(t.URL, "/")
-	last := url[strings.LastIndexAny(url, "/:")+1:]
+	u := strings.TrimRight(t.URL, "/")
+	last := u[strings.LastIndexAny(u, "/:")+1:]
 	return strings.TrimSuffix(last, ".git")
+}
+
+// Shown is the tap's URL as press says it, ShownURL.
+func (t Tap) Shown() string { return ShownURL(t.URL) }
+
+// ShownURL is a git URL, u, as press says it: a URL's user and password,
+// which may hold a token, left out. A git@host:path's user is no secret.
+func ShownURL(u string) string {
+	parsed, err := url.Parse(u)
+	if err != nil || parsed.Scheme == "" || parsed.User == nil {
+		return u
+	}
+	parsed.User = nil
+	return parsed.String()
 }
 
 // LoadAccount reads account.toml in the config folder dir, its ~/ paths read

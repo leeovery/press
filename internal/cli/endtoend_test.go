@@ -234,7 +234,7 @@ func TestUpload_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 			name:     "the tap moving on at each push",
 			wantCode: 1,
 			wantShown: []string{
-				"press: the tap, git@github.com:example/homebrew-tap.git, moved on each of the 5 times press pushed Formula/kit.rb to it; the release is uploaded",
+				"press: the release is uploaded, but the tap isn't told: the tap, git@github.com:example/homebrew-tap.git, moved on each of the 5 times press pushed Formula/kit.rb to it",
 				"fix: run press upload 1.2.3 again",
 			},
 		},
@@ -243,7 +243,7 @@ func TestUpload_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 			stopAfter: 500 * time.Millisecond,
 			wantCode:  130,
 			wantShown: []string{
-				"press: interrupted telling the tap; the release is uploaded",
+				"press: the release is uploaded, but the tap isn't told: press was interrupted",
 				"fix: run press upload 1.2.3 again",
 			},
 		},
@@ -274,6 +274,32 @@ func TestUpload_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 			})
 		})
 	}
+}
+
+func TestUpload_GitsOwnWordsEndWhatPressShows(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		projectNamed(t, "kit", 2).on(t, b)
+		preparedAndTagged(t, b)
+		b.m.On(fakemac.Argv("git", "push"), fakemac.Gives(runner.Result{
+			Code:   1,
+			Stdout: "To git@github.com:example/homebrew-tap.git\n!\tHEAD:refs/heads/main\t[remote rejected] (pre-receive hook declined)\n",
+			Stderr: "error: failed to push some refs to 'git@github.com:example/homebrew-tap.git'\n",
+		}))
+
+		code, _, stderr := b.press(t.Context(), "upload", "1.2.3")
+
+		want := strings.Join([]string{
+			"press: the release is uploaded, but the tap isn't told: git can't push to the tap, git@github.com:example/homebrew-tap.git: To git@github.com:example/homebrew-tap.git",
+			"!\tHEAD:refs/heads/main\t[remote rejected] (pre-receive hook declined)",
+			"error: failed to push some refs to 'git@github.com:example/homebrew-tap.git'",
+			"fix: run press upload 1.2.3 again",
+		}, "\n")
+		if got := shown(stderr); code != 1 || got != want {
+			t.Errorf("press upload 1.2.3, its push refused = %d, showing\n%s\nwant 1, showing\n%s", code, got, want)
+		}
+	})
 }
 
 func TestUpload_RunAgainItReplacesNothingAndTellsTheTapWhatsServed(t *testing.T) {
@@ -375,7 +401,7 @@ func uploadsToTheTap(kept string) []string {
 		"gh api 'repos/{owner}/{repo}/releases/tags/v1.2.3'",
 		"gh release upload v1.2.3 " + kept + "/kit_1.2.3_checksums.txt " + kept + "/kit_1.2.3_darwin_arm64.tar.gz " + kept + "/kit_1.2.3_darwin_amd64.tar.gz",
 		"gh api 'repos/{owner}/{repo}/releases/tags/v1.2.3'",
-		"git clone git@github.com:example/homebrew-tap.git ~/cache/taps/homebrew-tap",
+		"git clone --origin origin git@github.com:example/homebrew-tap.git ~/cache/taps/homebrew-tap",
 		"git fetch --prune origin",
 		"git ls-remote --symref origin HEAD",
 		"git checkout --force -B main refs/remotes/origin/main",

@@ -78,6 +78,10 @@ type Mac struct {
 	// folder.
 	Missing []string
 	Found   map[string]string
+	// Env is the environment each command inherits, but what it
+	// withholds: as a git hook's GIT_DIR, which leads git to the hook's
+	// repository, whatever folder it runs in.
+	Env map[string]string
 
 	mu        sync.Mutex // guards calls, overrides, packed and withheld
 	calls     []runner.Command

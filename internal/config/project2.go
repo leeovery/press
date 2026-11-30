@@ -15,13 +15,13 @@ var slugRule = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 // tagRule is what a tag pattern holds beside {version}.
 var tagRule = regexp.MustCompile(`^[A-Za-z0-9._/-]*$`)
 
-// The names schema 2 keeps for itself: the project's config, which a release
-// never changes between the build and the tag, and the cache's folder of the
-// taps' clones, which no project's cache folder may be.
-const (
-	configFile = ".press.toml"
-	tapsFolder = "taps"
-)
+// configFile is the project's config, which a release never changes
+// between the build and the tag.
+const configFile = ".press.toml"
+
+// TapsFolder is the cache's folder of press's clones of the taps, which no
+// project's cache folder may be.
+const TapsFolder = "taps"
 
 // IsToken reports whether token can name a tap's file: lower-case letters,
 // digits and dashes, starting with a letter or digit, as Homebrew names a
@@ -47,8 +47,8 @@ func loadSchema2(d *doc, root table) (Project, error) {
 		d.fail("press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)")
 	}
 	checkName(d, r.Name)
-	if strings.EqualFold(r.Name, tapsFolder) {
-		d.failFix("give the project another name", "name can't be %s: press keeps its clones of the taps in the cache's %s folder", r.Name, tapsFolder)
+	if strings.EqualFold(r.Name, TapsFolder) {
+		d.failFix("give the project another name", "name can't be %s: press keeps its clones of the taps in the cache's %s folder", r.Name, TapsFolder)
 	}
 	checkPaths(d, "worktree_include", r.WorktreeInclude)
 	checkProcess(d, r.Project)

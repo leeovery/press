@@ -238,7 +238,7 @@ func (u uploader) sayBuildAgain(why string) error {
 	if err != nil || path == "" {
 		return err
 	}
-	j.Log.Sayf("Would push %s at %s, with the rebuilt release's sums, to the tap, %s.", path, j.Version, to.URL)
+	j.Log.Sayf("Would push %s at %s, with the rebuilt release's sums, to the tap, %s.", path, j.Version, to.Shown())
 	return nil
 }
 

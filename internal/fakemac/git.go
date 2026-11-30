@@ -14,6 +14,33 @@ import (
 	"github.com/leeovery/press/internal/runner"
 )
 
+// getenv is the variable name as c runs with it: c's own, else the Mac's,
+// but where c withholds it.
+func (m *Mac) getenv(c runner.Command, name string) string {
+	for _, kv := range slices.Backward(c.Env) {
+		if value, ok := strings.CutPrefix(kv, name+"="); ok {
+			return value
+		}
+	}
+	if slices.Contains(c.Withhold, name) {
+		return ""
+	}
+	return m.Env[name]
+}
+
+// gitFolder is the folder of the repository git, run as c, acts on: the
+// work tree GIT_WORK_TREE names, else GIT_DIR's folder, else the folder it
+// runs in.
+func (m *Mac) gitFolder(c runner.Command) string {
+	if tree := m.getenv(c, "GIT_WORK_TREE"); tree != "" {
+		return tree
+	}
+	if dir := m.getenv(c, "GIT_DIR"); dir != "" {
+		return filepath.Dir(dir)
+	}
+	return c.Dir
+}
+
 // Repo is the Mac's git repository.
 type Repo struct {
 	t testing.TB
@@ -108,9 +135,10 @@ func (r *Repo) resolve(ref string) (string, bool) {
 // git simulates git in the repository, and on the tap and its clones by
 // the tap's simulation.
 func (m *Mac) git(c runner.Command) runner.Result {
-	if len(c.Args) > 0 && m.Tap.takes(c) {
+	if len(c.Args) > 0 && m.Tap.takes(m, c) {
 		return m.Tap.git(m, c)
 	}
+	c.Dir = m.gitFolder(c)
 	r := m.Repo
 	args := c.Args
 	switch {

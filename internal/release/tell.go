@@ -84,22 +84,29 @@ func tellOnce(ctx context.Context, j *job.Job, out config.TapOutput, r Told) err
 }
 
 // untold is err, met once the release is uploaded and before the tap took
-// it: it says so, and that press upload, run again, finishes the release.
-// An interrupt stays one.
+// it: it says so first, so what git said ends it, and that press upload,
+// run again, finishes the release, but where err's fix says how. An
+// interrupt stays one.
 func untold(j *job.Job, err error) error {
-	again := uploadAgain(j)
-	kind, what, fix := failure.KindFailed, err.Error(), again
+	kind, what, fix := failure.KindFailed, err.Error(), uploadAgain(j)
 	if e, ok := errors.AsType[*failure.Error](err); ok {
 		kind = e.Kind
-		if e.Fix != "" {
-			fix = e.Fix + "; then " + again
+		switch {
+		case errors.Is(err, errFinishedByHand):
+			fix = e.Fix
+		case e.Fix != "":
+			fix = e.Fix + "; then " + fix
 		}
 	}
 	if isInterrupt(err) && kind != failure.KindInterrupted {
-		kind, what = failure.KindInterrupted, "interrupted telling the tap"
+		kind, what = failure.KindInterrupted, "press was interrupted"
 	}
-	return &failure.Error{Kind: kind, What: what + "; the release is uploaded", Fix: fix, Err: err}
+	return &failure.Error{Kind: kind, What: "the release is uploaded, but the tap isn't told: " + what, Fix: fix, Err: err}
 }
+
+// errFinishedByHand marks a failure that press upload, run again as things
+// are, meets again: its fix says how to finish the release.
+var errFinishedByHand = errors.New("the release is finished by hand")
 
 // uploadAgain is the fix that finishes the release of j: the tap, holding
 // the file already, is left as it is.
@@ -203,19 +210,26 @@ func (t *teller) ensureNotTheOtherKind(tree taprepo.Tree) error {
 
 // nothingToPatch is the tap holding no file for a schema 1 tag to patch.
 func (t *teller) nothingToPatch() error {
-	return failure.Fail(
-		fmt.Sprintf("the tap, %s, has no %s for press to patch", t.tap.URL, t.path),
-		fmt.Sprintf("move %s to schema 2, with the tap's file as its template (docs/phase-2-plan.md §2.4, §2.6)", t.j.Project.Name),
-	)
+	return t.byHand(fmt.Sprintf("the tap, %s, has no %s for press to patch", t.tap.Shown(), t.path), "add "+t.path+" to the tap", nil)
 }
 
 // patch is current, the tap's schema 1 file, patched.
 func (t *teller) patch(current string) (string, error) {
 	patched, err := tap.Patch(t.out, current, t.values)
 	if err != nil {
-		return "", prefixed("the tap's "+t.path+" doesn't patch", err)
+		return "", t.byHand("the tap's "+t.path+" doesn't patch: "+err.Error(), "put "+t.path+" right in the tap", err)
 	}
 	return patched, nil
+}
+
+// byHand is what, a schema 1 tag's file in the tap that press can't patch,
+// as err says: press upload, run again, reads the tag's schema 1 config, so
+// it fails again till what does says is done by hand; else the next
+// version ships on schema 2.
+func (t *teller) byHand(what, does string, err error) error {
+	fix := fmt.Sprintf("%s by hand, then run press upload %s again, which patches it; "+
+		"or ship the next version on schema 2, with a template (docs/phase-2-plan.md §2.4, §2.6)", does, t.j.Version)
+	return &failure.Error{Kind: failure.KindFailed, What: what, Fix: fix, Err: errors.Join(errFinishedByHand, err)}
 }
 
 // push pushes the file to the tap, saying how it went.
@@ -226,9 +240,9 @@ func (t *teller) push(ctx context.Context) error {
 	}
 	switch outcome {
 	case taprepo.OutcomePushed:
-		t.j.Log.Sayf("Pushed %s at %s to the tap, %s.", t.path, t.j.Version, t.tap.URL)
+		t.j.Log.Sayf("Pushed %s at %s to the tap, %s.", t.path, t.j.Version, t.tap.Shown())
 	case taprepo.OutcomeHeld:
-		t.j.Log.Sayf("The tap, %s, holds %s at %s already.", t.tap.URL, t.path, t.j.Version)
+		t.j.Log.Sayf("The tap, %s, holds %s at %s already.", t.tap.Shown(), t.path, t.j.Version)
 	case taprepo.OutcomeLeft, taprepo.OutcomeShown:
 	}
 	return nil
@@ -242,12 +256,12 @@ func (t *teller) show(ctx context.Context) error {
 	}
 	switch outcome {
 	case taprepo.OutcomeShown:
-		t.j.Log.Sayf("Would push %s at %s to the tap, %s, changing:", t.path, t.j.Version, t.tap.URL)
+		t.j.Log.Sayf("Would push %s at %s to the tap, %s, changing:", t.path, t.j.Version, t.tap.Shown())
 		for line := range strings.Lines(diff) {
 			t.j.Log.Say("    " + strings.TrimRight(line, "\n"))
 		}
 	case taprepo.OutcomeHeld:
-		t.j.Log.Sayf("The tap, %s, holds %s at %s already, so there's nothing to push.", t.tap.URL, t.path, t.j.Version)
+		t.j.Log.Sayf("The tap, %s, holds %s at %s already, so there's nothing to push.", t.tap.Shown(), t.path, t.j.Version)
 	case taprepo.OutcomeLeft, taprepo.OutcomePushed:
 	}
 	return nil

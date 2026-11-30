@@ -153,6 +153,26 @@ func TestTap_NameIsTheURLsLastPartWithoutGit(t *testing.T) {
 	}
 }
 
+func TestTap_ShownLeavesOutAURLsUserAndPassword(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ url, want string }{
+		{url: "https://someone:secret@git.example.com/example/homebrew-tap.git", want: "https://git.example.com/example/homebrew-tap.git"},
+		{url: "https://token@git.example.com/example/homebrew-tap.git", want: "https://git.example.com/example/homebrew-tap.git"},
+		{url: "ssh://git@github.com/example/homebrew-tap.git", want: "ssh://github.com/example/homebrew-tap.git"},
+		{url: "https://github.com/example/homebrew-tap.git", want: "https://github.com/example/homebrew-tap.git"},
+		{url: "git@github.com:example/homebrew-tap.git", want: "git@github.com:example/homebrew-tap.git"},
+		{url: "/Users/someone/smoke/homebrew-smoke.git", want: "/Users/someone/smoke/homebrew-smoke.git"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			t.Parallel()
+			if got := (config.Tap{URL: tt.url}).Shown(); got != tt.want {
+				t.Errorf("Tap{URL: %s}.Shown() = %s, want %s", tt.url, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoadAccount_DefaultsWhatItCan(t *testing.T) {
 	t.Parallel()
 	home, dir := t.TempDir(), t.TempDir()
@@ -209,10 +229,13 @@ func TestLoadAccount_ConfigTomlAloneSaysItIsThePythonPresss(t *testing.T) {
 func TestLoadAccount_Refusals(t *testing.T) {
 	t.Parallel()
 	const (
-		url   = "tap.url must be a URL git clones: git@<host>:<path>, ssh://<host>/<path>, https://<host>/<path>, or an absolute path"
-		token = "put {token} where the output's token goes, as Formula/{token}.rb"
-		inTap = "give it relative, inside the tap, with no .. and no glob"
+		url    = "tap.url must be a URL git clones: git@<host>:<path>, ssh://<host>/<path>, https://<host>/<path>, or an absolute path"
+		token  = "put {token} where the output's token goes, as Formula/{token}.rb"
+		inTap  = "give it relative, inside the tap, with no .. and no glob"
+		gone   = "is gone: press pushes to the tap itself, from its own clone, so [tap] takes the tap's git URL"
+		urlFix = `replace them with url = "<the tap's git URL>", as url = "git@github.com:owner/homebrew-tap.git"`
 	)
+	oldTap := strings.Split(account, "[tap]")[0] + "[tap]\nrepo = \"example/homebrew-tools\"\nworkflow = \"write-formula.yml\"\nevent = \"write-formula\"\n"
 	tests := []struct {
 		name     string
 		text     string
@@ -234,9 +257,12 @@ func TestLoadAccount_Refusals(t *testing.T) {
 		{name: "an absolute path in the tap", text: strings.Replace(account, `"Formula/tools/{token}.rb"`, `"/Formula/{token}.rb"`, 1), wantWhat: "tap.formula is /Formula/{token}.rb, which isn't a path inside the tap", wantFix: inTap},
 		{name: "a path climbing out of the tap", text: strings.Replace(account, `"Casks/{token}.rb"`, `"Casks/../../{token}.rb"`, 1), wantWhat: "tap.cask is Casks/../../{token}.rb, which isn't a path inside the tap", wantFix: inTap},
 		{name: "a glob in the tap", text: strings.Replace(account, `"Casks/{token}.rb"`, `"Casks/*/{token}.rb"`, 1), wantWhat: "tap.cask is Casks/*/{token}.rb, which isn't a path inside the tap", wantFix: inTap},
-		{name: "the tap's repo of old", text: account + "repo = \"example/homebrew-tools\"\n", wantWhat: "unknown key tap.repo"},
-		{name: "the tap's workflow of old", text: account + "workflow = \"write-formula.yml\"\n", wantWhat: "unknown key tap.workflow"},
-		{name: "the tap's event of old", text: account + "event = \"write-formula\"\n", wantWhat: "unknown key tap.event"},
+		{name: "the tap's repo of old", text: account + "repo = \"example/homebrew-tools\"\n", wantWhat: "tap.repo " + gone, wantFix: urlFix},
+		{name: "the tap's workflow of old", text: account + "workflow = \"write-formula.yml\"\n", wantWhat: "tap.workflow " + gone, wantFix: urlFix},
+		{name: "the tap's event of old", text: account + "event = \"write-formula\"\n", wantWhat: "tap.event " + gone, wantFix: urlFix},
+		{name: "the tap of old, with no url", text: oldTap, wantWhat: "tap.repo " + gone, wantFix: urlFix},
+		{name: "a formula's path a cask's", text: strings.Replace(account, `"Formula/tools/{token}.rb"`, `"Casks/{token}.rb"`, 1), wantWhat: "tap.formula and tap.cask must name different files, as a Mac reads them: both are Casks/{token}.rb", wantFix: "give casks a folder of their own, as Casks/{token}.rb"},
+		{name: "a formula's path a cask's but for case", text: strings.Replace(account, `"Formula/tools/{token}.rb"`, `"casks/{token}.rb"`, 1), wantWhat: "tap.formula and tap.cask must name different files, as a Mac reads them: both are Casks/{token}.rb", wantFix: "give casks a folder of their own, as Casks/{token}.rb"},
 		{name: "a relative key", text: strings.Replace(account, `"~/keys/AuthKey_KEY1234567.p8"`, `"AuthKey.p8"`, 1), wantWhat: "app_store_connect.key must be an absolute path, or one from ~/"},
 		{name: "no issuer", text: strings.Replace(account, "issuer = \"00000000-0000-0000-0000-000000000000\"\n", "", 1), wantWhat: "app_store_connect.issuer is required"},
 		{name: "no team", text: strings.Replace(account, "team = \"ABCDE12345\"\n", "", 1), wantWhat: "apple.team is required"},

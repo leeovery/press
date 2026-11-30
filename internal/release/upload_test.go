@@ -542,7 +542,7 @@ func TestUpload_PassesTellsErrorThroughUnwrapped(t *testing.T) {
 	j, _ := uploadJob(t, m, releaseKit)
 	keepRelease(t, j, fakemac.Commit, "built")
 	m.Releases.Make("v1.2.3")
-	still := &failure.Error{Kind: failure.KindWaiting, What: "the tap's run is still going; the release is uploaded", Fix: "gh run watch follows it"}
+	still := &failure.Error{Kind: failure.KindInterrupted, What: "the release is uploaded, but the tap isn't told: press was interrupted", Fix: "run press upload 1.2.3 again"}
 	tell := func(context.Context, *job.Job, release.Told) error { return still }
 
 	err := release.Upload(t.Context(), j, tell, (&rebuilder{t: t}).rebuild)
