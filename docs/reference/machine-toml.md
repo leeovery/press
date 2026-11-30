@@ -18,7 +18,7 @@ cache = "~/Library/Caches/press"
 logs = "~/Library/Logs/press"
 
 [fixes]
-signing = "Ask IT to reissue the signing keychain."
+signing = "ask IT to reissue the signing keychain"
 ```
 
 Every value here but `password_file` and `[fixes]` is the default.
@@ -84,7 +84,8 @@ press prunes a log, and a kept release, once it's over 30 days old.
 | `app_store_connect` | string | none | Said after a failure with the App Store Connect key |
 
 press shows each on the `fix:` line of the failure, so a Mac can point at the way it's set up.
-A closing full stop is dropped.
+Where press has a fix of its own, yours follows it after a semicolon, so write it as a clause in
+lower case. A closing full stop is dropped.
 
 ## Related
 
