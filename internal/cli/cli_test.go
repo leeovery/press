@@ -165,17 +165,23 @@ func TestRun_EveryVerbsHelpFits80Columns(t *testing.T) {
 
 func TestRun_EachVerbNeedsTheAccountsConfig(t *testing.T) {
 	t.Parallel()
+	var lines [][]string
 	for _, verb := range verbs[:len(verbs)-1] {
-		t.Run(verb, func(t *testing.T) {
+		args := []string{verb}
+		if verb == "run" {
+			args = append(args, "prepare")
+		}
+		if needsVersion[verb] {
+			args = append(args, "1.2.3")
+		}
+		lines = append(lines, args)
+	}
+	// A version a verb may leave out, given and good, reaches the config too.
+	lines = append(lines, []string{"check", "1.2.3"}, []string{"archive", "1.2.3"})
+	for _, args := range lines {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
-			args := []string{verb}
-			if verb == "run" {
-				args = append(args, "prepare")
-			}
-			if needsVersion[verb] {
-				args = append(args, "1.2.3")
-			}
 
 			code, stdout, stderr := runIn(t.Context(), t, home, args...)
 
@@ -208,6 +214,8 @@ func TestRun_AVersionIsRefusedBeforeAnyConfigIsRead(t *testing.T) {
 		{args: []string{"check", "next"}, wantWhat: "next isn't a version, as 1.2.3 or 1.2.3-check"},
 		{args: []string{"archive", "1.2.3.4"}, wantWhat: "1.2.3.4 isn't a version, as 1.2.3 or 1.2.3-check"},
 		{args: []string{"tap", "1"}, wantWhat: "1 isn't a version, as 1.2.3 or 1.2.3-check"},
+		{args: []string{"run", "1.2.3"}, wantWhat: "1.2.3 is a version, and press run takes a workflow first", wantFix: "name the workflow first, as press run prepare 1.2.3"},
+		{args: []string{"run", "1.2.3", "prepare"}, wantWhat: "1.2.3 is a version, and press run takes a workflow first", wantFix: "name the workflow first, as press run prepare 1.2.3"},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {

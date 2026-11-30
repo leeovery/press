@@ -223,7 +223,7 @@ func TestLoadAccount_ConfigTomlAloneSaysItIsThePythonPresss(t *testing.T) {
 
 	configRefusal(t, err,
 		dir+" has config.toml, the Python press's config, and no account.toml",
-		"press 2 reads account.toml and machine.toml (https://github.com/leeovery/press/blob/main/docs/reference/account-toml.md)")
+		"press 2 reads account.toml and machine.toml (https://github.com/leeovery/press/blob/main/docs/configuration.md)")
 }
 
 func TestLoadAccount_Refusals(t *testing.T) {

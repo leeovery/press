@@ -1,12 +1,15 @@
 package config
 
 import (
+	"cmp"
 	"errors"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
 	"strings"
+
+	"github.com/leeovery/press/internal/failure"
 )
 
 // variableRule is an environment variable's name.
@@ -33,6 +36,19 @@ type Fixes struct {
 	// AppStoreConnect is said after any failure reading or signing in with
 	// the App Store Connect key.
 	AppStoreConnect string
+}
+
+// SigningFix is what puts the signing keychain right: given, machine.toml's
+// [fixes] signing, else the page that sets one up.
+func SigningFix(given string) string {
+	return cmp.Or(given, "set the signing keychain up as "+failure.Doc("signing-keychain.md")+" says")
+}
+
+// KeyFix is what puts right an App Store Connect key press can't read:
+// given, machine.toml's [fixes] app_store_connect, else the page that sets
+// one up.
+func KeyFix(given string) string {
+	return cmp.Or(given, "set the App Store Connect key up as "+failure.Doc("app-store-connect-key.md")+" says")
 }
 
 // LoadMachine reads machine.toml in the config folder dir, its ~/ paths read

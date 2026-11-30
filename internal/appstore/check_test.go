@@ -133,7 +133,7 @@ func TestCheck_AKeyCodesignCantUseFailsPointingToTheKitStep(t *testing.T) {
 
 	refusedWith(t, err,
 		"codesign can't use the Apple Development: Someone (FGHIJ67890) key in the signing keychain (errSecInternalComponent): its partition list likely doesn't let codesign use it with no dialog, which a session over SSH can't show",
-		"security set-key-partition-list lets it. "+signingFix)
+		"security set-key-partition-list lets it; "+signingFix)
 }
 
 func TestCheck_ReadsTheCheckoutWithItsWorktreeFiles(t *testing.T) {
@@ -252,7 +252,7 @@ func TestCheck_Refusals(t *testing.T) {
 				m.Keychain.Identities = append(m.Keychain.Identities, fakemac.Identity{SHA1: fakemac.LoginDevelopmentSHA1, Name: fakemac.DevelopmentName, Team: fakemac.Team})
 			},
 			wantWhat: "the signing keychain has 2 valid Apple Development identities, and press signs with one",
-			wantFix:  "remove all but one from it. " + signingFix,
+			wantFix:  "remove all but one from it; " + signingFix,
 		},
 		{
 			name: "an app App Store Connect doesn't have",

@@ -14,7 +14,6 @@ import (
 	"github.com/leeovery/press/internal/appstore"
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
-	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/logs"
 	"github.com/leeovery/press/internal/process"
@@ -176,7 +175,7 @@ func (t tables) holding(ctx context.Context, j *job.Job, blocks []config.Block) 
 			err = s.Run(ctx, j)
 		}
 		if err != nil {
-			return err
+			return built(j, err)
 		}
 	}
 	return nil
@@ -351,14 +350,14 @@ func (t tables) step(ctx context.Context, j *job.Job, b config.Block) error {
 		return err
 	}
 	if !s.Holds {
-		return s.Run(ctx, j)
+		return built(j, s.Run(ctx, j))
 	}
 	release, err := j.Work.Take(j.Holds, j.PID, j.Alive, j.Log.Say)
 	if err != nil {
 		return err
 	}
 	defer release()
-	return s.Run(ctx, j)
+	return built(j, s.Run(ctx, j))
 }
 
 // stepOf is the block b as t runs it, its rebuild t's.
@@ -423,7 +422,7 @@ func (t tables) alone(ctx context.Context, j *job.Job, b config.Block) error {
 	}
 	state, err := j.Work.Load()
 	if err != nil {
-		return err
+		return built(j, err)
 	}
 	j.Version = state.Version
 	if err := openLog(j, logs.AnnounceHeader, ""); err != nil {
@@ -498,9 +497,6 @@ func inFolder(ctx context.Context, j *job.Job, b config.Block) error {
 // the checkout's, its state saying what's built.
 func builtProject(j *job.Job) error {
 	if j.Project.Route() == config.RouteAppStore {
-		if !files.IsRegular(j.Work.StateFile) {
-			return nothingBuilt(j)
-		}
 		return nil
 	}
 	path := filepath.Join(j.Work.Tree, configFile)
@@ -520,9 +516,18 @@ func builtProject(j *job.Job) error {
 }
 
 // nothingBuilt refuses j's block, with nothing built in the work folder,
-// saying how j's route builds it.
+// saying how j's process, else its route's blocks, build it.
 func nothingBuilt(j *job.Job) error {
 	return failure.Fail("nothing is built in "+j.Work.Root, j.Builds("<version>")+" builds it")
+}
+
+// built is err, met running a block of j, with nothing built said as
+// nothingBuilt says it.
+func built(j *job.Job, err error) error {
+	if errors.Is(err, work.ErrNothingBuilt) {
+		return nothingBuilt(j)
+	}
+	return err
 }
 
 // buildable readies j to run b, a block that builds, alone: the commit
@@ -596,7 +601,7 @@ func builtVersion(j *job.Job) error {
 	}
 	state, err := j.Work.Load()
 	if err != nil {
-		return err
+		return built(j, err)
 	}
 	if state.Version != j.Version {
 		return failure.Fail(

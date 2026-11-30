@@ -12,8 +12,6 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf16"
-
-	"github.com/leeovery/press/internal/failure"
 )
 
 // State is what a build hands the verbs after it, in state.json: what was
@@ -49,11 +47,16 @@ type stateJSON struct {
 	Included    map[string]string `json:"included"`
 }
 
-// Load reads the state of what's built, refusing a folder where nothing is.
+// ErrNothingBuilt is a work folder with nothing built in it: how to build
+// it is the route's and the process's to say, so the pipeline says it.
+var ErrNothingBuilt = errors.New("nothing is built")
+
+// Load reads the state of what's built, refusing a folder where nothing is
+// with ErrNothingBuilt.
 func (f Folder) Load() (State, error) {
 	data, err := os.ReadFile(f.StateFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return State{}, failure.Fail("nothing is built in "+f.Root, "press build <version> builds it")
+		return State{}, fmt.Errorf("%w in %s", ErrNothingBuilt, f.Root)
 	}
 	if err != nil {
 		return State{}, fmt.Errorf("read what's built: %w", err)

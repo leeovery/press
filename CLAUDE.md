@@ -18,6 +18,8 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
 
 - `docs/design/design.md` holds the decisions; `docs/design/phase-2-plan.md` is the build plan
   the Go press follows, slice by slice. Where this file and the plan differ, this file says why.
+  The plan quotes messages citing itself and `DESIGN.md`: press's messages cite neither, as
+  users have no records, but point at the user docs through `failure.Doc`.
 - Go style is the go-* skills in `.claude/skills` (go-architecture, go-actions, go-errors,
   go-types, go-interfaces, go-concurrency, go-testing, go-quality), installed with agntc
   (`.agntc/manifest.json`). Follow them in every change. Where the plan disagrees with a skill,
@@ -37,7 +39,8 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
 - `internal/cli`: the cobra commands, their flags and arguments, each calling `cli.Verbs`; the
   one renderer of errors (`Show`); the help, written by hand to fit 80 columns.
 - `internal/failure`: typed errors (`failure.Error{Kind, What, Fix, Err}`) and `ExitCode`, the one
-  table of exit codes: 0 done, 1 failed, 2 usage, 3 config, 4 waiting, 130 interrupted.
+  table of exit codes: 0 done, 1 failed, 2 usage, 3 config, 4 waiting, 130 interrupted; `Doc`,
+  the address of a user docs page a fix points at, each page it names checked to be in `docs/`.
 - `internal/logs`: the run's transcript, every line said to stderr and the run's log; pruning.
 - `internal/runner`: the one place a process starts (`Command`, `Result`, `Runner`, `Withholder`,
   `Exec`, `WithLog`, `Must`); `internal/runner/runnertest` is its scripted fake for unit tests.

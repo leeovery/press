@@ -314,6 +314,18 @@ func TestRun_AWorkflowThatDoesntBuildWorksOnWhatsBuilt(t *testing.T) {
 	}
 }
 
+func TestRun_AnAppStoreWorkflowWithNothingArchivedSaysHowToArchive(t *testing.T) {
+	t.Parallel()
+	project := strings.Replace(ferry, "process = \"ios-app\"\n", "", 1) + "\n[workflows]\nprepare = [\"archive\"]\nfinish = [\"keep\"]\n"
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, project, nil)
+	j.Version = "1.2.3"
+
+	err := pipeline.Run(t.Context(), j, "finish")
+
+	refusedWith(t, err, "nothing is built in "+work.New(j.Machine.Cache, "Ferry").Root, "press run prepare <version>, then press run finish <version>, builds it")
+}
+
 func TestRun_AWorkflowOnWhatsBuiltRefusesATagWhoseConfigTagsTheVersionOtherwise(t *testing.T) {
 	t.Parallel()
 	project := withWorkflows(kit, "prepare = [\"build\", \"sign\", \"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\npublish = [\"verify\", \"github-release\", \"tap\"]\n")

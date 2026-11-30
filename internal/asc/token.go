@@ -1,7 +1,6 @@
 package asc
 
 import (
-	"cmp"
 	"crypto/ecdsa"
 	"crypto/elliptic"
 	"crypto/rand"
@@ -14,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
 )
 
@@ -85,31 +85,25 @@ func (c *Client) sign(now time.Time) (string, error) {
 	return signed + "." + encode(sig), nil
 }
 
-// keyFix is what puts right a key press can't read: machine.toml's fix,
-// else the page setting the key up.
-func (c *Client) keyFix() string {
-	return cmp.Or(c.Fix, "set the App Store Connect key up as "+failure.Doc("app-store-connect-key.md")+" says")
-}
-
 // signingKey is the key's .p8: a P-256 private key in PKCS#8, as App Store
 // Connect gives it.
 func (c *Client) signingKey() (*ecdsa.PrivateKey, error) {
 	path := c.Key.Path
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, &failure.Error{What: "there's no App Store Connect key to read at " + path, Fix: c.keyFix(), Err: err}
+		return nil, &failure.Error{What: "there's no App Store Connect key to read at " + path, Fix: config.KeyFix(c.Fix), Err: err}
 	}
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "PRIVATE KEY" {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: it holds no PEM private key", c.keyFix())
+		return nil, failure.Fail(path+" isn't an App Store Connect key: it holds no PEM private key", config.KeyFix(c.Fix))
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: "+err.Error(), c.keyFix())
+		return nil, failure.Fail(path+" isn't an App Store Connect key: "+err.Error(), config.KeyFix(c.Fix))
 	}
 	key, isEC := parsed.(*ecdsa.PrivateKey)
 	if !isEC || key.Curve != elliptic.P256() {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: it isn't a P-256 key, which ES256 signs with", c.keyFix())
+		return nil, failure.Fail(path+" isn't an App Store Connect key: it isn't a P-256 key, which ES256 signs with", config.KeyFix(c.Fix))
 	}
 	return key, nil
 }

@@ -24,11 +24,10 @@ const (
 	processPause = 30 * time.Second
 )
 
-// Upload is the testflight block: it uploads the kept build of j's release
-// to App Store Connect, for TestFlight, then waits on Apple's processing of
-// it. Where what's kept
-// doesn't fit a schema 2 release's tag, rebuild builds the tag again in a
-// worktree first; a schema 1 release's is refused, as it's archived from a
+// Upload is the testflight block: it uploads j's kept release to App Store
+// Connect, for TestFlight, then waits on Apple's processing of it. Where
+// what's kept doesn't fit a schema 2 release's tag, rebuild builds the tag
+// again in a worktree first; a schema 1 release's is refused, as it's archived from a
 // checkout of its tag. A build Apple has already is waited on, never sent
 // again. Upload holds no work folder: rebuild takes it.
 func Upload(ctx context.Context, j *job.Job, rebuild job.StepFunc) error {

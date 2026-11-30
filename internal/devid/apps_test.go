@@ -180,10 +180,9 @@ func TestBuild_HandsAnEmbeddedAppToEmbed(t *testing.T) {
 
 func TestBuild_AFailedEmbeddingFailsTheBuild(t *testing.T) {
 	t.Parallel()
-	m := fakemac.New(t, t.TempDir())
-	bundling(m, exampleApp)
-	j, _ := buildable(t, m, strings.Replace(example, `identifier = "com.example.app"`, "identifier = \"com.example.app\"\nembed = \"app.zip\"", 1))
-	unsigned := errors.New("codesign couldn't sign Example.app")
+	m := switchboardMac(t)
+	j, _ := buildable(t, m, switchboard)
+	unsigned := errors.New("codesign couldn't sign Switchboard.app")
 	refusal := func(context.Context, *job.Job, config.App, string) error { return unsigned }
 
 	if err := devid.Build(t.Context(), j, refusal); !errors.Is(err, unsigned) {

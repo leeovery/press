@@ -203,7 +203,7 @@ func noAccount(dir, path string) error {
 	if _, err := os.Stat(filepath.Join(dir, "config.toml")); err == nil {
 		return configError(
 			dir+" has config.toml, the Python press's config, and no account.toml",
-			"press 2 reads account.toml and machine.toml ("+failure.Doc("reference/account-toml.md")+")",
+			"press 2 reads account.toml and machine.toml ("+failure.Doc("configuration.md")+")",
 		)
 	}
 	return configError(

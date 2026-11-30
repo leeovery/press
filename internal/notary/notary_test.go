@@ -184,9 +184,10 @@ func TestReadable_WithNoFixOfMachinesPointsAtThePageSettingTheKeyUp(t *testing.T
 
 	err := n.Readable()
 
-	want := "set the App Store Connect key up as https://github.com/leeovery/press/blob/main/docs/app-store-connect-key.md says"
-	if e, ok := errors.AsType[*failure.Error](err); !ok || e.Fix != want {
-		t.Errorf("Readable() of a key that isn't there = %#v, want fix %q", err, want)
+	what := "there's no App Store Connect key to read at " + path
+	fix := "set the App Store Connect key up as https://github.com/leeovery/press/blob/main/docs/app-store-connect-key.md says"
+	if e, ok := errors.AsType[*failure.Error](err); !ok || e.What != what || e.Fix != fix {
+		t.Errorf("Readable() of a key that isn't there = %#v, want %q, fix %q", err, what, fix)
 	}
 }
 

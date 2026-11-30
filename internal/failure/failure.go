@@ -72,7 +72,7 @@ func Doc(page string) string {
 	return "https://github.com/leeovery/press/blob/main/docs/" + page
 }
 
-// JoinFixes is each fix given, as sentences of one fix: an empty one, as a
+// JoinFixes is each fix given, as clauses of one fix: an empty one, as a
 // Mac's machine.toml may leave a fix, is left out.
 func JoinFixes(fixes ...string) string {
 	var given []string
@@ -81,7 +81,7 @@ func JoinFixes(fixes ...string) string {
 			given = append(given, f)
 		}
 	}
-	return strings.Join(given, ". ")
+	return strings.Join(given, "; ")
 }
 
 // Failf is a failure worded as fmt.Errorf words it, wrapping what its %w

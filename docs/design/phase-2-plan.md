@@ -1,5 +1,7 @@
 # press phase 2: the build plan
 
+This plan and the other records moved to `docs/design/` on 30 Nov, `DESIGN.md` becoming `docs/design/design.md`. Messages and file lists quoted below are as they were when written; press's messages now point at the user docs.
+
 Phase 2 rebuilds press as a Go CLI as `leeovery/press`, public before its first release (slice P; Lee, 26 Nov): a new public repo takes that name, its history starting at F1's commit, and the old private repo is deleted (Lee, 28 Nov). The decisions are in `docs/design/design.md`, decisions 6 to 11, and this plan builds them. Decision 11 (Lee, 30 Nov) makes press building blocks, its process config: §9 builds it, and wins where §1 to §8 differ, each marked where it changes. Phase 1's names (`docs/design/phase-1.md`) are used exactly as they are:
 - `APPLE_SIGNING_PASSWORD`;
 - the signing keychain, `~/Library/Keychains/signing.keychain-db`;
@@ -162,7 +164,7 @@ These carry over from today's press:
 - In kit-config both live in `macbook/home/.config/press/`. Phase 1 (1.3.4) declares signing for the MacBook only, and the Studio is made from the MacBook's declarations.
 - **Call:** every file press reads carries `schema = 2`. A `.press.toml` without `schema` is schema 1. `account.toml` and `machine.toml` must say `schema = 2`.
   - Reason: one number names one generation of press's files, so nobody has to remember which file is on which count.
-- Go press never reads the old `~/.config/press/config.toml`. Finding it without `account.toml`, press fails with exit 3: "~/.config/press has config.toml, the Python press's config, and no account.toml: press 2 reads account.toml and machine.toml (docs/design/phase-2-plan.md §2.2, §2.3)."
+- Go press never reads the old `~/.config/press/config.toml`. Finding it without `account.toml`, press fails with exit 3: "~/.config/press has config.toml, the Python press's config, and no account.toml: press 2 reads account.toml and machine.toml (docs/phase-2-plan.md §2.2, §2.3)."
 
 ### 2.2 account.toml
 
@@ -294,7 +296,7 @@ A project is a set of outputs, built by declared builds, in one worktree model. 
 | | `template` | `packaging/homebrew/<token>.rb` | the formula, with placeholders (§2.6), read from the commit built |
 | `[output.cask]` | same two | | The tap file is `account.tap.cask` filled, `Casks/<token>.rb` by default. |
 | `[output.testflight]` | `internal_only` | `false` | ExportOptions' `testFlightInternalTestingOnly` |
-| `[output.mac_app_store]` | | | Reserved, refused for now: "press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (docs/design/design.md decision 6)." Exit 3. |
+| `[output.mac_app_store]` | | | Reserved, refused for now: "press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)." Exit 3. |
 
 **Rules,** each refused with exit 3 and its file and key named:
 - **Something to build:** a project builds something. Either apps or a binary with a `[package]`, which puts its archives on the GitHub release even with no tap output, or `[xcode]` with `[output.testflight]`.
@@ -333,7 +335,7 @@ Schema 1 is decoded strictly against today's keys, with today's checks and messa
 | (nothing) | `WorktreeInclude: nil` |
 
 - Every project's schema 1 file keeps working for new releases too, until its own migration PR (slice M). So this path is in daily use for weeks, not only for old tags. **§9 changes this:** schema 1 has no process, so `press run` refuses it, and the Python press releases a schema 1 project until it moves. The Go press still reads schema 1 for `press check`, each block run alone, and a rebuild of an old tag.
-- `press check` on a schema 1 file adds one line, `config  schema 1: its blocks run alone, as before; press run needs schema 2 (docs/design/phase-2-plan.md §9.2)`, and doesn't fail.
+- `press check` on a schema 1 file adds one line, `config  schema 1: its blocks run alone, as before; press run needs schema 2 (docs/phase-2-plan.md §9.2)`, and doesn't fail.
 
 ### 2.6 Tap templates
 
@@ -1054,7 +1056,7 @@ Within wave 2, the press slices touch disjoint files by construction. F2 creates
 - **Scope:**
   - `go.mod` (`module github.com/leeovery/press`, `go 1.27`, cobra, BurntSushi/toml), `cmd/press/main.go`, `internal/buildinfo`, `internal/failure`, `internal/logs`, `internal/runner`, `internal/runner/runnertest`, `internal/testguard`.
   - `internal/cli` with every verb, flag and argument of §1, each RunE calling an interface `cli.Verbs` that F1 implements with "isn't built yet" stubs.
-  - `scripts/test-isolated`, `scripts/isolation.sb`, `scripts/gate`, `scripts/gated` (inert paths: `README.md`, `CLAUDE.md`, `docs/design/design.md`, `CHANGELOG.md`, `.mint.toml`, `.press.toml`, `release`, `docs/*`, `packaging/*`), and `scripts/personal-data-scan`, copied from kit with its self-check and patterns from `PERSONAL_PATTERNS` or kit-config's `personal-patterns`.
+  - `scripts/test-isolated`, `scripts/isolation.sb`, `scripts/gate`, `scripts/gated` (inert paths: `README.md`, `CLAUDE.md`, `DESIGN.md`, `CHANGELOG.md`, `.mint.toml`, `.press.toml`, `release`, `docs/*`, `packaging/*`), and `scripts/personal-data-scan`, copied from kit with its self-check and patterns from `PERSONAL_PATTERNS` or kit-config's `personal-patterns`.
   - `.golangci.yml`, `.gitignore` (`/press`, `*.test`, `*.out`, `.claude/settings.local.json`, `.claude/worktrees/`).
   - `CLAUDE.md` covering: what press is, layout, seams (§3.2), test isolation (§3.3), gates, the error style, schema 1 frozen, nothing personal, releasing (§6).
   - `.claude/skills/go-*` and `.agntc/manifest.json`, copied from stitch at the same ref (v0.2.8).
@@ -1230,7 +1232,7 @@ diff_exclude = [
     '.claude/**',
     '.agntc/**',
     'CLAUDE.md',
-    'docs/design/design.md',
+    'DESIGN.md',
     'docs/**',
     'scripts/**',
     'packaging/**',
@@ -1879,7 +1881,7 @@ url = "git@github.com:example/homebrew-tap.git"
 | `press version`, `press help` | | As today. |
 
 **`press run`:**
-1. It needs a project whose config, at HEAD or the ref, is schema 2 with a process. Schema 1 fails, exit 3: "<file> is schema 1, which has no process: press run needs schema 2 (docs/design/phase-2-plan.md §9.2)". A schema 2 project with no process fails the same way, naming `process` and `[workflows]`.
+1. It needs a project whose config, at HEAD or the ref, is schema 2 with a process. Schema 1 fails, exit 3: "<file> is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)". A schema 2 project with no process fails the same way, naming `process` and `[workflows]`.
 2. A workflow the process lacks is a usage error, exit 2, naming the ones it has.
 3. The version is required, checked as today, and its tag is the project's `tag` filled. A ref is allowed only for a workflow that builds; for any other it's a usage error.
 4. The release's log opens, as today's verbs share it.

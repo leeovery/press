@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/leeovery/press/internal/version"
@@ -369,6 +370,17 @@ func checkAppStore(d *doc, p Project) {
 	}
 }
 
+// checkEmbedded refuses an embedded app with no binary to ship it inside,
+// which would ship nowhere: schema 1 reads it as the Python press did.
+func checkEmbedded(d *doc, apps []App, b *Binary) {
+	if b != nil {
+		return
+	}
+	if i := slices.IndexFunc(apps, func(a App) bool { return a.Embed != "" }); i >= 0 {
+		d.failFix(fmt.Sprintf("give a [binary] to embed it in, or take app[%d].embed out", i), "app[%d] is embedded, and there's no [binary] to ship it inside", i)
+	}
+}
+
 // checkDeveloperID refuses a Developer ID project that builds nothing, or
 // whose apps, binary, package or tap outputs break their rules.
 func checkDeveloperID(d *doc, r *project2) {
@@ -387,6 +399,7 @@ func checkDeveloperID(d *doc, r *project2) {
 		d.failFix("add [package], naming the archives they ship in", "package is required with apps or a binary")
 		return
 	}
+	checkEmbedded(d, r.Apps, r.Binary)
 	checkPackage(d, r.Package, r.Apps, r.Binary)
 	if f := r.Outputs.Formula; f != nil {
 		checkFormula(d, r.Package, r.Binary)

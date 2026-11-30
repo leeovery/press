@@ -72,6 +72,9 @@ func (v verbs) Check(ctx context.Context, call Call) error {
 }
 
 func (v verbs) Run(ctx context.Context, call Call) error {
+	if version.Check(call.Workflow) == nil {
+		return failure.Usage(call.Workflow+" is a version, and press run takes a workflow first", "name the workflow first, as press run prepare "+call.Workflow)
+	}
 	if err := version.Required("run "+call.Workflow, call.Version); err != nil {
 		return err
 	}

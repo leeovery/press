@@ -122,7 +122,7 @@ func TestBuild_ASignerOtherThanTheChecksFails(t *testing.T) {
 
 	refusedWith(t, err,
 		"Ferry.xcarchive is signed with another key than Apple Development: Someone (FGHIJ67890), which press check tried in the signing keychain: its certificate's SHA-1 is "+fakemac.LoginDevelopmentSHA1+", not "+fakemac.DevelopmentSHA1,
-		"keep that identity in the signing keychain, and no other of its name in any keychain, as Xcode can take one in its place. "+signingFix)
+		"keep that identity in the signing keychain, and no other of its name in any keychain, as Xcode can take one in its place; "+signingFix)
 	if archive := filepath.Join(j.Work.Dist, "Ferry.xcarchive"); exists(archive) || !out.has("Removed "+archive+", which press won't keep") {
 		t.Error("an archive another key signed is still there to keep, or its removal unsaid")
 	}

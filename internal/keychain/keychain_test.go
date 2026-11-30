@@ -336,7 +336,7 @@ func TestOne_Refusals(t *testing.T) {
 				{SHA1: "3333333333333333333333333333333333333333", Name: fakemac.DeveloperIDName, Team: fakemac.Team},
 			},
 			wantWhat: "the signing keychain has 2 valid Developer ID Application identities, and press signs with one",
-			wantFix:  "remove all but one from it. " + fix,
+			wantFix:  "remove all but one from it; " + fix,
 		},
 		{
 			name:       "another team's",
@@ -430,14 +430,14 @@ func TestTrySigning_ATimeoutMeansADialog(t *testing.T) {
 	t.Parallel()
 	trial(t, runner.Result{Code: runner.CodeTimedOut, Stderr: "codesign didn't finish within 30 seconds"},
 		"codesign didn't sign a trial copy with "+fakemac.DeveloperIDName+" within 30 seconds: macOS is likely asking on the Mac's screen to let codesign use the signing keychain's key",
-		"security set-key-partition-list lets it, with no dialog. "+fix)
+		"security set-key-partition-list lets it, with no dialog; "+fix)
 }
 
 func TestTrySigning_ALockedKeyMeansThePartitionList(t *testing.T) {
 	t.Parallel()
 	trial(t, runner.Result{Code: 1, Stderr: "/tmp/true: errSecInternalComponent"},
 		"codesign can't use the "+fakemac.DeveloperIDName+" key in the signing keychain (errSecInternalComponent): its partition list likely doesn't let codesign use it with no dialog, which a session over SSH can't show",
-		"security set-key-partition-list lets it. "+fix)
+		"security set-key-partition-list lets it; "+fix)
 }
 
 func TestTrySigning_AnyOtherFailureSaysWhatCodesignSaid(t *testing.T) {

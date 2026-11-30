@@ -61,7 +61,7 @@ func New(r runner.Runner, getenv func(string) string, m config.Machine, trial st
 		Path:             m.Keychain,
 		PasswordVariable: m.PasswordVariable,
 		PasswordFile:     m.PasswordFile,
-		Fix:              cmp.Or(m.Fixes.Signing, "set the signing keychain up as "+failure.Doc("signing-keychain.md")+" says"),
+		Fix:              config.SigningFix(m.Fixes.Signing),
 		TrialProgram:     trial,
 		r:                r,
 		getenv:           getenv,
