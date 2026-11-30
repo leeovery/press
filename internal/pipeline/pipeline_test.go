@@ -314,6 +314,18 @@ func TestRun_AWorkflowThatDoesntBuildWorksOnWhatsBuilt(t *testing.T) {
 	}
 }
 
+func TestRun_AnAppStoreWorkflowWithNothingArchivedSaysHowToArchive(t *testing.T) {
+	t.Parallel()
+	project := strings.Replace(ferry, "process = \"ios-app\"\n", "", 1) + "\n[workflows]\nprepare = [\"archive\"]\nfinish = [\"keep\"]\n"
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, project, nil)
+	j.Version = "1.2.3"
+
+	err := pipeline.Run(t.Context(), j, "finish")
+
+	refusedWith(t, err, "nothing is built in "+work.New(j.Machine.Cache, "Ferry").Root, "press run prepare <version>, then press run finish <version>, builds it")
+}
+
 func TestRun_AWorkflowOnWhatsBuiltRefusesATagWhoseConfigTagsTheVersionOtherwise(t *testing.T) {
 	t.Parallel()
 	project := withWorkflows(kit, "prepare = [\"build\", \"sign\", \"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\npublish = [\"verify\", \"github-release\", \"tap\"]\n")
@@ -467,13 +479,13 @@ func TestRun_Refusals(t *testing.T) {
 	}{
 		{
 			name: "schema 1", project: stitchV1, workflow: "prepare", version: "1.2.3", wantCode: 3,
-			wantWhat: "HEAD:.press.toml is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)",
-			wantFix:  "move it to schema 2, naming a process or writing [workflows]; or run its blocks alone, from press build <version>",
+			wantWhat: "HEAD:.press.toml is schema 1, which has no process: press run needs schema 2",
+			wantFix:  "move it to schema 2, naming a process or writing [workflows] (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md); or run its blocks alone, from press build <version>",
 		},
 		{
 			name: "no process", project: processless(kit), workflow: "prepare", version: "1.2.3", wantCode: 3,
 			wantWhat: "HEAD:.press.toml has no process, so press run has nothing to run",
-			wantFix:  `name one in processes.toml, as process = "go-tool", or write [workflows] of its own (docs/phase-2-plan.md §9.2)`,
+			wantFix:  `name one in processes.toml, as process = "go-tool", or write [workflows] of its own (https://github.com/leeovery/press/blob/main/docs/reference/processes-toml.md)`,
 		},
 		{
 			name: "a workflow the process lacks", project: kit, workflow: "ship", version: "1.2.3", wantCode: 2,
@@ -950,6 +962,16 @@ func TestAlone_NothingBuiltSaysHowToBuild(t *testing.T) {
 	refusedWith(t, err, "nothing is built in "+work.New(j.Machine.Cache, "kit").Root, "press build <version>, then each block on to press keep, builds it")
 }
 
+func TestAlone_NothingArchivedSaysHowToArchive(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, ferry, nil)
+
+	err := pipeline.Alone(t.Context(), j, config.BlockKeep)
+
+	refusedWith(t, err, "nothing is built in "+work.New(j.Machine.Cache, "Ferry").Root, "press archive <version>, then press keep, builds it")
+}
+
 func TestAlone_AFolderIsSignedInPlaceWithALogOfItsOwn(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
@@ -1367,7 +1389,7 @@ func TestCheck_ASchema1ConfigIsCheckedByItsRouteButTheTap(t *testing.T) {
 
 	for _, want := range []string{
 		"  config            schema 1 from HEAD, aaaaaaa: stitch for darwin/arm64, darwin/amd64",
-		"  config            schema 1: its blocks run alone, as before; press run needs schema 2 (docs/phase-2-plan.md §9.2)",
+		"  config            schema 1: its blocks run alone, as before; press run needs schema 2 (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)",
 		"  checkout          clean at aaaaaaa",
 		"  github            example/example, from origin",
 		"  notarytool        signs in with App Store Connect key KEY1234567",

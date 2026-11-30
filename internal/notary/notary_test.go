@@ -177,6 +177,20 @@ func TestReadable_SaysWhetherTheKeyIsntThereOrCantBeRead(t *testing.T) {
 	}
 }
 
+func TestReadable_WithNoFixOfMachinesPointsAtThePageSettingTheKeyUp(t *testing.T) {
+	t.Parallel()
+	path := filepath.Join(t.TempDir(), "AuthKey_KEY1234567.p8")
+	n := notary.Tool{Key: config.ASCKey{KeyID: fakemac.KeyID, Issuer: fakemac.Issuer, Path: path}}
+
+	err := n.Readable()
+
+	what := "there's no App Store Connect key to read at " + path
+	fix := "set the App Store Connect key up as https://github.com/leeovery/press/blob/main/docs/app-store-connect-key.md says"
+	if e, ok := errors.AsType[*failure.Error](err); !ok || e.What != what || e.Fix != fix {
+		t.Errorf("Readable() of a key that isn't there = %#v, want %q, fix %q", err, what, fix)
+	}
+}
+
 func TestWaitCommand_QuotesWhatAShellWouldSplit(t *testing.T) {
 	t.Parallel()
 	n := notary.Tool{Key: config.ASCKey{KeyID: "KEY1234567", Issuer: "00000000-0000-0000-0000-000000000000", Path: "/Users/someone/App Store/AuthKey_KEY1234567.p8"}}

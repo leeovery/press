@@ -105,7 +105,7 @@ func TestLoadMachine_Refusals(t *testing.T) {
 		{name: "relative cache", text: strings.Replace(machine, `"/Volumes/Work/press-cache"`, `"cache"`, 1), wantWhat: "folders.cache must be an absolute path, or one from ~/"},
 		{name: "another user's logs", text: strings.Replace(machine, `"~/Library/Logs/press"`, `"~logs"`, 1), wantWhat: "folders.logs must be an absolute path, or one from ~/"},
 		{name: "an empty fix", text: strings.Replace(machine, `app_store_connect = "kit secret sync writes it from 1Password."`, `app_store_connect = ""`, 1), wantWhat: "fixes.app_store_connect must be a string, not empty"},
-		{name: "no schema", text: strings.Replace(machine, "schema = 2\n", "", 1), wantWhat: "schema is required", wantFix: "machine.toml says schema = 2 at its top"},
+		{name: "no schema", text: strings.Replace(machine, "schema = 2\n", "", 1), wantWhat: "schema is required", wantFix: "add schema = 2 at the top of machine.toml"},
 		{name: "not TOML", text: "[signing\n", wantWhat: "isn't TOML: line 2: expected '.' or ']' to end table name, but got '\\n' instead"},
 	}
 	for _, tt := range tests {

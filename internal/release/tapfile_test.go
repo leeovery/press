@@ -92,7 +92,7 @@ func TestCheckTap_Refusals(t *testing.T) {
 			name:     "no template in the commit",
 			project:  kit2,
 			wantWhat: "HEAD has no packaging/homebrew/kit.rb, the template of the formula press pushes to the tap",
-			wantFix:  "commit the tap's Formula/kit.rb there, with placeholders (docs/phase-2-plan.md §2.6)",
+			wantFix:  "commit the tap's Formula/kit.rb there, with placeholders (https://github.com/leeovery/press/blob/main/docs/homebrew.md)",
 		},
 		{
 			name:     "a template that doesn't fill",
@@ -119,7 +119,7 @@ func TestCheckTap_Refusals(t *testing.T) {
 			name:     "a schema 1 name the tap takes no file for",
 			project:  strings.Replace(kit1, `name = "kit"`, `name = "Kit"`, 1),
 			wantWhat: "the tap takes no formula named Kit: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
-			wantFix:  "move the project to schema 2, naming its formula with output.formula.token (docs/phase-2-plan.md §2.4)",
+			wantFix:  "move the project to schema 2, naming its formula with output.formula.token (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)",
 		},
 		{
 			name:     "a tap git can't reach",

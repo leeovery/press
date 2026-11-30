@@ -37,7 +37,7 @@ const (
 	uploads = "apps/" + appID + "/buildUploads?filter[cfBundleVersion]=" + number + "&filter[cfBundleShortVersionString]=1.2.3&filter[platform]=IOS&fields[buildUploads]=cfBundleVersion,cfBundleShortVersionString,createdDate,state&limit=200"
 	// ascKeyFix is how press says to put right a key App Store Connect
 	// refuses.
-	ascKeyFix = "App Store Connect takes the key KEY1234567 only while it's active, and with access to the team's apps: see to it at https://appstoreconnect.apple.com/access/integrations/api. " + keyFix
+	ascKeyFix = "App Store Connect takes the key KEY1234567 only while it's active, and with access to the team's apps: see to it at https://appstoreconnect.apple.com/access/integrations/api; " + keyFix
 	// renumber is how press says to archive 1.2.3, its tag not yet made,
 	// again under a new build number.
 	renumber = "press run prepare 1.2.3 archives it again under a new build number, then press run publish 1.2.3 sends it"
@@ -228,7 +228,7 @@ func TestUpload_AnInvalidBuildWithNoReasonSaysWhereAppleGivesIt(t *testing.T) {
 
 		err := u.upload(t)
 
-		refusedWith(t, err, "App Store Connect refused "+what+" (INVALID) once it was uploaded, and its answer gives no reason", "Apple's email to the team says why. "+renumber)
+		refusedWith(t, err, "App Store Connect refused "+what+" (INVALID) once it was uploaded, and its answer gives no reason", "Apple's email to the team says why; "+renumber)
 	})
 }
 

@@ -1,6 +1,8 @@
 # press phase 2: the build plan
 
-Phase 2 rebuilds press as a Go CLI as `leeovery/press`, public before its first release (slice P; Lee, 26 Nov): a new public repo takes that name, its history starting at F1's commit, and the old private repo is deleted (Lee, 28 Nov). The decisions are in `DESIGN.md`, decisions 6 to 11, and this plan builds them. Decision 11 (Lee, 30 Nov) makes press building blocks, its process config: §9 builds it, and wins where §1 to §8 differ, each marked where it changes. Phase 1's names (`docs/phase-1.md`) are used exactly as they are:
+This plan and the other records moved to `docs/design/` on 30 Nov, `DESIGN.md` becoming `docs/design/design.md`. Messages and file lists quoted below are as they were when written; press's messages now point at the user docs.
+
+Phase 2 rebuilds press as a Go CLI as `leeovery/press`, public before its first release (slice P; Lee, 26 Nov): a new public repo takes that name, its history starting at F1's commit, and the old private repo is deleted (Lee, 28 Nov). The decisions are in `docs/design/design.md`, decisions 6 to 11, and this plan builds them. Decision 11 (Lee, 30 Nov) makes press building blocks, its process config: §9 builds it, and wins where §1 to §8 differ, each marked where it changes. Phase 1's names (`docs/design/phase-1.md`) are used exactly as they are:
 - `APPLE_SIGNING_PASSWORD`;
 - the signing keychain, `~/Library/Keychains/signing.keychain-db`;
 - kit's `apple-signing` step;
@@ -1418,7 +1420,7 @@ Lee, 26 Nov: press is public by its first release, so this comes before J. Lee, 
 - **Scope (Lee, 28 Nov, replacing the first scope):**
   - A new public repo takes `leeovery/press`, which the module path, the formula and the tap need. Its history starts at F1's commit, the Go press's first, and what came before is left out.
   - The old private repo is deleted, so the code, the notes and the history live in this one place: never a separate repo for notes (Lee).
-  - The notes stay in press, cleaned, and nothing moves to kit-config: `DESIGN.md`, `docs/phase-1*.md`, `docs/secrets-rename.md` and `tools/`. Every real value in them is replaced with a placeholder, in the files at HEAD and in every revision since F1's commit, by `git filter-repo --replace-text` and `--replace-message`. The mapping holds the real values, so it's kept outside the repo.
+  - The notes stay in press, cleaned, and nothing moves to kit-config: `docs/design/design.md`, `docs/design/phase-1*.md`, `docs/design/secrets-rename.md` and `tools/`. Every real value in them is replaced with a placeholder, in the files at HEAD and in every revision since F1's commit, by `git filter-repo --replace-text` and `--replace-message`. The mapping holds the real values, so it's kept outside the repo.
   - `scripts/personal-data-scan` then skips nothing but itself.
   - Add `LICENSE` (MIT).
   - `packaging/homebrew/press.rb` drops `GitHubPrivateReleaseDownloadStrategy` for a plain download. Check that the tap's bootstrap branch for press, in `update-formula`, needs no token either.
@@ -1643,7 +1645,7 @@ Today's Python press can build, sign, notarise and tap a Go binary. So it releas
 
 ## 9. Building blocks (decision 11)
 
-Lee, 30 Nov: press is building blocks, config-driven even in its process, and knows no release tool (`DESIGN.md` decision 11). This section builds that on the press of §1 to §8. Where it differs from them, it wins, and they're marked where they change. It comes before the README, going public and 0.1.0 (§9.9).
+Lee, 30 Nov: press is building blocks, config-driven even in its process, and knows no release tool (`docs/design/design.md` decision 11). This section builds that on the press of §1 to §8. Where it differs from them, it wins, and they're marked where they change. It comes before the README, going public and 0.1.0 (§9.9).
 
 ### 9.1 What goes, and what stays
 

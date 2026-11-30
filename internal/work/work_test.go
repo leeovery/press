@@ -286,15 +286,14 @@ func equalStates(a, b work.State) bool {
 		a.Notarised == b.Notarised && a.BuildNumber == b.BuildNumber && maps.Equal(a.Included, b.Included)
 }
 
-func TestState_NothingBuiltSaysHowToBuild(t *testing.T) {
+func TestState_NothingBuiltIsErrNothingBuilt(t *testing.T) {
 	t.Parallel()
 	f := work.New(t.TempDir(), "kit")
 
 	_, err := f.Load()
 
-	e, ok := errors.AsType[*failure.Error](err)
-	if !ok || e.What != "nothing is built in "+f.Root || e.Fix != "press build <version> builds it" {
-		t.Errorf("Load() with nothing built = %v", err)
+	if !errors.Is(err, work.ErrNothingBuilt) || err.Error() != "read what's built in "+f.Root+": nothing is built" {
+		t.Errorf("Load() with nothing built = %v, want ErrNothingBuilt, saying the folder", err)
 	}
 }
 

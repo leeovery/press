@@ -4,10 +4,11 @@ Guidance for Claude Code working in this repository.
 
 press builds, signs, notarises and ships a project's release on a Mac. A project says what it
 builds and ships in `.press.toml`; `account.toml`, `machine.toml` and `processes.toml`, in
-`~/.config/press` or the folder `PRESS_CONFIG_DIR` names, say whose Apple and GitHub accounts it
-releases for, how this Mac signs, and the processes projects take.
+`~/.config/press` or the folder `PRESS_CONFIG_DIR` names, say which Apple team it releases for,
+with its App Store Connect key and Homebrew tap, how this Mac signs, and the processes projects
+take.
 
-press is building blocks (`DESIGN.md` decision 11, `docs/phase-2-plan.md` §9): each block a
+press is building blocks (`docs/design/design.md` decision 11, `docs/design/phase-2-plan.md` §9): each block a
 command (`build`, `sign`, `notarise`, `staple`, `verify`, `package`, `sum`, `keep`, `archive`,
 `github-release`, `tap`, `testflight`), a project's process its workflows, each an ordered list
 of blocks in config (`processes.toml`, or the project's own `[workflows]`), run by `press run
@@ -15,8 +16,10 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
 `MINT_*` variable; a release tool's hook passes the version, as `press run prepare
 "$MINT_NEW_VERSION"`. A schema 1 `.press.toml` has no process: its blocks run alone.
 
-- `DESIGN.md` holds the decisions; `docs/phase-2-plan.md` is the build plan the Go press follows,
-  slice by slice. Where this file and the plan differ, this file says why.
+- `docs/design/design.md` holds the decisions; `docs/design/phase-2-plan.md` is the build plan
+  the Go press follows, slice by slice. Where this file and the plan differ, this file says why.
+  The plan quotes messages citing itself and `DESIGN.md`: press's messages cite neither, as
+  users have no records, but point at the user docs through `failure.Doc`.
 - Go style is the go-* skills in `.claude/skills` (go-architecture, go-actions, go-errors,
   go-types, go-interfaces, go-concurrency, go-testing, go-quality), installed with agntc
   (`.agntc/manifest.json`). Follow them in every change. Where the plan disagrees with a skill,
@@ -36,7 +39,8 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
 - `internal/cli`: the cobra commands, their flags and arguments, each calling `cli.Verbs`; the
   one renderer of errors (`Show`); the help, written by hand to fit 80 columns.
 - `internal/failure`: typed errors (`failure.Error{Kind, What, Fix, Err}`) and `ExitCode`, the one
-  table of exit codes: 0 done, 1 failed, 2 usage, 3 config, 4 waiting, 130 interrupted.
+  table of exit codes: 0 done, 1 failed, 2 usage, 3 config, 4 waiting, 130 interrupted; `Doc`,
+  the address of a user docs page a fix points at, each page it names checked to be in `docs/`.
 - `internal/logs`: the run's transcript, every line said to stderr and the run's log; pruning.
 - `internal/runner`: the one place a process starts (`Command`, `Result`, `Runner`, `Withholder`,
   `Exec`, `WithLog`, `Must`); `internal/runner/runnertest` is its scripted fake for unit tests.
@@ -214,8 +218,8 @@ scripts/personal-data-scan  # no personal data in the files or the history
 - **Nothing personal, ever,** in code, tests, fixtures, docs or commit messages: the repository
   goes public with its history. Use team `ABCDE12345`, App Store Connect key `KEY1234567`, issuer
   `00000000-0000-0000-0000-000000000000`, `Example Ltd`, `Someone`, `com.example.*` and
-  `/Users/someone`. Real values live in kit-config alone. `DESIGN.md`,
-  `docs/phase-1*.md`, `docs/secrets-rename.md` and `tools/`, phase 1's records, hold placeholders
+  `/Users/someone`. Real values live in kit-config alone. `docs/design/design.md`,
+  `docs/design/phase-1*.md`, `docs/design/secrets-rename.md` and `tools/`, phase 1's records, hold placeholders
   too, in every revision, and `scripts/personal-data-scan` skips nothing but itself. The public
   repository, `leeovery/press`, which the module path, the formula and the tap need, starts at
   the Go press's first commit, the first whose tree holds `go.mod` or `.agntc/manifest.json`.
@@ -223,6 +227,117 @@ scripts/personal-data-scan  # no personal data in the files or the history
   press's first on, every commit message among them: what the checked-out branch and its tags
   carry, and what GitHub held at the last fetch, but not another local branch, so push from the
   branch scanned. It refuses a shallow repository.
+
+## Writing the docs
+
+The README and `docs/` are written for developers who ship Mac software outside the App Store, or
+iPhone apps to TestFlight, from their own Mac: Mac first, iOS second. These rules are the
+readme-and-docs skill's, adapted to press where this section says so. Every page keeps them, and
+a reviewer checks them. The contributor records, everything under `docs/design/`, are outside
+these rules. The code wins over any page: check every claim against it.
+
+1. **One idea a sentence.** Fewer than 5% of a page's sentences run over 25 words.
+2. **One topic a paragraph,** its point first, 3 to 5 sentences. No paragraph runs over 100 words.
+3. **Example first, rule after.** Show the command and what it prints, then explain.
+4. **No fact-chains.** Three or more items make a list. Conditions make an if-then table.
+5. **Name the thing.** At most one "its" a sentence, and only for the subject. Repeat the noun
+   rather than leave a pronoun to work out.
+6. **No possessive chains.** One possessive a noun phrase, and under 1.5 per 100 words on a page.
+   A single possessive that reads naturally ("the project's tag") beats "the tag of the
+   project"; a verb ("the project tags it") beats both. The limit is a ceiling, not a target:
+   never write "the X of the Y" to dodge it. Never drop the verb from a second clause.
+7. **Plain words in their usual sense:** "if", not "where"; "only", not "alone"; "because" and
+   "for example", not "as". "Runs alone", for a block run as its own command, is press's term in
+   its help and errors, and stays.
+8. **One term, one meaning.** Each term is defined once, in `docs/glossary.md`, and never used for
+   anything else. Use the words press's help and errors use.
+9. **Headings that inform,** the first two words carrying it. H3 at most.
+10. **The main path on the page.** Edge cases go one level down, in Reference or Troubleshooting,
+    behind a clear link.
+11. **Link to whole pages.** Never link to a heading in another file: the GitHub phone app opens
+    such a link at the top of the page.
+12. **Benefits first, and specific:** a number or something you'll see, never praise. No
+    question openers.
+13. **"You" and the active voice.** Give a condition before the instruction it governs.
+
+**On a phone,** where the pages are read in the GitHub app:
+
+- Code lines run 52 columns at most. A comment goes on a line of its own above its command, never
+  trailing it. A TOML array that runs wider is written over several lines.
+- Tables run 4 columns at most, with short cells. No `<br>`.
+- Output press prints goes in a `console` or `text` fence. A wide line there can't be rewrapped,
+  so it's a sign for a reviewer, not a failure.
+
+**The measured limits,** which the skill's meter checks, and fails a page on:
+
+| Check | Limit |
+|---|---|
+| Sentences over 25 words | under 5% of a page |
+| Paragraphs and list items | 100 words at most |
+| Possessives | under 1.5 per 100 words |
+| Links to a heading in another file | none |
+| Broken relative links | none |
+| Code lines over 52 columns | none |
+| Heading depth | H3 at most |
+
+```bash
+S=~/.claude/skills/readme-and-docs/scripts
+# Measure one page, with every offending line
+python3 -I $S/measure.py --root . \
+  docs/processes.md --detail
+# Measure the README and docs/, records left out
+python3 -I $S/measure.py --root . \
+  --exclude 'docs/design/*'
+```
+
+With no page named, the meter measures `README.md` and `docs/`, the records under `docs/design/`
+among them unless left out. Fix what it flags in the prose, never by bending the prose to the
+meter.
+
+**Nothing personal,** as the house rules say. The docs keep placeholders of their own, apart from
+the code's, the same way on every page:
+
+- company Acme; team ID `A1B2C3D4E5`; identity `Developer ID Application: Acme Ltd (A1B2C3D4E5)`;
+- App Store Connect key ID `ABC123DEFG`, issuer `00000000-0000-0000-0000-000000000000`;
+- a command-line tool `widget`, a Mac app `Widget.app`, an iPhone app `Widget`, bundle ID
+  `com.acme.widget`;
+- GitHub repository `acme/widget`; tap `git@github.com:acme/homebrew-tap.git`;
+- versions `1.4.0` and `1.4.1`; tag `v1.4.0`.
+
+The docs name no other project of the maintainer's and not the maintainer's tap; press's own
+install line, `brew install leeovery/tools/press`, is the one exception. press knows no release
+tool, so the docs say "your release tool" and show its hooks generically. mint is named on two
+pages only: `docs/release-tool.md` and `docs/reference/environment.md`.
+
+**A feature page** runs 300 to 700 words, with headings no deeper than H2, in this order. The
+skill's "moment", a still or clip, is dropped: press has no screens to record, so no page has a
+logo, hero, screenshot or recording.
+
+- **Title:** the benefit, its first two words carrying it, for example "Processes: your release
+  steps, named once in config".
+- **Opening:** 40 to 60 words on what it does for you and when you'd want it. A reader who stops
+  here has the point.
+- **Try it:** two to four shell commands, or a config file and the command that reads it, before
+  any rule. Each command has a comment on its own line above it.
+- **What happens:** 3 to 6 one-sentence bullets on what you'll notice, not how it's built.
+- **Good to know:** 2 to 4 bullets of limits, costs and objections.
+- **Reference:** a table of 8 rows at most, or links to the command, configuration and
+  troubleshooting pages.
+- **Related:** 2 or 3 links to other pages.
+
+No table of contents: the page is short enough not to need one.
+
+**Pages by purpose:**
+
+| Page | Shape |
+|---|---|
+| README | The skill's outline, its screens section a "What it ships" table |
+| Docs index | Grouped by task; each line says what the page answers |
+| Feature page | The template above |
+| Command page | Title "`press <verb>`: what it's for". One line on why you'd run it. An example with its output. The synopsis, then a flags table. Details, examples, related pages |
+| Reference page | One a config file. An example first, then a table of key, type and meaning. Describe only |
+| Troubleshooting page | One an area: each symptom a heading, then the cause and the fix |
+| Glossary | Each term in bold, then one to three plain sentences; one meaning a term |
 
 ## Test isolation
 
@@ -292,7 +407,7 @@ Releases are the maintainer's alone: never tag or release. press ships through m
   block pushes `Formula/press.rb`, filled from `packaging/homebrew/press.rb`, to the tap itself.
 - `scripts/smoke` must leave nothing in the tree that git doesn't ignore: `press prepare`
   (from 0.2.0, `press run prepare`) runs straight after it and refuses a checkout with changes.
-- `docs/phase-2-plan.md` §6 holds the bootstrap and its recovery: for one command, `go run
+- `docs/design/phase-2-plan.md` §6 holds the bootstrap and its recovery: for one command, `go run
   ./cmd/press <command> [<args>]` from a checkout at the fix; for a whole release, the
   checkout's press built into a folder put first on `PATH` before `./release`, which mint's
   hooks inherit.

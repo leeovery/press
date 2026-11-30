@@ -4,4 +4,5 @@ Checks signatures, versions, tickets and Gatekeeper. With a folder, it
 checks the parts .press.toml lists found there.
 
 Flags:
-  --dev   skip the ticket and Gatekeeper, for builds that never leave the Mac
+  --dev   no secure timestamp, ticket or Gatekeeper, for builds that never
+          leave the Mac

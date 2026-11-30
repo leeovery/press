@@ -3,6 +3,7 @@ package config
 import (
 	"fmt"
 	"regexp"
+	"slices"
 	"strings"
 
 	"github.com/leeovery/press/internal/version"
@@ -44,7 +45,7 @@ func loadSchema2(d *doc, root table) (Project, error) {
 		return Project{}, d.err
 	}
 	if r.macAppStore {
-		d.fail("press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)")
+		d.fail("press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned")
 	}
 	checkName(d, r.Name)
 	if strings.EqualFold(r.Name, TapsFolder) {
@@ -369,6 +370,17 @@ func checkAppStore(d *doc, p Project) {
 	}
 }
 
+// checkEmbedded refuses an embedded app with no binary to ship it inside,
+// which would ship nowhere: schema 1 reads it as the Python press did.
+func checkEmbedded(d *doc, apps []App, b *Binary) {
+	if b != nil {
+		return
+	}
+	if i := slices.IndexFunc(apps, func(a App) bool { return a.Embed != "" }); i >= 0 {
+		d.failFix(fmt.Sprintf("give a [binary] to embed it in, or take app[%d].embed out", i), "app[%d] is embedded, and there's no [binary] to ship it inside", i)
+	}
+}
+
 // checkDeveloperID refuses a Developer ID project that builds nothing, or
 // whose apps, binary, package or tap outputs break their rules.
 func checkDeveloperID(d *doc, r *project2) {
@@ -387,6 +399,7 @@ func checkDeveloperID(d *doc, r *project2) {
 		d.failFix("add [package], naming the archives they ship in", "package is required with apps or a binary")
 		return
 	}
+	checkEmbedded(d, r.Apps, r.Binary)
 	checkPackage(d, r.Package, r.Apps, r.Binary)
 	if f := r.Outputs.Formula; f != nil {
 		checkFormula(d, r.Package, r.Binary)
@@ -423,7 +436,7 @@ func (r *project2) checkTap(d *doc, o *TapOutput) {
 	key := "output." + string(o.Kind)
 	if !IsToken(o.Token) {
 		if r.tokenGiven[o.Kind] {
-			d.fail("%s.token must be lower-case letters, digits and -, as kit", key)
+			d.fail("%s.token must be lower-case letters, digits and -, as widget", key)
 		} else {
 			d.failFix("give "+key+".token", "%s.token is the name, %s, which isn't lower-case letters, digits and -", key, r.Name)
 		}

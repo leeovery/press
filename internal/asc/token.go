@@ -13,6 +13,7 @@ import (
 	"os"
 	"time"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
 )
 
@@ -90,19 +91,19 @@ func (c *Client) signingKey() (*ecdsa.PrivateKey, error) {
 	path := c.Key.Path
 	data, err := os.ReadFile(path)
 	if err != nil {
-		return nil, &failure.Error{What: "there's no App Store Connect key to read at " + path, Fix: c.Fix, Err: err}
+		return nil, &failure.Error{What: "there's no App Store Connect key to read at " + path, Fix: config.KeyFix(c.Fix), Err: err}
 	}
 	block, _ := pem.Decode(data)
 	if block == nil || block.Type != "PRIVATE KEY" {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: it holds no PEM private key", c.Fix)
+		return nil, failure.Fail(path+" isn't an App Store Connect key: it holds no PEM private key", config.KeyFix(c.Fix))
 	}
 	parsed, err := x509.ParsePKCS8PrivateKey(block.Bytes)
 	if err != nil {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: "+err.Error(), c.Fix)
+		return nil, failure.Fail(path+" isn't an App Store Connect key: "+err.Error(), config.KeyFix(c.Fix))
 	}
 	key, isEC := parsed.(*ecdsa.PrivateKey)
 	if !isEC || key.Curve != elliptic.P256() {
-		return nil, failure.Fail(path+" isn't an App Store Connect key: it isn't a P-256 key, which ES256 signs with", c.Fix)
+		return nil, failure.Fail(path+" isn't an App Store Connect key: it isn't a P-256 key, which ES256 signs with", config.KeyFix(c.Fix))
 	}
 	return key, nil
 }

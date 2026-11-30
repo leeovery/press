@@ -7,10 +7,12 @@ import (
 	"slices"
 	"testing"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/devid"
 	"github.com/leeovery/press/internal/failure"
 	"github.com/leeovery/press/internal/fakemac"
 	"github.com/leeovery/press/internal/job"
+	"github.com/leeovery/press/internal/process"
 )
 
 func TestSign_EachAppInsideOutThenEachMacBinary(t *testing.T) {
@@ -197,6 +199,22 @@ func replaced(t *testing.T, path string, lay func(path string) error) {
 	}
 }
 
+func TestSign_WhatWasntBuiltSaysTheProcessBuildsIt(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newSigningJob(t, m, kitProject)
+	layBuilt(t, j)
+	j.Process = process.Process{Workflows: []process.Workflow{{Name: "prepare", Blocks: []config.Block{
+		config.BlockBuild, config.BlockSign, config.BlockNotarise, config.BlockStaple, config.BlockVerify, config.BlockPackage, config.BlockSum, config.BlockKeep,
+	}}}}
+	app := filepath.Join(j.Work.Apps, "kit.app")
+	replaced(t, app, func(string) error { return nil })
+
+	err := devid.Sign(t.Context(), j)
+
+	refused(t, err, app+" wasn't built", "press run prepare <version> builds it")
+}
+
 func TestSign_WhatWasntBuiltIsRefusedBeforeAnythingIsSigned(t *testing.T) {
 	t.Parallel()
 	app := func(j *job.Job) string { return filepath.Join(j.Work.Apps, "kit.app") }
@@ -231,7 +249,7 @@ func TestSign_WhatWasntBuiltIsRefusedBeforeAnythingIsSigned(t *testing.T) {
 			err := devid.Sign(t.Context(), j)
 
 			e, ok := errors.AsType[*failure.Error](err)
-			if !ok || e.What != part+" wasn't built" || e.Fix != "press build <version> builds it" {
+			if !ok || e.What != part+" wasn't built" || e.Fix != "press build <version>, then each block on to press keep, builds it" {
 				t.Errorf("Sign() with %s = %#v, want %q", tt.name, err, part+" wasn't built")
 			}
 			if got := signArgvs(m, 0); len(got) != 0 || mustState(t, j).Notarised == "" {

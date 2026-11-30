@@ -442,7 +442,7 @@ func TestUpload_NoReleaseSaysHowToMakeIt(t *testing.T) {
 
 	err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
-	refused(t, err, "gh finds no GitHub release v1.2.3, which the release tool makes as it tags", "make it, as gh release create v1.2.3 --verify-tag -R example/example, then press run publish 1.2.3")
+	refused(t, err, "gh finds no GitHub release v1.2.3, which the release tool makes as it tags", "make it, as gh release create v1.2.3 --verify-tag -R example/example, then press run publish 1.2.3; if GitHub has it already, gh auth status says whether gh is signed in")
 }
 
 func TestUpload_RefusesAnUntaggedReleaseBeforeBuildingAgain(t *testing.T) {

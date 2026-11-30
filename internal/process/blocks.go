@@ -71,7 +71,7 @@ func (w when) holds(p config.Project) bool {
 }
 
 // because says why p needs what's needed when w, where it's p's alone: ", as
-// kit ships an app".
+// widget ships an app".
 func (w when) because(p config.Project) string {
 	switch w {
 	case whenAppShips:

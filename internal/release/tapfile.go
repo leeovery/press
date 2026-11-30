@@ -100,7 +100,7 @@ func (f tapFile) render(ctx context.Context, j *job.Job, values tap.Values) (str
 	if !found {
 		return "", failure.Fail(
 			fmt.Sprintf("%s has no %s, the template of the %s press pushes to the tap", gitrepo.Short(f.commit), f.out.Template, f.out.Kind),
-			fmt.Sprintf("commit the tap's %s there, with placeholders (docs/phase-2-plan.md §2.6)", f.path),
+			fmt.Sprintf("commit the tap's %s there, with placeholders (%s)", f.path, failure.Doc("homebrew.md")),
 		)
 	}
 	rendered, err := tap.Render(f.out, text, values)

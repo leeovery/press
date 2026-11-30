@@ -63,9 +63,9 @@ func (t Tool) Readable() error {
 	f, err := os.Open(t.Key.Path)
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
-		return &failure.Error{Kind: failure.KindFailed, What: "there's no App Store Connect key to read at " + t.Key.Path, Fix: t.Fix, Err: err}
+		return &failure.Error{Kind: failure.KindFailed, What: "there's no App Store Connect key to read at " + t.Key.Path, Fix: config.KeyFix(t.Fix), Err: err}
 	case err != nil:
-		return &failure.Error{Kind: failure.KindFailed, What: "can't read the App Store Connect key: " + err.Error(), Fix: t.Fix, Err: err}
+		return &failure.Error{Kind: failure.KindFailed, What: "can't read the App Store Connect key: " + err.Error(), Fix: config.KeyFix(t.Fix), Err: err}
 	}
 	return f.Close()
 }

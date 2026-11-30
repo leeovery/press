@@ -1,6 +1,6 @@
 # Phase 1: the hands-on session
 
-The checklist for the session at the Mac that finishes phase 1 (`docs/phase-1.md`). Run it in order, top to bottom. What could be built beforehand is on kit-config's branch `phase-1-signing`, in the worktree `~/.config/kit-phase1`. This session makes the credentials only a person can make, puts them in 1Password, and lands the branch a commit at a time, proving each.
+The checklist for the session at the Mac that finishes phase 1 (`docs/design/phase-1.md`). Run it in order, top to bottom. What could be built beforehand is on kit-config's branch `phase-1-signing`, in the worktree `~/.config/kit-phase1`. This session makes the credentials only a person can make, puts them in 1Password, and lands the branch a commit at a time, proving each.
 
 Lee is at the Mac throughout: 1Password asks for Touch ID, and Keychain Access asks before a key leaves the login keychain.
 

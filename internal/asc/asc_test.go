@@ -18,10 +18,10 @@ import (
 const (
 	// keyFix is how press says to put right a key App Store Connect
 	// refuses as without the access.
-	keyFix = "App Store Connect takes the key KEY1234567 only while it's active, and with access to the team's apps: see to it at https://appstoreconnect.apple.com/access/integrations/api. " + fix
+	keyFix = "App Store Connect takes the key KEY1234567 only while it's active, and with access to the team's apps: see to it at https://appstoreconnect.apple.com/access/integrations/api; " + fix
 	// tokenFix is how press says to put right a key or a token App Store
 	// Connect doesn't take.
-	tokenFix = "App Store Connect takes the key KEY1234567 only while it's active, and with access to the team's apps, and its tokens only while they're live by this Mac's clock: see to the key at https://appstoreconnect.apple.com/access/integrations/api, and check the clock is right. " + fix
+	tokenFix = "App Store Connect takes the key KEY1234567 only while it's active, and with access to the team's apps, and its tokens only while they're live by this Mac's clock: see to the key at https://appstoreconnect.apple.com/access/integrations/api, and check the clock is right; " + fix
 	// uploads and builds are the questions of how Ferry 1.2.3's upload and
 	// build stand.
 	uploads = "apps/1234567890/buildUploads?filter[cfBundleVersion]=2611260930&filter[cfBundleShortVersionString]=1.2.3&filter[platform]=IOS&fields[buildUploads]=cfBundleVersion,cfBundleShortVersionString,createdDate,state&limit=200"

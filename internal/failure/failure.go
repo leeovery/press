@@ -23,8 +23,8 @@ const (
 	KindUsage
 	// KindConfig is a config file missing, unreadable or invalid.
 	KindConfig
-	// KindWaiting is Apple not finished within press's wait: the same
-	// command run again picks it up.
+	// KindWaiting is Apple not finished within press's wait: its fix says
+	// how to pick the wait up.
 	KindWaiting
 	// KindInterrupted is a run stopped by Ctrl-C or SIGTERM.
 	KindInterrupted
@@ -66,7 +66,13 @@ func Fail(what, fix string) error {
 	return &Error{Kind: KindFailed, What: what, Fix: fix}
 }
 
-// JoinFixes is each fix given, as sentences of one fix: an empty one, as a
+// Doc is the address of page, a path under the user docs as
+// "reference/press-toml.md", for a fix to point at.
+func Doc(page string) string {
+	return "https://github.com/leeovery/press/blob/main/docs/" + page
+}
+
+// JoinFixes is each fix given, as clauses of one fix: an empty one, as a
 // Mac's machine.toml may leave a fix, is left out.
 func JoinFixes(fixes ...string) string {
 	var given []string
@@ -75,7 +81,7 @@ func JoinFixes(fixes ...string) string {
 			given = append(given, f)
 		}
 	}
-	return strings.Join(given, ". ")
+	return strings.Join(given, "; ")
 }
 
 // Failf is a failure worded as fmt.Errorf words it, wrapping what its %w

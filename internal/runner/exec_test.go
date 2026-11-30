@@ -7,6 +7,7 @@ import (
 	"flag"
 	"fmt"
 	"io"
+	"io/fs"
 	"net"
 	"os"
 	"os/exec"
@@ -216,21 +217,34 @@ func TestExec_WhatACommandLeftHoldingItsOutputEndsWithIt(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			type run struct {
-				res runner.Result
-				ln  *net.UnixListener
+				res  runner.Result
+				ln   *net.UnixListener
+				took time.Duration
 			}
 
-			got, _ := untilReady(t, func(timeout time.Duration, ready string) run {
+			got, timeout := untilReady(t, func(timeout time.Duration, ready string) run {
 				socket, ln := listen(t)
 				c := helper(t, "orphan", socket, tt.code, ready)
 				if tt.timed {
 					c.Timeout = timeout
 				}
-				return run{res: runner.Exec{Env: helperEnv(t)}.Run(t.Context(), c), ln: ln}
+				start := time.Now()
+				res := runner.Exec{Env: helperEnv(t)}.Run(t.Context(), c)
+				took := time.Since(start)
+				if tt.timed && res.Code == runner.CodeTimedOut {
+					// Killed by SIGKILL between its ready file and its
+					// exit, as one slow to exit under load is: its ready
+					// point is its exit, so it wasn't ready.
+					unready(t, ready)
+				}
+				return run{res: res, ln: ln, took: took}
 			})
 
 			if got.res != tt.want {
 				t.Errorf("Run(orphan) = %+v, want %+v: a child holding its output doesn't change what the program came to", got.res, tt.want)
+			}
+			if tt.timed && got.took < timeout {
+				t.Errorf("Run(orphan) returned after %v, within its timeout of %v: the deadline must pass while the child holds the output", got.took, timeout)
 			}
 			readToTheEnd(t, accept(t, got.ln))
 		})
@@ -746,6 +760,15 @@ func untilReady[R any](t *testing.T, run func(timeout time.Duration, ready strin
 func markReady(t *testing.T, path string) {
 	t.Helper()
 	if err := os.WriteFile(path, nil, 0o600); err != nil {
+		t.Fatal(err)
+	}
+}
+
+// unready removes the file at path, if the helper made it, saying the
+// helper didn't get as far as the test needs it to before its timeout.
+func unready(t *testing.T, path string) {
+	t.Helper()
+	if err := os.Remove(path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 		t.Fatal(err)
 	}
 }

@@ -152,10 +152,7 @@ func (c *Client) refusalFix(status int, errs []apiError) string {
 	default:
 		return ""
 	}
-	if c.Fix == "" {
-		return key
-	}
-	return key + ". " + c.Fix
+	return failure.JoinFixes(key, c.Fix)
 }
 
 // doFailed is err, met asking for path: the run's end, where it ended, else

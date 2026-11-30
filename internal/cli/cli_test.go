@@ -165,21 +165,71 @@ func TestRun_EveryVerbsHelpFits80Columns(t *testing.T) {
 
 func TestRun_EachVerbNeedsTheAccountsConfig(t *testing.T) {
 	t.Parallel()
+	var lines [][]string
 	for _, verb := range verbs[:len(verbs)-1] {
-		t.Run(verb, func(t *testing.T) {
+		args := []string{verb}
+		if verb == "run" {
+			args = append(args, "prepare")
+		}
+		if needsVersion[verb] {
+			args = append(args, "1.2.3")
+		}
+		lines = append(lines, args)
+	}
+	// A version a verb may leave out, given and good, reaches the config too.
+	lines = append(lines, []string{"check", "1.2.3"}, []string{"archive", "1.2.3"})
+	for _, args := range lines {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
-			args := []string{verb}
-			if verb == "run" {
-				args = append(args, "prepare")
-			}
 
 			code, stdout, stderr := runIn(t.Context(), t, home, args...)
 
 			want := "press: press has no account config at " + filepath.Join(home, ".config", "press", "account.toml") + "\n" +
-				"fix: write one with schema = 2, [apple] team, and [app_store_connect] key_id and issuer (docs/phase-2-plan.md §2.2); PRESS_CONFIG_DIR names another folder\n"
+				"fix: write one with schema = 2, [apple] team, and [app_store_connect] key_id and issuer (https://github.com/leeovery/press/blob/main/docs/reference/account-toml.md); PRESS_CONFIG_DIR names another folder\n"
 			if code != 3 || stdout != "" || stderr != want {
 				t.Errorf("press %q = %d, stdout %q, stderr %q, want 3, %q", args, code, stdout, stderr, want)
+			}
+		})
+	}
+}
+
+// needsVersion is each verb a version is required of.
+var needsVersion = map[string]bool{"run": true, "build": true, "github-release": true, "tap": true, "testflight": true}
+
+func TestRun_AVersionIsRefusedBeforeAnyConfigIsRead(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		args     []string
+		wantWhat string
+		wantFix  string
+	}{
+		{args: []string{"build"}, wantWhat: "no version", wantFix: "give it, as press build 1.2.3"},
+		{args: []string{"run", "prepare"}, wantWhat: "no version", wantFix: "give it, as press run prepare 1.2.3"},
+		{args: []string{"github-release"}, wantWhat: "no version", wantFix: "give it, as press github-release 1.2.3"},
+		{args: []string{"tap", "--dry-run"}, wantWhat: "no version", wantFix: "give it, as press tap 1.2.3"},
+		{args: []string{"testflight"}, wantWhat: "no version", wantFix: "give it, as press testflight 1.2.3"},
+		{args: []string{"build", "1.2"}, wantWhat: "1.2 isn't a version, as 1.2.3 or 1.2.3-check"},
+		{args: []string{"run", "publish", "v1.2.3"}, wantWhat: "v1.2.3 isn't a version, as 1.2.3 or 1.2.3-check"},
+		{args: []string{"check", "next"}, wantWhat: "next isn't a version, as 1.2.3 or 1.2.3-check"},
+		{args: []string{"archive", "1.2.3.4"}, wantWhat: "1.2.3.4 isn't a version, as 1.2.3 or 1.2.3-check"},
+		{args: []string{"tap", "1"}, wantWhat: "1 isn't a version, as 1.2.3 or 1.2.3-check"},
+		{args: []string{"run", "1.2.3"}, wantWhat: "1.2.3 is a version, and press run takes a workflow first", wantFix: "name the workflow first, as press run prepare 1.2.3"},
+		{args: []string{"run", "1.2.3", "prepare"}, wantWhat: "1.2.3 is a version, and press run takes a workflow first", wantFix: "name the workflow first, as press run prepare 1.2.3"},
+	}
+	for _, tt := range tests {
+		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
+			t.Parallel()
+
+			code, stdout, stderr := runIn(t.Context(), t, t.TempDir(), tt.args...)
+
+			want := "press: " + tt.wantWhat + "\n"
+			if tt.wantFix != "" {
+				want += "fix: " + tt.wantFix + "\n"
+			}
+			want += "\nUsage: press " + tt.args[0] + " "
+			if code != 2 || stdout != "" || !strings.HasPrefix(stderr, want) {
+				t.Errorf("press %q with no account.toml = %d, stdout %q, stderr %q, want 2, starting %q", tt.args, code, stdout, stderr, want)
 			}
 		})
 	}

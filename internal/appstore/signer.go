@@ -24,7 +24,7 @@ func checkSigner(ctx context.Context, j *job.Job, archive, app string, id keycha
 	case leaf != id.SHA1:
 		return failure.Fail(
 			fmt.Sprintf("%s is signed with another key than %s, which press check tried in the signing keychain: its certificate's SHA-1 is %s, not %s", filepath.Base(archive), id.Name, leaf, id.SHA1),
-			failure.JoinFixes("keep that identity in the signing keychain, and no other of its name in any keychain, as Xcode can take one in its place", j.Machine.Fixes.Signing),
+			failure.JoinFixes("keep that identity in the signing keychain, and no other of its name in any keychain, as Xcode can take one in its place", j.Keychain.Fix),
 		)
 	}
 	return nil

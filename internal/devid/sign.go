@@ -98,7 +98,7 @@ func builtParts(j *job.Job, targets []config.Target) (located, error) {
 	for _, t := range targets {
 		l.binaries = append(l.binaries, locatedBinary{at: j.Work.Binary(t, j.Project.Name), target: t})
 	}
-	if err := l.built(); err != nil {
+	if err := l.built(j); err != nil {
 		return located{}, err
 	}
 	return l, nil
@@ -107,22 +107,24 @@ func builtParts(j *job.Job, targets []config.Target) (located, error) {
 // built refuses l where an app or binary it lists wasn't built: an app
 // that's no folder holding Contents/Info.plist, or a binary that's no
 // regular file.
-func (l located) built() error {
+func (l located) built(j *job.Job) error {
 	for _, a := range l.apps {
 		if !bundle.IsBundle(a.at) {
-			return wasntBuilt(a.at)
+			return wasntBuilt(j, a.at)
 		}
 	}
 	for _, b := range l.binaries {
 		if !files.IsRegular(b.at) {
-			return wasntBuilt(b.at)
+			return wasntBuilt(j, b.at)
 		}
 	}
 	return nil
 }
 
-func wasntBuilt(path string) error {
-	return failure.Fail(path+" wasn't built", "press build <version> builds it")
+// wasntBuilt refuses path, a part of j's build that isn't there, saying how
+// j's process, else its route's blocks, build it.
+func wasntBuilt(j *job.Job, path string) error {
+	return failure.Fail(path+" wasn't built", j.Builds("<version>")+" builds it")
 }
 
 // forgetNotarisation empties the state's notarised: a signature made now

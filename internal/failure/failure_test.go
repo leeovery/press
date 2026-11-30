@@ -5,6 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	"github.com/leeovery/press/internal/failure"
@@ -125,7 +129,7 @@ func TestKind_NamesEachKind(t *testing.T) {
 	}
 }
 
-func TestJoinFixes_JoinsEachFixGivenAsSentences(t *testing.T) {
+func TestJoinFixes_JoinsEachFixGivenAsClauses(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name  string
@@ -134,7 +138,7 @@ func TestJoinFixes_JoinsEachFixGivenAsSentences(t *testing.T) {
 	}{
 		{name: "none", want: ""},
 		{name: "one", fixes: []string{"remove all but one from it"}, want: "remove all but one from it"},
-		{name: "two", fixes: []string{"remove all but one from it", "kit apply puts it right"}, want: "remove all but one from it. kit apply puts it right"},
+		{name: "two", fixes: []string{"remove all but one from it", "kit apply puts it right"}, want: "remove all but one from it; kit apply puts it right"},
 		{name: "an empty one left out", fixes: []string{"remove all but one from it", ""}, want: "remove all but one from it"},
 	}
 	for _, tt := range tests {
@@ -155,5 +159,55 @@ func TestWaitingf_IsAWaitWithItsFix(t *testing.T) {
 	e, ok := errors.AsType[*failure.Error](err)
 	if !ok || e.Kind != failure.KindWaiting || e.What != "Apple hasn't answered submission 1 in about an hour" || e.Fix != "xcrun notarytool wait 1 picks it up" {
 		t.Errorf("Waitingf() = %#v, want a wait, worded, with its fix", err)
+	}
+}
+
+func TestDoc_IsThePageOnGitHub(t *testing.T) {
+	t.Parallel()
+	want := "https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md"
+	if got := failure.Doc("reference/press-toml.md"); got != want {
+		t.Errorf("Doc(%q) = %q, want %q", "reference/press-toml.md", got, want)
+	}
+}
+
+// docCited is a page a message points at, as Doc's argument.
+var docCited = regexp.MustCompile(`failure\.Doc\("([^"]+)"\)`)
+
+func TestDoc_EveryPageCitedIsInTheDocs(t *testing.T) {
+	t.Parallel()
+	root := filepath.Join("..", "..")
+	cited := map[string]bool{}
+	err := filepath.WalkDir(root, func(path string, d fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return err
+		case d.IsDir() && strings.HasPrefix(d.Name(), ".") && path != root:
+			return filepath.SkipDir
+		case d.IsDir() || !strings.HasSuffix(path, ".go") || strings.HasSuffix(path, "_test.go"):
+			return nil
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		for _, m := range docCited.FindAllStringSubmatch(string(data), -1) {
+			cited[m[1]] = true
+		}
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(cited) == 0 {
+		t.Fatal("no message cites a page with failure.Doc, so this test checks nothing")
+	}
+	for page := range cited {
+		info, err := os.Stat(filepath.Join(root, "docs", page))
+		switch {
+		case err != nil:
+			t.Errorf("failure.Doc(%q) points at a page the docs lack: %v", page, err)
+		case !info.Mode().IsRegular():
+			t.Errorf("failure.Doc(%q) points at %s, which isn't a page", page, info.Mode().Type())
+		}
 	}
 }
