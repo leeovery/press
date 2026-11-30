@@ -292,7 +292,7 @@ func TestState_NothingBuiltIsErrNothingBuilt(t *testing.T) {
 
 	_, err := f.Load()
 
-	if !errors.Is(err, work.ErrNothingBuilt) || err.Error() != "nothing is built in "+f.Root {
+	if !errors.Is(err, work.ErrNothingBuilt) || err.Error() != "read what's built in "+f.Root+": nothing is built" {
 		t.Errorf("Load() with nothing built = %v, want ErrNothingBuilt, saying the folder", err)
 	}
 }

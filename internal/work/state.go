@@ -56,7 +56,7 @@ var ErrNothingBuilt = errors.New("nothing is built")
 func (f Folder) Load() (State, error) {
 	data, err := os.ReadFile(f.StateFile)
 	if errors.Is(err, fs.ErrNotExist) {
-		return State{}, fmt.Errorf("%w in %s", ErrNothingBuilt, f.Root)
+		return State{}, fmt.Errorf("read what's built in %s: %w", f.Root, ErrNothingBuilt)
 	}
 	if err != nil {
 		return State{}, fmt.Errorf("read what's built: %w", err)

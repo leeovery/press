@@ -188,6 +188,11 @@ func TestBuild_AFailedEmbeddingFailsTheBuild(t *testing.T) {
 	if err := devid.Build(t.Context(), j, refusal); !errors.Is(err, unsigned) {
 		t.Errorf("Build() error = %v, want embed's, %v", err, unsigned)
 	}
+	for _, argv := range m.Argvs("sh") {
+		if strings.Contains(strings.Join(argv, " "), "go build") {
+			t.Errorf("Build() ran %q after the embedding failed, want the binary never built", argv)
+		}
+	}
 }
 
 func TestBuild_AnEmbeddedAppZippedWhereGitIgnoresItLeavesTheBuildUnmodified(t *testing.T) {

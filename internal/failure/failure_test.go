@@ -202,8 +202,12 @@ func TestDoc_EveryPageCitedIsInTheDocs(t *testing.T) {
 		t.Fatal("no message cites a page with failure.Doc, so this test checks nothing")
 	}
 	for page := range cited {
-		if _, err := os.Stat(filepath.Join(root, "docs", page)); err != nil {
+		info, err := os.Stat(filepath.Join(root, "docs", page))
+		switch {
+		case err != nil:
 			t.Errorf("failure.Doc(%q) points at a page the docs lack: %v", page, err)
+		case !info.Mode().IsRegular():
+			t.Errorf("failure.Doc(%q) points at %s, which isn't a page", page, info.Mode().Type())
 		}
 	}
 }
