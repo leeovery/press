@@ -50,8 +50,8 @@ slice brings this file up to date as it lands.
   is refused as it's read; what each block does and needs is `internal/process`'s.
 - `internal/version`: versions, only ever the one given on the command line, and `Tag`, a
   project's tag pattern filled, `v<version>` for schema 1; `Line`, a `bookkeeping` line
-  pattern, which blanks the version from the lines it matches and says whether they hold the
-  release's; plain and marketing versions; build numbers.
+  pattern, which sets or blanks the version on the lines it matches; plain and marketing
+  versions; build numbers.
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
   ignored paths, diffs; the project's `bookkeeping` (§9.5), which the clean check leaves out
   (`LeaveOut`) and a tag may change since a build it reuses (`Beyond`). Every git command runs

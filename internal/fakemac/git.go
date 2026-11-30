@@ -120,10 +120,10 @@ func (m *Mac) git(c runner.Command) runner.Result {
 		return r.verify(args[3])
 	case len(args) == 2 && args[0] == "show":
 		return r.show(args[1])
-	case slices.Equal(args, []string{"status", "--porcelain", "--untracked-files=normal"}):
+	case slices.Equal(args, []string{"status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"}):
 		return r.status(nil)
-	case len(args) > 4 && slices.Equal(args[:4], []string{"status", "--porcelain", "--untracked-files=normal", "--"}):
-		if leftOut, excluded := leftOutBy(args[4:]); excluded {
+	case len(args) > 5 && slices.Equal(args[:5], []string{"status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none", "--"}):
+		if leftOut, excluded := leftOutBy(args[5:]); excluded {
 			return r.status(leftOut)
 		}
 	case len(args) == 4 && slices.Equal(args[:2], []string{"merge-base", "--is-ancestor"}):

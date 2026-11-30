@@ -14,7 +14,7 @@ func TestEnsureUnmoved_HEADAtTheCommitAndTheCheckoutClean(t *testing.T) {
 	t.Parallel()
 	fake := runnertest.New(t,
 		runnertest.Answer{Argv: git("rev-parse", "HEAD"), Result: ok(commit + "\n")},
-		runnertest.Answer{Argv: git("status", "--porcelain", "--untracked-files=normal"), Result: ok("")},
+		runnertest.Answer{Argv: git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"), Result: ok("")},
 	)
 
 	if err := gitrepo.New(fake, root).EnsureUnmoved(t.Context(), commit); err != nil {
@@ -41,7 +41,7 @@ func TestEnsureUnmoved_Refusals(t *testing.T) {
 			name: "the checkout changed",
 			script: []runnertest.Answer{
 				{Argv: git("rev-parse", "HEAD"), Result: ok(commit + "\n")},
-				{Argv: git("status", "--porcelain", "--untracked-files=normal"), Result: ok(" M main.go\n")},
+				{Argv: git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"), Result: ok(" M main.go\n")},
 			},
 			wantWhat: "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build",
 			wantFix:  "undo, remove or commit them, or have git ignore them, then release again",
@@ -50,7 +50,7 @@ func TestEnsureUnmoved_Refusals(t *testing.T) {
 			name: "a file untracked that git doesn't ignore",
 			script: []runnertest.Answer{
 				{Argv: git("rev-parse", "HEAD"), Result: ok(commit + "\n")},
-				{Argv: git("status", "--porcelain", "--untracked-files=normal"), Result: ok("?? build.log\n")},
+				{Argv: git("status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"), Result: ok("?? build.log\n")},
 			},
 			wantWhat: "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build",
 			wantFix:  "undo, remove or commit them, or have git ignore them, then release again",

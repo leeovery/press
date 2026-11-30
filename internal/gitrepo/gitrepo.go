@@ -157,14 +157,15 @@ func (g *Repo) Head(ctx context.Context) (string, error) {
 }
 
 // Clean reports whether the checkout is as HEAD has it: no tracked file
-// changed, and no file untracked that git doesn't ignore, whatever the
-// user's settings, but the bookkeeping LeaveOut names. A path listed whole
-// is left out of git's status, a folder with all it holds; a path with a
-// line pattern is left out of it too, then may differ from HEAD's on its
-// version line alone. Where such a file is why the checkout isn't clean,
-// why says so; it's "" where git's status lists the change.
-func (g *Repo) Clean(ctx context.Context) (clean bool, why string, err error) {
-	args := []string{"status", "--porcelain", "--untracked-files=normal"}
+// changed, no submodule moved, and no file untracked that git doesn't
+// ignore, whatever the user's settings, but the bookkeeping LeaveOut names.
+// A path listed whole is left out of git's status, a folder with all it
+// holds; a path with a line pattern is left out of it too, then may differ
+// from HEAD's on its version line alone. Where such a file is why the
+// checkout isn't clean, change says how; it's none where git's status lists
+// the change.
+func (g *Repo) Clean(ctx context.Context) (clean bool, change Change, err error) {
+	args := []string{"status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"}
 	if len(g.leftOut) > 0 {
 		args = append(args, "--")
 	}
@@ -173,17 +174,17 @@ func (g *Repo) Clean(ctx context.Context) (clean bool, why string, err error) {
 	}
 	changed, err := g.must(ctx, "git can't say whether the checkout has changes", args...)
 	if err != nil || changed != "" {
-		return false, "", err
+		return false, Change{}, err
 	}
 	for _, b := range g.leftOut {
 		if b.Line == "" {
 			continue
 		}
-		if why, err := g.versionLineAloneInCheckout(ctx, b); why != "" || err != nil {
-			return false, why, err
+		if change, err := g.versionLineAloneInCheckout(ctx, b); change.Why != "" || err != nil {
+			return false, change, err
 		}
 	}
-	return true, "", nil
+	return true, Change{}, nil
 }
 
 // LeaveOut has Clean, and so the unmoved check, leave bookkeeping out: the

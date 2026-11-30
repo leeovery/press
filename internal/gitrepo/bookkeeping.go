@@ -27,8 +27,9 @@ type Release struct {
 // Beyond says what r's tag changes since commit, the commit built, beyond
 // r's bookkeeping, or "" where it changes nothing more: then what was built
 // from commit is r's release. A path listed whole may change whole, a folder
-// with all it holds; a path with a line pattern only on the lines it
-// matches, and only to r's version.
+// with all it holds. A path with a line pattern fits where commit's file
+// has a line it matches, and the tag's is commit's with the version on each
+// such line set to r's, byte for byte.
 func (g *Repo) Beyond(ctx context.Context, commit string, r Release) (why string, err error) {
 	var whole []string
 	for _, b := range r.Bookkeeping {
@@ -71,8 +72,8 @@ func lineOf(bookkeeping []config.Bookkeeping, path string) (config.Bookkeeping, 
 }
 
 // versionLineAlone says how b's file, which differs between commit and r's
-// tag, changes beyond its version line, or "" where it changes only that,
-// and to r's version.
+// tag, changes beyond setting its version lines to r's version, or "" where
+// it changes only that.
 func (g *Repo) versionLineAlone(ctx context.Context, commit string, r Release, b config.Bookkeeping) (string, error) {
 	before, inCommit, err := g.Show(ctx, commit, b.Path)
 	if err != nil {
@@ -88,45 +89,52 @@ func (g *Repo) versionLineAlone(ctx context.Context, commit string, r Release, b
 		return "adds " + b.Path, nil
 	case !inTag:
 		return "removes " + b.Path, nil
-	case !line.Matches(after):
-		return fmt.Sprintf("changes %s, which holds no line matching %s", b.Path, b.Line), nil
-	case !line.Holds(after, r.Version):
-		return fmt.Sprintf("changes %s, but its version line doesn't read %s", b.Path, line.Fill(r.Version)), nil
-	case line.Blank(before) != line.Blank(after):
-		return "changes " + b.Path + " beyond its version line", nil
+	case !line.Matches(before):
+		return fmt.Sprintf("changes %s, which holds no line matching %s at the commit built", b.Path, b.Line), nil
+	case line.WithVersion(before, r.Version) != after:
+		return fmt.Sprintf("changes %s beyond setting its version lines to %s", b.Path, r.Version), nil
 	}
 	return "", nil
 }
 
+// Change is how a file the bookkeeping lists with a line pattern keeps the
+// checkout from being clean: why, and what undoes it.
+type Change struct {
+	Why  string
+	Undo string
+}
+
 // versionLineAloneInCheckout says how b's file in the checkout differs from
-// HEAD's beyond the version on the lines b's pattern matches, "" where it
+// HEAD's beyond the version on the lines b's pattern matches, none where it
 // doesn't: both there and the same with the version blanked, neither there,
-// or there alone and ignored, as no tag can hold it then.
-func (g *Repo) versionLineAloneInCheckout(ctx context.Context, b config.Bookkeeping) (string, error) {
+// or there alone and ignored. A tag holds an ignored file only where it's
+// added by force, which Beyond reads as added.
+func (g *Repo) versionLineAloneInCheckout(ctx context.Context, b config.Bookkeeping) (Change, error) {
 	committed, inHead, err := g.Show(ctx, "HEAD", b.Path)
 	if err != nil {
-		return "", err
+		return Change{}, err
 	}
 	text, inCheckout, err := g.readCheckout(b)
 	if err != nil {
-		return "", err
+		return Change{}, err
 	}
+	const undo = "undo or commit that change"
 	line := version.Line(b.Line)
 	switch {
 	case inHead && inCheckout && line.Blank(committed) == line.Blank(text):
-		return "", nil
+		return Change{}, nil
 	case inHead && inCheckout:
-		return lineAlone(b, "more of it changed"), nil
+		return Change{Why: lineAlone(b, "more of it changed"), Undo: undo}, nil
 	case inHead:
-		return lineAlone(b, "it's gone"), nil
+		return Change{Why: lineAlone(b, "it's gone"), Undo: undo}, nil
 	case !inCheckout:
-		return "", nil
+		return Change{}, nil
 	}
 	ignored, err := g.Ignored(ctx, b.Path)
 	if err != nil || ignored {
-		return "", err
+		return Change{}, err
 	}
-	return lineAlone(b, "it's new"), nil
+	return Change{Why: lineAlone(b, "it's new"), Undo: "remove or commit it, or have git ignore it"}, nil
 }
 
 // lineAlone says b's file may change on its version line alone, and how it

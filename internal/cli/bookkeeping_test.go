@@ -121,7 +121,7 @@ func TestCheck_TheCheckoutChangedBeyondTheBookkeepingIsRefused(t *testing.T) {
 			name:        "a version file new, and not ignored",
 			bookkeeping: "[" + versionLine + "]",
 			change:      func(r *fakemac.Repo) { r.Write("VERSION", "VERSION = 1.2.3\n") },
-			want:        "press: the checkout has changes: bookkeeping lets VERSION change on its version line alone, and it's new\nfix: press builds HEAD, so undo or commit that change\n",
+			want:        "press: the checkout has changes: bookkeeping lets VERSION change on its version line alone, and it's new\nfix: press builds HEAD, so remove or commit it, or have git ignore it\n",
 		},
 	}
 	for _, tt := range tests {
@@ -298,7 +298,7 @@ func TestUpload_ATagChangingMoreBuildsItAgain(t *testing.T) {
 			name:        "a version file beyond its version line",
 			bookkeeping: `["CHANGELOG.md", ` + versionLine + "]",
 			set:         func(t *testing.T, b *bench) { taggedWithVersion(t, b, "y\nVERSION = 1.2.3\n") },
-			want:        "changes VERSION beyond its version line",
+			want:        "changes VERSION beyond setting its version lines to 1.2.3",
 		},
 	}
 	for _, tt := range tests {

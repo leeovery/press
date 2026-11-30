@@ -25,7 +25,7 @@ func TestMac_AnOverrideAnswersAheadOfTheSimulation(t *testing.T) {
 	m.On(fakemac.Argv("git", "rev-parse", "HEAD"), fakemac.Gives(runner.Result{Stdout: "last\n"}))
 
 	head, top := run(t, m, "git", "rev-parse", "HEAD"), run(t, m, "git", "rev-parse", "--show-toplevel")
-	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal")
+	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 
 	if head.Stdout != "last\n" || top.Stdout != "first\n" || !status.OK() {
 		t.Errorf("rev-parse HEAD = %q, --show-toplevel = %q, status = %+v, want the last override to match first, and the simulation for the rest", head.Stdout, top.Stdout, status)
@@ -42,7 +42,7 @@ func TestGit_StatusListsWhatGitNeitherTracksNorIgnores(t *testing.T) {
 	m.Repo.Write("café.txt", "x\n")
 	m.Repo.Ignore("Config/Local.xcconfig")
 
-	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal")
+	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 
 	if want := "?? \"caf\\303\\251.txt\"\n?? cmd/kit/notes.md\n?? scratch/\n"; status.Stdout != want {
 		t.Errorf("git status --porcelain = %q, want %q: each untracked file not ignored, a folder holding nothing tracked as itself", status.Stdout, want)
@@ -61,7 +61,7 @@ func TestGit_StatusListsEachTrackedFileTheCheckoutChanged(t *testing.T) {
 	}
 	m.Repo.Write("notes.md", "x\n")
 
-	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal")
+	status := run(t, m, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 
 	if want := " M CHANGELOG.md\n D VERSION\n?? notes.md\n"; status.Stdout != want {
 		t.Errorf("git status --porcelain = %q, want %q: each tracked file changed or gone, then each untracked", status.Stdout, want)
@@ -89,7 +89,7 @@ func TestGit_StatusLeavesOutThePathsItsPathspecsExclude(t *testing.T) {
 			m.Repo.Write("NEXT_RELEASE.md", "x\n")
 			m.Repo.Write("notes.md", "x\n")
 			m.Repo.Write("drafts/a.md", "x\n")
-			argv := []string{"git", "status", "--porcelain", "--untracked-files=normal", "--"}
+			argv := []string{"git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none", "--"}
 			for _, path := range tt.leftOut {
 				argv = append(argv, ":(top,literal,exclude)"+path)
 			}
@@ -109,9 +109,9 @@ func TestMac_RecordsEachCommand(t *testing.T) {
 
 	run(t, m, "git", "rev-parse", "HEAD")
 	run(t, m, "security", "list-keychains", "-d", "user")
-	run(t, m, "git", "status", "--porcelain", "--untracked-files=normal")
+	run(t, m, "git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none")
 
-	want := [][]string{{"git", "rev-parse", "HEAD"}, {"git", "status", "--porcelain", "--untracked-files=normal"}}
+	want := [][]string{{"git", "rev-parse", "HEAD"}, {"git", "status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none"}}
 	if got := m.Argvs("git"); !slices.EqualFunc(got, want, slices.Equal) {
 		t.Errorf("Argvs(git) = %q, want %q", got, want)
 	}

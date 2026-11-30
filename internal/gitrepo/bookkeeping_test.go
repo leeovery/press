@@ -39,12 +39,26 @@ func changedBeyond(listed string, whole ...string) runnertest.Answer {
 // since commit: VERSION read at commit, holding before, then at v1.2.3,
 // holding after.
 func versionFileSince(before, after string) []runnertest.Answer {
+	return lineFileSince("VERSION", before, after)
+}
+
+// lineFileSince is what Beyond runs where git lists path, which CHANGELOG.md
+// and a line pattern list, changed since commit: path read at commit,
+// holding before, then at v1.2.3, holding after.
+func lineFileSince(path, before, after string) []runnertest.Answer {
 	return slices.Concat(
-		[]runnertest.Answer{changedBeyond("VERSION\x00", "CHANGELOG.md")},
-		shows(commit, commit, "VERSION", before),
-		shows("v1.2.3", tagged, "VERSION", after),
+		[]runnertest.Answer{changedBeyond(path+"\x00", "CHANGELOG.md")},
+		shows(commit, commit, path, before),
+		shows("v1.2.3", tagged, path, after),
 	)
 }
+
+// Line patterns of the Beyond tests, beside versionFile's: a version line
+// in each of a project's build settings, and a file of the version alone.
+var (
+	settings = config.Bookkeeping{Path: "project.pbxproj", Line: "MARKETING_VERSION = {version};"}
+	bare     = config.Bookkeeping{Path: "VERSION.txt", Line: "{version}"}
+)
 
 func TestBeyond_ATagChangingOnlyBookkeepingFits(t *testing.T) {
 	t.Parallel()
@@ -116,54 +130,78 @@ func TestBeyond_AWholePathMayChangeWhole(t *testing.T) {
 	}
 }
 
-func TestBeyond_ALinePatternAllowsTheVersionLineAlone(t *testing.T) {
+func TestBeyond_ALinePatternFitsItsVersionLinesSetToTheRelease(t *testing.T) {
 	t.Parallel()
-	fake := runnertest.New(t, versionFileSince("x\nVERSION = 1.2.2\ny\n", "x\nVERSION = 1.2.3\ny\n")...)
-
-	why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, versionFile))
-
-	if err != nil || why != "" {
-		t.Errorf("Beyond() with VERSION's version line changed = %q, %v, want nothing beyond it", why, err)
-	}
-}
-
-func TestBeyond_ALinePatternRefusesAnotherLineChanged(t *testing.T) {
-	t.Parallel()
-	fake := runnertest.New(t, versionFileSince("x\nVERSION = 1.2.2\ny\n", "z\nVERSION = 1.2.3\ny\n")...)
-
-	why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, versionFile))
-
-	if want := "changes VERSION beyond its version line"; err != nil || why != want {
-		t.Errorf("Beyond() with another line of VERSION changed = %q, %v, want %q", why, err, want)
-	}
-}
-
-func TestBeyond_ALinePatternRefusesAnotherVersion(t *testing.T) {
-	t.Parallel()
-	fake := runnertest.New(t, versionFileSince("x\nVERSION = 1.2.2\n", "x\nVERSION = 1.2.4\n")...)
-
-	why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, versionFile))
-
-	if want := "changes VERSION, but its version line doesn't read VERSION = 1.2.3"; err != nil || why != want {
-		t.Errorf("Beyond() with VERSION at 1.2.4 = %q, %v, want %q", why, err, want)
-	}
-}
-
-func TestBeyond_ALinePatternMatchingNoLineAtTheTagDoesntFit(t *testing.T) {
-	t.Parallel()
-	tests := []struct{ name, atTag string }{
-		{name: "another shape of line", atTag: "x\nversion: 1.2.3\n"},
-		{name: "its version blank", atTag: "x\nVERSION = \n"},
+	tests := []struct {
+		name          string
+		entry         config.Bookkeeping
+		before, after string
+	}{
+		{name: "one line", entry: versionFile, before: "x\nVERSION = 1.2.2\ny\n", after: "x\nVERSION = 1.2.3\ny\n"},
+		{name: "each line it matches", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = 1.2.3;\n"},
+		{name: "lines ending in \\r\\n", entry: versionFile, before: "x\r\nVERSION = 1.2.2\r\n", after: "x\r\nVERSION = 1.2.3\r\n"},
+		{name: "the version alone", entry: bare, before: "1.2.2\n", after: "1.2.3\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			fake := runnertest.New(t, versionFileSince("x\nVERSION = 1.2.2\n", tt.atTag)...)
+			fake := runnertest.New(t, lineFileSince(tt.entry.Path, tt.before, tt.after)...)
+
+			why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, tt.entry))
+
+			if err != nil || why != "" {
+				t.Errorf("Beyond() with %s's version lines set to 1.2.3 = %q, %v, want nothing beyond them", tt.entry.Path, why, err)
+			}
+		})
+	}
+}
+
+func TestBeyond_ALinePatternRefusesAnythingButItsVersionLinesSet(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name          string
+		entry         config.Bookkeeping
+		before, after string
+	}{
+		{name: "another line changed", entry: versionFile, before: "x\nVERSION = 1.2.2\ny\n", after: "z\nVERSION = 1.2.3\ny\n"},
+		{name: "another version", entry: versionFile, before: "x\nVERSION = 1.2.2\n", after: "x\nVERSION = 1.2.4\n"},
+		{name: "a version the release's is the start of", entry: config.Bookkeeping{Path: "package.json", Line: `"version": "{version}"`}, before: "{\n  \"version\": \"1.2.2\"\n}\n", after: "{\n  \"version\": \"1.2.30\"\n}\n"},
+		{name: "a version line emptied", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = ;\n"},
+		{name: "a version line added", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = 1.2.3;\n"},
+		{name: "a version line removed", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\n"},
+		{name: "no version line left", entry: versionFile, before: "x\nVERSION = 1.2.2\n", after: "x\nversion: 1.2.3\n"},
+		{name: "lines ending in \\r\\n, another changed", entry: versionFile, before: "x\r\nVERSION = 1.2.2\r\n", after: "z\r\nVERSION = 1.2.3\r\n"},
+		{name: "the version alone, a line added", entry: bare, before: "1.2.2\n", after: "1.2.3\nnotes\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := runnertest.New(t, lineFileSince(tt.entry.Path, tt.before, tt.after)...)
+
+			why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, tt.entry))
+
+			if want := "changes " + tt.entry.Path + " beyond setting its version lines to 1.2.3"; err != nil || why != want {
+				t.Errorf("Beyond() with %s, %s = %q, %v, want %q", tt.entry.Path, tt.name, why, err, want)
+			}
+		})
+	}
+}
+
+func TestBeyond_ALinePatternMatchingNoLineAtTheCommitBuiltDoesntFit(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, before string }{
+		{name: "another shape of line", before: "x\nversion: 1.2.2\n"},
+		{name: "its version empty", before: "x\nVERSION = \n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			fake := runnertest.New(t, versionFileSince(tt.before, "x\nVERSION = 1.2.3\n")...)
 
 			why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, versionFile))
 
-			if want := "changes VERSION, which holds no line matching VERSION = {version}"; err != nil || why != want {
-				t.Errorf("Beyond() with %s at the tag = %q, %v, want %q", tt.name, why, err, want)
+			if want := "changes VERSION, which holds no line matching VERSION = {version} at the commit built"; err != nil || why != want {
+				t.Errorf("Beyond() with %s at the commit built = %q, %v, want %q", tt.name, why, err, want)
 			}
 		})
 	}
@@ -182,7 +220,7 @@ func TestBeyond_EachLinePatternFileChangedMustFit(t *testing.T) {
 
 	why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(plist, versionFile))
 
-	if want := "changes VERSION beyond its version line"; err != nil || why != want {
+	if want := "changes VERSION beyond setting its version lines to 1.2.3"; err != nil || why != want {
 		t.Errorf("Beyond() with Info.plist fitting and VERSION not = %q, %v, want %q", why, err, want)
 	}
 }

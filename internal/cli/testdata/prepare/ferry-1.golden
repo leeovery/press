@@ -11,14 +11,14 @@ security list-keychains -d user
 security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
 security find-certificate -a -Z -p -c 'Apple Development: Someone (FGHIJ67890)' ~/Library/Keychains/signing.keychain-db
 codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign C61BEA21A6AA61DF37D0D02B15F677FD6D3DB5C3 $TMPDIR/press-check-*/true
-git status --porcelain --untracked-files=normal
+git status --porcelain --untracked-files=normal --ignore-submodules=none
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
-git status --porcelain --untracked-files=normal
+git status --porcelain --untracked-files=normal --ignore-submodules=none
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse HEAD
-git status --porcelain --untracked-files=normal
+git status --porcelain --untracked-files=normal --ignore-submodules=none
 git worktree remove -f -f ~/cache/Ferry/work/tree
 git rev-parse --path-format=absolute --git-common-dir
 xcodebuild archive -project Ferry.xcodeproj -scheme Ferry -configuration Release -destination generic/platform=iOS -archivePath ~/cache/Ferry/work/dist/Ferry.xcarchive -derivedDataPath ~/cache/Ferry/work/derived -clonedSourcePackagesDirPath ~/cache/Ferry/packages MARKETING_VERSION=1.2.3 CURRENT_PROJECT_VERSION=0001010000 'OTHER_CODE_SIGN_FLAGS=$(inherited) --keychain ~/Library/Keychains/signing.keychain-db' -allowProvisioningUpdates -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 -authenticationKeyID KEY1234567 -authenticationKeyIssuerID 00000000-0000-0000-0000-000000000000 -quiet
@@ -26,8 +26,8 @@ plutil -convert xml1 -o - ~/cache/Ferry/work/dist/Ferry.xcarchive/Info.plist
 codesign -d --extract-certificates=~/cache/Ferry/work/temp/certificates-*/cert ~/cache/Ferry/work/dist/Ferry.xcarchive/Products/Applications/Ferry.app
 xcodebuild -exportArchive -archivePath ~/cache/Ferry/work/dist/Ferry.xcarchive -exportOptionsPlist ~/cache/Ferry/work/temp/ExportOptions-export.plist -exportPath ~/cache/Ferry/work/temp/out -allowProvisioningUpdates -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 -authenticationKeyID KEY1234567 -authenticationKeyIssuerID 00000000-0000-0000-0000-000000000000
 git rev-parse HEAD
-git status --porcelain --untracked-files=normal
+git status --porcelain --untracked-files=normal --ignore-submodules=none
 git rev-parse HEAD
-git status --porcelain --untracked-files=normal
+git status --porcelain --untracked-files=normal --ignore-submodules=none
 git worktree remove -f -f ~/cache/Ferry/work/tree
 git rev-parse --path-format=absolute --git-common-dir

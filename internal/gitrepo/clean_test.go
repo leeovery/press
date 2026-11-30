@@ -17,18 +17,18 @@ import (
 // statusLeavingOut is git status of the checkout leaving each of paths out,
 // git listing listed.
 func statusLeavingOut(listed string, paths ...string) runnertest.Answer {
-	args := []string{"status", "--porcelain", "--untracked-files=normal", "--"}
+	args := []string{"status", "--porcelain", "--untracked-files=normal", "--ignore-submodules=none", "--"}
 	for _, path := range paths {
 		args = append(args, ":(top,literal,exclude)"+path)
 	}
 	return runnertest.Answer{Argv: git(args...), Result: ok(listed)}
 }
 
-// cleanOf is what Clean says of g's checkout: whether it's clean, and why
-// not.
+// cleanOf is what Clean says of g's checkout: whether it's clean, and the
+// change that keeps it from being clean.
 func cleanOf(ctx context.Context, g *gitrepo.Repo) (any, error) {
-	clean, why, err := g.Clean(ctx)
-	return [2]any{clean, why}, err
+	clean, change, err := g.Clean(ctx)
+	return [2]any{clean, change}, err
 }
 
 // checkout is a checkout's top, holding each file of files, by its path
@@ -56,7 +56,7 @@ func TestClean_LeavesTheBookkeepingOut(t *testing.T) {
 
 	g.LeaveOut([]config.Bookkeeping{changelog, notes, notesFile})
 
-	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{true, ""} {
+	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{true, gitrepo.Change{}} {
 		t.Errorf("Clean() = %v, %v, want the checkout clean", got, err)
 	}
 }
@@ -70,7 +70,7 @@ func TestClean_TakesItsOwnCopyOfTheBookkeeping(t *testing.T) {
 
 	bookkeeping[0] = config.Bookkeeping{Path: "main.go"}
 
-	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{true, ""} {
+	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{true, gitrepo.Change{}} {
 		t.Errorf("Clean() = %v, %v, want the checkout clean, CHANGELOG.md left out as given", got, err)
 	}
 }
@@ -95,11 +95,16 @@ func TestClean_ALinePatternFileMayDifferOnItsVersionLineAlone(t *testing.T) {
 			script: shows("HEAD", commit, "VERSION", "x\nVERSION = 1.2.2\ny\n"),
 		},
 		{
+			name:   "its version line changed, its lines ending in \\r\\n",
+			files:  map[string]string{"VERSION": "x\r\nVERSION = 1.2.3\r\n"},
+			script: shows("HEAD", commit, "VERSION", "x\r\nVERSION = 1.2.2\r\n"),
+		},
+		{
 			name:   "in neither HEAD nor the checkout",
 			script: lacks("HEAD", commit, "VERSION"),
 		},
 		{
-			// git can't commit it into the tag, nor does the worktree build see it.
+			// A tag holds it only added by force, which Beyond reads as added.
 			name:  "new in the checkout, and ignored",
 			files: map[string]string{"VERSION": "VERSION = 1.2.3\n"},
 			script: append(lacks("HEAD", commit, "VERSION"),
@@ -113,7 +118,7 @@ func TestClean_ALinePatternFileMayDifferOnItsVersionLineAlone(t *testing.T) {
 			g := gitrepo.New(fake, checkout(t, tt.files))
 			g.LeaveOut([]config.Bookkeeping{changelog, versionFile})
 
-			if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{true, ""} {
+			if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{true, gitrepo.Change{}} {
 				t.Errorf("Clean() with VERSION %s = %v, %v, want the checkout clean", tt.name, got, err)
 			}
 		})
@@ -128,25 +133,25 @@ func TestClean_ALinePatternFileDifferingElsewhereIsAChange(t *testing.T) {
 		// leaves VERSION out.
 		files  map[string]string
 		script []runnertest.Answer
-		want   string
+		want   gitrepo.Change
 	}{
 		{
 			name:   "another line changed",
 			files:  map[string]string{"VERSION": "z\nVERSION = 1.2.3\ny\n"},
 			script: shows("HEAD", commit, "VERSION", "x\nVERSION = 1.2.2\ny\n"),
-			want:   "bookkeeping lets VERSION change on its version line alone, and more of it changed",
+			want:   gitrepo.Change{Why: "bookkeeping lets VERSION change on its version line alone, and more of it changed", Undo: "undo or commit that change"},
 		},
 		{
 			name:  "new in the checkout, and not ignored",
 			files: map[string]string{"VERSION": "VERSION = 1.2.3\n"},
 			script: append(lacks("HEAD", commit, "VERSION"),
 				runnertest.Answer{Argv: git("check-ignore", "-q", "--", "VERSION"), Result: code(1, "")}),
-			want: "bookkeeping lets VERSION change on its version line alone, and it's new",
+			want: gitrepo.Change{Why: "bookkeeping lets VERSION change on its version line alone, and it's new", Undo: "remove or commit it, or have git ignore it"},
 		},
 		{
 			name:   "gone from the checkout",
 			script: shows("HEAD", commit, "VERSION", "VERSION = 1.2.2\n"),
-			want:   "bookkeeping lets VERSION change on its version line alone, and it's gone",
+			want:   gitrepo.Change{Why: "bookkeeping lets VERSION change on its version line alone, and it's gone", Undo: "undo or commit that change"},
 		},
 	}
 	for _, tt := range tests {
@@ -157,9 +162,25 @@ func TestClean_ALinePatternFileDifferingElsewhereIsAChange(t *testing.T) {
 			g.LeaveOut([]config.Bookkeeping{versionFile})
 
 			if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{false, tt.want} {
-				t.Errorf("Clean() with VERSION %s = %v, %v, want a change, as %q", tt.name, got, err, tt.want)
+				t.Errorf("Clean() with VERSION %s = %v, %v, want a change, as %+v", tt.name, got, err, tt.want)
 			}
 		})
+	}
+}
+
+func TestClean_AVersionLineEmptiedIsAChange(t *testing.T) {
+	t.Parallel()
+	settings := config.Bookkeeping{Path: "project.pbxproj", Line: "MARKETING_VERSION = {version};"}
+	fake := runnertest.New(t, slices.Concat(
+		[]runnertest.Answer{statusLeavingOut("", "project.pbxproj")},
+		shows("HEAD", commit, "project.pbxproj", "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n"),
+	)...)
+	g := gitrepo.New(fake, checkout(t, map[string]string{"project.pbxproj": "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = ;\n"}))
+	g.LeaveOut([]config.Bookkeeping{settings})
+
+	want := gitrepo.Change{Why: "bookkeeping lets project.pbxproj change on its version line alone, and more of it changed", Undo: "undo or commit that change"}
+	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{false, want} {
+		t.Errorf("Clean() with Release's MARKETING_VERSION emptied = %v, %v, want a change, as %+v", got, err, want)
 	}
 }
 
@@ -169,7 +190,7 @@ func TestClean_AChangeGitListsReadsNoLinePatternFile(t *testing.T) {
 	g := gitrepo.New(fake, checkout(t, map[string]string{"VERSION": "VERSION = 1.2.3\n"}))
 	g.LeaveOut([]config.Bookkeeping{versionFile})
 
-	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{false, ""} {
+	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{false, gitrepo.Change{}} {
 		t.Errorf("Clean() with main.go changed = %v, %v, want a change git lists, VERSION never read", got, err)
 	}
 }

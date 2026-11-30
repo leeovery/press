@@ -12,33 +12,22 @@ import (
 // The version is one character or more, and ends a line before its \r or \n.
 type Line string
 
-// Blank is text with the version blanked from each line l matches, so two
-// texts that differ only by the version on those lines read the same.
-func (l Line) Blank(text string) string {
-	return l.match().ReplaceAllLiteralString(text, l.Fill(""))
-}
-
 // Matches reports whether text has a line l matches.
 func (l Line) Matches(text string) bool { return l.match().MatchString(text) }
 
-// Holds reports whether text has a line l matches, and each such line reads
-// l filled with version.
-func (l Line) Holds(text, version string) bool {
-	found := l.match().FindAllString(text, -1)
-	if len(found) == 0 {
-		return false
-	}
-	want := l.Fill(version)
-	for _, f := range found {
-		if f != want {
-			return false
-		}
-	}
-	return true
+// WithVersion is text with each version on a line l matches set to version.
+func (l Line) WithVersion(text, version string) string {
+	return l.match().ReplaceAllLiteralString(text, l.fill(version))
 }
 
-// Fill is the line l matches that reads version.
-func (l Line) Fill(version string) string {
+// Blank is text with each version on a line l matches blanked, so two texts
+// that differ only by those versions read the same. The version is blanked
+// to a NUL, which no text file holds, so a line whose version was emptied
+// doesn't read as a version blanked.
+func (l Line) Blank(text string) string { return l.WithVersion(text, "\x00") }
+
+// fill is the line l matches that reads version.
+func (l Line) fill(version string) string {
 	return strings.Replace(string(l), Placeholder, version, 1)
 }
 
