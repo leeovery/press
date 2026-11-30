@@ -34,13 +34,14 @@ Usage: press testflight <version> [--dry-run]
 
 ## Details
 
-press uploads the `.xcarchive` that `press keep` kept for the version. Xcode exports it to App
-Store Connect, signed in with the App Store Connect key. The app must already exist in App Store
-Connect, under its bundle ID. press submits nothing for review.
+press uploads the `.xcarchive` that `press keep` kept for the version. Xcode exports it to App Store
+Connect, signed in with the App Store Connect key. The app must already exist in App Store Connect,
+under its bundle ID. press submits nothing for review.
 
 Before it sends, press reads the tag's `.press.toml` and checks the kept archive holds the version
-and fits the tag. With no tag yet, it uploads a kept archive that holds the version. If nothing
-kept fits, press builds the tag again in a worktree with the build workflow, then uploads that. A schema 1 project can't be built again this way: check out the tag and archive it there.
+and fits the tag. With no tag yet, it uploads a kept archive that holds the version. If nothing kept
+fits, press builds the tag again in a worktree with the build workflow, then uploads that. A schema
+1 project can't be built again this way: check out the tag and archive it there.
 
 `press testflight` refuses a Developer ID project, which `github-release` publishes.
 
@@ -57,14 +58,14 @@ build twice:
 | Doesn't answer | Sends nothing, and exits 1 |
 | Lists no upload, or one never finished | Sends it, then waits |
 
-If Xcode recorded sending the build in the archive, press waits on it rather than send it again.
-The wait asks every 30 seconds, for up to 30 minutes. If Apple is still processing then, press
-exits 4. Its fix is to run `press testflight 1.4.0` again, which waits again without sending.
+If Xcode recorded sending the build in the archive, press waits on it rather than send it again. The
+wait asks every 30 seconds, for up to 30 minutes. If Apple is still processing then, press exits 4.
+Its fix is to run `press testflight 1.4.0` again, which waits again without sending.
 
-An upload that fails partway says `press testflight 1.4.0, run again, finishes it`. Apple may
-refuse the build, or have that build number already. The fix then gives the command that archives
-the tag again under a new build number. [Finishing a release](../finishing-a-release.md) shows what
-to run at each stage.
+An upload that fails partway says `press testflight 1.4.0, run again, finishes it`. Apple may refuse
+the build, or have that build number already. The fix then gives the command that archives the tag
+again under a new build number. [Finishing a release](../finishing-a-release.md) shows what to run
+at each stage.
 
 Each run writes to the release log. Its exit codes:
 

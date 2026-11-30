@@ -1,7 +1,7 @@
 # `press archive`: an iPhone app archived by Xcode, ready for TestFlight
 
-Run it to archive an App Store project and export its `.ipa` before the tag, or with no version
-to check the project still archives.
+Run it to archive an App Store project and export its `.ipa` before the tag, or with no version to
+check the project still archives.
 
 ## Example
 
@@ -30,13 +30,12 @@ Usage: press archive [<version> [<ref>]]
 | `<version>` | The version to archive, such as `1.4.0`. If left out, a test build |
 | `<ref>` | A branch, tag or commit to archive in place of HEAD |
 
-`press archive` takes no flags. A ref comes only after a version: a ref on its own is a usage
-error.
+`press archive` takes no flags. A ref comes only after a version: a ref on its own is a usage error.
 
 ## Details
 
-press reads `.press.toml` from the commit it archives, HEAD or the ref. It makes a fresh worktree
-of that commit, and Xcode archives it there. The archive is the Release configuration, with
+press reads `.press.toml` from the commit it archives, HEAD or the ref. It makes a fresh worktree of
+that commit, and Xcode archives it there. The archive is the Release configuration, with
 `MARKETING_VERSION` set to the version, less any pre-release suffix. The build number is the time
 the archive began, in UTC to the minute, such as `2611301432`.
 
@@ -45,8 +44,8 @@ archive holds the bundle ID, version, build number and team it asked for. If it 
 removes it. Last, press exports an `.ipa` with cloud signing, signed in with the App Store Connect
 key.
 
-With no version, press reads the project's own `MARKETING_VERSION` and archives a test build of
-it, with no tag. Use it to check the project archives between releases.
+With no version, press reads the project's own `MARKETING_VERSION` and archives a test build of it,
+with no tag. Use it to check the project archives between releases.
 
 `press archive` refuses:
 
@@ -60,13 +59,15 @@ Before it archives, press checks what the archive needs, and refuses on the firs
 
 - Xcode, with Apple's tools first on your `PATH`;
 - the App Store Connect key;
+- the Xcode project and its scheme;
+- the team the project signs for, which must be the one `account.toml` names;
 - the signing keychain, and its Apple Development identity;
 - the app, in App Store Connect.
 
 A schema 1 project archives in your checkout, not a worktree, so it takes no ref.
 
-Each run starts with an empty work folder. If the archive fails, press leaves what it made, and
-the next run clears it. Its exit codes:
+Each run starts with an empty work folder. If the archive fails, press leaves what it made, and the
+next run clears it. `press archive` exits with:
 
 | Code | When |
 |---|---|

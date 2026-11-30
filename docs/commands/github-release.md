@@ -47,7 +47,8 @@ release.
 
 Before it uploads, press reads the tag's `.press.toml` and checks the kept release fits the tag. If
 nothing kept fits, press builds the tag again with the build workflow, for example on a Mac that
-didn't build it. A tag with no `.press.toml` can't be built again.
+didn't build it. A tag with no `.press.toml` can't be built again. Nor can a project whose
+`.press.toml` at HEAD is schema 1: build the tag with its blocks run alone, then publish it.
 
 press never replaces a file the GitHub release lists already. What it does depends on what the
 release lists:
@@ -56,27 +57,29 @@ release lists:
 |---|---|
 | None of the files | Uploads them all, building the tag again if nothing kept fits |
 | Some of them | Uploads the rest, if each listed file is the kept one |
-| Every file | Uploads nothing, and checks the archives against the listed sums |
+| Every file | Uploads nothing, and builds nothing |
 | A file whose upload never finished | Refuses |
 
 If the release lists some files, press checks each one against the kept release by its sum, and
-refuses one that differs. It refuses too if nothing kept fits, because a build made again is signed and notarised anew. Each refusal
-gives the `gh release delete-asset` command for the file, then the command to run again.
+refuses one that differs. It refuses too if nothing kept fits, because a build made again is signed
+and notarised anew. Each refusal gives the `gh release delete-asset` command for the file, then the
+command to run again.
 
-If the release lists every file, the kept release can't make press refuse. press says if a kept
-archive differs, and hands the tap the sums of the files GitHub serves. After an upload, press
-checks GitHub lists each file whole, at the size kept.
+If the release lists every file, the kept release can't make press refuse. If `[package]` names a
+`checksums` file, press checks each archive GitHub serves against it. press says if a kept archive
+differs, and hands the tap the sums of the files GitHub serves. After an upload, press checks GitHub
+lists each file whole, at the size kept.
 
 `--dry-run` works before the tag too. It then says what would go up once the tag and the GitHub
-release exist. `press github-release` refuses an App Store project, which `press testflight`
-sends.
+release exist. `press github-release` refuses an App Store project, which `press testflight` sends.
 
 ## Rerun after a failure
 
-If an upload stops partway, the fix says `press github-release 1.4.0, run again, finishes the
-release`. The rerun uploads only what the release doesn't list yet. In a workflow, the fix names
-`press run publish 1.4.0` instead. [Finishing a release](../finishing-a-release.md) shows what to
-run at each stage.
+If an upload stops partway, the fix says
+`press github-release 1.4.0, run again, finishes the release`. The rerun uploads only what the release doesn't list yet. If a file's upload never
+finished, the rerun first refuses, with the `gh release delete-asset` command for that file. In a
+workflow, the fix names `press run publish 1.4.0` instead. [Finishing a
+release](../finishing-a-release.md) shows what to run at each stage.
 
 Each run writes to the release log. Its exit codes:
 
@@ -86,6 +89,7 @@ Each run writes to the release log. Its exit codes:
 | 1 | It failed or refused |
 | 2 | The version is missing or malformed |
 | 3 | A config file is wrong |
+| 4 | Apple didn't answer a notarisation of a build made again |
 | 130 | You interrupted it |
 
 ## Related

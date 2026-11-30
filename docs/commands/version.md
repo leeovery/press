@@ -25,9 +25,9 @@ Usage: press version
 
 ## Details
 
-`press version` reads no config file, needs no project, and writes no log. It runs anywhere, even
-on a Mac with no `account.toml` yet. A press built from a checkout without a version stamped in
-prints `press version dev`.
+`press version` reads no config file, needs no project, and writes no log. It runs anywhere, even on
+a Mac with no `account.toml` yet. A press built from a checkout without a version stamped in prints
+`press version dev`.
 
 The kept release records the press that built it in a file named `built-by`, in the same words.
 

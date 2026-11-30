@@ -1,7 +1,7 @@
 # `press sum`: the SHA-256 sums of your archives
 
-Run it to write the sums file your users check a download against, after `press package` and
-before `press keep`.
+Run it to write the sums file your users check a download against, after `press package` and before
+`press keep`.
 
 ## Example
 
@@ -32,8 +32,8 @@ Usage: press sum
 
 ## Details
 
-press sums the archives `[package] name` names, for the version that was built. It reads them
-from the work folder, and writes the sums beside them.
+press sums the archives `[package] name` names, for the version that was built. It reads them from
+the work folder, and writes the sums beside them.
 
 | If `[package]` has | press writes |
 |---|---|
@@ -45,21 +45,21 @@ The run says `Summed each archive into its .sha256` in the second case. `github-
 
 `press sum` works on what's built, with the config of the commit that was built. It refuses:
 
-- a run outside a project, or with no `.press.toml`;
+- a run outside a project;
 - an App Store project, because App Store Connect checks the upload itself;
 - a work folder with nothing built, and names the command that builds it.
 
 A missing archive fails the run: run `press package` first. Once `press keep` has run, the work
 folder is cleared, so `press sum` has nothing to sum. A rerun writes the file again, whole.
 
-It writes to the release log, which every block of the release shares. Its exit codes:
+It writes to the release log, which every block of the release shares. `press sum` exits with:
 
 | Code | When |
 |---|---|
 | 0 | It's done |
 | 1 | It failed or refused |
 | 2 | You gave it an argument |
-| 3 | A config file is wrong |
+| 3 | A config file is wrong, or `.press.toml` is missing |
 | 130 | You interrupted it |
 
 ## Related

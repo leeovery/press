@@ -33,7 +33,7 @@ Usage: press keep
 ## Details
 
 press moves what's built into the cache, as the kept release for the version, at
-`<cache>/<project>/<version>`. Beside it, press writes these records:
+`<cache>/<project>/<version>`. In it, press writes these records:
 
 | File | What it holds |
 |---|---|
@@ -54,24 +54,24 @@ A release kept before for the same version is replaced. Then press prunes each k
 
 `press keep` refuses:
 
-- a run outside a project, or with no `.press.toml`;
+- a run outside a project;
 - a work folder with nothing built, and names the command that builds it;
 - a Developer ID build that Apple hasn't notarised since it was last signed;
 - an App Store work folder with no archive;
 - a build of HEAD, if HEAD moved since the build, or the checkout changed beyond the bookkeeping.
 
-The last refusal stops your release tool from tagging a commit press didn't build. Its fix is to
-release again.
+The last refusal stops your release tool from tagging a commit press didn't build. Its fix says to
+undo any change, then release again.
 
 Once it has kept the release, the work folder is empty, so a second `press keep` has nothing to
-keep. Its exit codes:
+keep. `press keep` exits with:
 
 | Code | When |
 |---|---|
 | 0 | It's done |
 | 1 | It failed or refused |
 | 2 | You gave it an argument |
-| 3 | A config file is wrong |
+| 3 | A config file is wrong, or `.press.toml` is missing |
 | 130 | You interrupted it |
 
 ## Related
