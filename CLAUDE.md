@@ -38,6 +38,10 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
   children still get the default; the log is written before stderr.
 - `internal/cli`: the cobra commands, their flags and arguments, each calling `cli.Verbs`; the
   one renderer of errors (`Show`); the help, written by hand to fit 80 columns.
+- `internal/guide`: what `press agent` prints for an agent setting press up or changing a
+  release: the guide and its topics, text files built in, found by the start of their names,
+  within 80 columns, each TOML example a whole file press's own readers accept (its tests prove
+  it); and the layout of the facts it opens with, which `internal/cli` reads, never writing.
 - `internal/failure`: typed errors (`failure.Error{Kind, What, Fix, Err}`) and `ExitCode`, the one
   table of exit codes: 0 done, 1 failed, 2 usage, 3 config, 4 waiting, 130 interrupted; `Doc`,
   the address of a user docs page a fix points at, each page it names checked to be in `docs/`.

@@ -45,6 +45,11 @@ The blocks of an iPhone app that ships to TestFlight, in order.
 - [`press testflight`](commands/testflight.md): uploads the kept release to App Store Connect, for
   TestFlight.
 
+## For an agent
+
+- [`press agent`](commands/agent.md): prints the config press reads on this Mac, then a guide for
+  an agent that sets press up or changes a release. `press agent <topic>` prints one topic.
+
 ## Version and help
 
 - [`press version`](commands/version.md): prints the version of press, as `press --version`
@@ -74,7 +79,7 @@ unless `.press.toml` gives a tag pattern of its own.
 
 press writes each run to a log as well as to the screen. The log opens once press knows the
 project and the version. A run refused before that writes no log, for example after a usage error
-or a config file press can't read.
+or a config file press can't read. `press agent`, `press version` and `press help` write no log.
 
 The log holds every line press says, and every command it runs, with that command's output and exit
 code. A command that handles a secret is logged by name only, with no arguments or output. The first

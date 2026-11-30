@@ -107,6 +107,10 @@ ships only iPhone apps.
   says what each publishing block would send, and sends nothing. [`press run`](docs/commands/run.md)
 - **Can I change the steps?** Yes. A process is your own config. You pick the blocks, and one
   project may write its own `[workflows]`. [Processes](docs/processes.md)
+- **Can an agent set press up for me?** Yes. Point your agent at press, and it runs `press agent`.
+  That prints the config press reads on this Mac, then a guide to setting up and changing a
+  release. The guide says which steps only you can take, such as exporting your identity.
+  [`press agent`](docs/commands/agent.md)
 
 ## Where next
 

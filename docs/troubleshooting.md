@@ -20,7 +20,7 @@ folder to `~`, and some paths to `…`. The command pages show paths as press pr
 
 ## The run's log
 
-Every run but `press version` and `press help` writes what it said to a log. The log also holds
+Every run but `press agent`, `press version` and `press help` writes what it said to a log. The log also holds
 each command press ran, with its output. Every such command names the log as it starts, except `press check`, which
 writes one without saying so:
 

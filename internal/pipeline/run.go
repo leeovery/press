@@ -14,6 +14,7 @@ import (
 	"github.com/leeovery/press/internal/appstore"
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/logs"
 	"github.com/leeovery/press/internal/process"
@@ -105,20 +106,31 @@ func headProjectIfAny(ctx context.Context, j *job.Job) error {
 	if j.Repo == nil {
 		return nil
 	}
-	if _, err := os.Stat(filepath.Join(j.Repo.Root, configFile)); errors.Is(err, fs.ErrNotExist) {
-		return nil
-	}
-	commit, err := j.Repo.Commit(ctx, "HEAD")
-	if err != nil {
-		return err
-	}
-	p, err := projectAt(ctx, j, commit, "HEAD")
-	if err != nil {
+	p, commit, err := HeadProject(ctx, j.Repo)
+	if err != nil || p.IsZero() {
 		return err
 	}
 	j.Commit = commit
 	useProject(j, p)
 	return nil
+}
+
+// HeadProject is the config HEAD holds in repo, as press check reads it,
+// and HEAD's commit: the zero Project where the checkout has no
+// .press.toml, so it's no project's.
+func HeadProject(ctx context.Context, repo *gitrepo.Repo) (config.Project, string, error) {
+	if _, err := os.Stat(filepath.Join(repo.Root, configFile)); errors.Is(err, fs.ErrNotExist) {
+		return config.Project{}, "", nil
+	}
+	commit, err := repo.Commit(ctx, "HEAD")
+	if err != nil {
+		return config.Project{}, "", err
+	}
+	p, err := projectAt(ctx, repo, commit, "HEAD")
+	if err != nil {
+		return config.Project{}, "", err
+	}
+	return p, commit, nil
 }
 
 func (t tables) run(ctx context.Context, j *job.Job, name string) error {
@@ -209,7 +221,7 @@ func runnable(ctx context.Context, j *job.Job, name string) (process.Workflow, e
 	if err != nil {
 		return process.Workflow{}, err
 	}
-	p, err := projectAt(ctx, j, commit, ref)
+	p, err := projectAt(ctx, j.Repo, commit, ref)
 	if err != nil {
 		return process.Workflow{}, err
 	}
@@ -543,7 +555,7 @@ func buildable(ctx context.Context, j *job.Job, b config.Block) error {
 	if err != nil {
 		return err
 	}
-	p, err := projectAt(ctx, j, commit, ref)
+	p, err := projectAt(ctx, j.Repo, commit, ref)
 	if err != nil {
 		return err
 	}
@@ -571,7 +583,7 @@ func publishable(ctx context.Context, j *job.Job, b config.Block) error {
 	if err != nil {
 		return err
 	}
-	p, err := projectAt(ctx, j, commit, "HEAD")
+	p, err := projectAt(ctx, j.Repo, commit, "HEAD")
 	if err != nil {
 		return err
 	}
@@ -764,9 +776,10 @@ func checkoutProject(j *job.Job) (config.Project, error) {
 	return config.LoadProject(path, text)
 }
 
-// projectAt is the config of commit, the commit ref names, said as ref's.
-func projectAt(ctx context.Context, j *job.Job, commit, ref string) (config.Project, error) {
-	text, found, err := j.Repo.Show(ctx, commit, configFile)
+// projectAt is the config of commit in repo, the commit ref names, said as
+// ref's.
+func projectAt(ctx context.Context, repo *gitrepo.Repo, commit, ref string) (config.Project, error) {
+	text, found, err := repo.Show(ctx, commit, configFile)
 	if err != nil {
 		return config.Project{}, err
 	}

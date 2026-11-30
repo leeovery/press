@@ -22,7 +22,7 @@ on your checkout gives the full path of the file.
 press: press has no account config at ~/.config/press/account.toml
 ```
 
-Every command but `press version` and `press help` needs `account.toml`. press looks in
+Every command but `press agent`, `press version` and `press help` needs `account.toml`. press looks in
 `~/.config/press`, or in the folder `PRESS_CONFIG_DIR` names.
 
 Write the file with `schema = 2`, your team under `[apple]`, and your key under

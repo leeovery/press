@@ -1,0 +1,299 @@
+package cli_test
+
+import (
+	"bytes"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+	"time"
+	"unicode/utf8"
+
+	"github.com/leeovery/press/internal/buildinfo"
+	"github.com/leeovery/press/internal/cli"
+	"github.com/leeovery/press/internal/fakemac"
+	"github.com/leeovery/press/internal/guide"
+)
+
+// widget is a project's .press.toml, a Go tool shipped as a formula.
+const widget = `schema = 2
+name = "widget"
+process = "go-tool"
+bookkeeping = ["CHANGELOG.md"]
+
+[binary]
+kind = "go"
+identifier = "com.example.widget"
+targets = ["darwin/arm64", "darwin/amd64"]
+build = 'go build -o {out} ./cmd/widget'
+version = "widget version {version}"
+
+[package]
+name = "widget_{version}_{os}_{arch}.tar.gz"
+checksums = "widget_{version}_checksums.txt"
+
+[output.formula]
+`
+
+// agentOn runs press agent on m, from dir, its config in home's
+// ~/.config/press, and is what it printed, what it said and its exit code.
+func agentOn(t *testing.T, m *fakemac.Mac, dir string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
+	var out, errOut bytes.Buffer
+	code = cli.Run(t.Context(), cli.Process{
+		Args:   append([]string{"agent"}, args...),
+		Getenv: func(string) string { return "" },
+		Home:   m.Home,
+		Temp:   t.TempDir(),
+		Dir:    dir,
+		Stdout: &out,
+		Stderr: &errOut,
+		Zone:   time.UTC,
+		Runner: m,
+		Finder: m,
+	})
+	return out.String(), errOut.String(), code
+}
+
+// header is what press agent printed before the guide.
+func header(t *testing.T, printed string) string {
+	t.Helper()
+	facts, found := strings.CutSuffix(printed, guide.Guide())
+	if !found {
+		t.Fatalf("press agent printed\n%s\nwant the facts, then the guide", printed)
+	}
+	return facts
+}
+
+func TestAgent_WithNoConfigFolderSaysWhatsMissing(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	elsewhere := filepath.Join(m.Home, "elsewhere")
+
+	stdout, stderr, code := agentOn(t, m, elsewhere)
+
+	want := "press agent: how an agent sets up and changes a release through press\n" +
+		"\n" +
+		"This Mac\n" +
+		"  press             " + buildinfo.Version + "\n" +
+		"  config folder     ~/.config/press, the default, not there yet\n" +
+		"  account.toml      missing\n" +
+		"                    fix: write one with schema = 2, [apple] team, and\n" +
+		"                    [app_store_connect] key_id and issuer\n" +
+		"                    (https://github.com/leeovery/press/blob/main/docs/reference/account-toml.md);\n" +
+		"                    PRESS_CONFIG_DIR names another folder\n" +
+		"  machine.toml      missing: every key takes its default\n" +
+		"  keychain          ~/Library/Keychains/signing.keychain-db, there\n" +
+		"  password          the variable APPLE_SIGNING_PASSWORD, and no password file\n" +
+		"  logs              ~/Library/Logs/press\n" +
+		"  processes.toml    missing: only a project that names a process needs it\n" +
+		"\n" +
+		"This project\n" +
+		"  project           none: ~/elsewhere is in no git checkout\n" +
+		"\n"
+	if got := header(t, stdout); code != 0 || got != want || stderr != "" {
+		t.Errorf("press agent with no config folder = %d, saying %q, printing\n%s\nwant 0, nothing said, and\n%s", code, stderr, got, want)
+	}
+}
+
+func TestAgent_ABrokenFileIsRefusedAndTheRestSaid(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	writeFile(t, filepath.Join(b.m.Home, ".config", "press", "machine.toml"), "schema = 2\n\n[signing]\nkeychain_path = \"~/signing.keychain-db\"\n")
+	elsewhere := filepath.Join(b.m.Home, "elsewhere")
+
+	stdout, stderr, code := agentOn(t, b.m, elsewhere)
+
+	want := "press agent: how an agent sets up and changes a release through press\n" +
+		"\n" +
+		"This Mac\n" +
+		"  press             " + buildinfo.Version + "\n" +
+		"  config folder     ~/.config/press, the default\n" +
+		"  account.toml      schema 2: team " + fakemac.Team + ", App Store Connect key " + b.s.Key.KeyID + ",\n" +
+		"                    tap git@github.com:example/homebrew-tap.git\n" +
+		"  key file          ~/.appstoreconnect/private_keys/AuthKey_" + b.s.Key.KeyID + ".p8, there\n" +
+		"  machine.toml      unknown key signing.keychain_path\n" +
+		"  processes.toml    schema 2\n" +
+		"    go-tool\n" +
+		"      prepare       build, sign, notarise, staple, verify, package, sum, keep\n" +
+		"      publish       github-release, tap\n" +
+		"    mac-app\n" +
+		"      prepare       build, sign, notarise, staple, verify, package, sum, keep\n" +
+		"      publish       github-release, tap\n" +
+		"    ios-app\n" +
+		"      prepare       archive, keep\n" +
+		"      publish       testflight\n" +
+		"\n" +
+		"This project\n" +
+		"  project           none: ~/elsewhere is in no git checkout\n" +
+		"\n"
+	if got := header(t, stdout); code != 0 || got != want || stderr != "" {
+		t.Errorf("press agent with a broken machine.toml = %d, saying %q, printing\n%s\nwant 0, nothing said, and\n%s", code, stderr, got, want)
+	}
+}
+
+func TestAgent_InAProjectSaysItAsPressCheckReadsIt(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.m.Repo.Track(".press.toml", widget)
+
+	stdout, stderr, code := agentOn(t, b.m, b.m.Repo.Root)
+
+	want := "press agent: how an agent sets up and changes a release through press\n" +
+		"\n" +
+		"This Mac\n" +
+		"  press             " + buildinfo.Version + "\n" +
+		"  config folder     ~/.config/press, the default\n" +
+		"  account.toml      schema 2: team " + fakemac.Team + ", App Store Connect key " + b.s.Key.KeyID + ",\n" +
+		"                    tap git@github.com:example/homebrew-tap.git\n" +
+		"  key file          ~/.appstoreconnect/private_keys/AuthKey_" + b.s.Key.KeyID + ".p8, there\n" +
+		"  machine.toml      schema 2\n" +
+		"  keychain          ~/Library/Keychains/signing.keychain-db, there\n" +
+		"  password          the variable APPLE_SIGNING_PASSWORD, and no password file\n" +
+		"  logs              ~/logs\n" +
+		"  processes.toml    schema 2\n" +
+		"    go-tool\n" +
+		"      prepare       build, sign, notarise, staple, verify, package, sum, keep\n" +
+		"      publish       github-release, tap\n" +
+		"    mac-app\n" +
+		"      prepare       build, sign, notarise, staple, verify, package, sum, keep\n" +
+		"      publish       github-release, tap\n" +
+		"    ios-app\n" +
+		"      prepare       archive, keep\n" +
+		"      publish       testflight\n" +
+		"\n" +
+		"This project\n" +
+		"  name              widget\n" +
+		"  config            schema 2 from HEAD, aaaaaaa: widget for darwin/arm64,\n" +
+		"                    darwin/amd64; formula\n" +
+		"  route             Developer ID\n" +
+		"  process           go-tool, from ~/.config/press/processes.toml\n" +
+		"    prepare         build, sign, notarise, staple, verify, package, sum, keep\n" +
+		"    publish         github-release, tap\n" +
+		"  order rules       kept\n" +
+		"  outputs           formula widget, from packaging/homebrew/widget.rb\n" +
+		"  tag               v{version}\n" +
+		"  bookkeeping       CHANGELOG.md\n" +
+		"\n"
+	if got := header(t, stdout); code != 0 || got != want || stderr != "" {
+		t.Errorf("press agent in widget's checkout = %d, saying %q, printing\n%s\nwant 0, nothing said, and\n%s", code, stderr, got, want)
+	}
+}
+
+func TestAgent_AProcessBreakingTheOrderRulesGetsItsRefusal(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	ownWorkflows := strings.Replace(widget, "process = \"go-tool\"\n", "", 1) + "\n[workflows]\nprepare = [\"build\", \"sign\", \"keep\"]\n"
+	b.m.Repo.Track(".press.toml", ownWorkflows)
+
+	stdout, _, code := agentOn(t, b.m, b.m.Repo.Root)
+
+	want := "  process           its own [workflows], from .press.toml\n" +
+		"    prepare         build, sign, keep\n" +
+		"  order rules       HEAD:.press.toml: workflows.prepare builds, so keep needs\n" +
+		"                    sum before it\n" +
+		"                    fix: add sum to workflows.prepare, before keep\n"
+	if got := header(t, stdout); code != 0 || !strings.Contains(got, want) {
+		t.Errorf("press agent in a project whose workflow breaks an order rule = %d, printing\n%s\nwant 0, and among it\n%s", code, got, want)
+	}
+}
+
+func TestAgent_EveryLineFitsInEightyColumns(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.m.Repo.Track(".press.toml", widget)
+
+	stdout, _, _ := agentOn(t, b.m, b.m.Repo.Root)
+
+	for i, line := range strings.Split(stdout, "\n") {
+		// A path or an address is never cut, and stands alone on its line.
+		if n := utf8.RuneCountInString(line); n > guide.Width && len(strings.Fields(line)) > 1 {
+			t.Errorf("line %d is %d columns, want %d at most: %s", i+1, n, guide.Width, line)
+		}
+	}
+}
+
+func TestAgent_ATopicByTheStartOfItsName(t *testing.T) {
+	t.Parallel()
+	for _, topic := range guide.Topics {
+		for _, given := range []string{topic.Name, topic.Name[:4]} {
+			t.Run(given, func(t *testing.T) {
+				t.Parallel()
+
+				code, stdout, stderr := run(t.Context(), t, "agent", given)
+
+				if code != 0 || stdout != topic.Text() || stderr != "" {
+					t.Errorf("press agent %s = %d, printing %.60q, saying %q, want 0 and the topic %s alone", given, code, stdout, stderr, topic.Name)
+				}
+			})
+		}
+	}
+}
+
+func TestAgent_ATopicItCantFindIsUsageNamingTheTopics(t *testing.T) {
+	t.Parallel()
+	const fix = "fix: name one of setup, project, process, release or failures, or the start of one\n"
+	tests := []struct{ given, what string }{
+		{given: "pro", what: `press: "pro" could be project or process`},
+		{given: "keychain", what: `press: press agent has no topic "keychain"`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.given, func(t *testing.T) {
+			t.Parallel()
+
+			code, stdout, stderr := run(t.Context(), t, "agent", tt.given)
+
+			want := tt.what + "\n" + fix + "\n" + verbHelp(t, "agent")
+			if code != 2 || stdout != "" || stderr != want {
+				t.Errorf("press agent %s = %d, printing %q, saying\n%s\nwant 2, saying\n%s", tt.given, code, stdout, stderr, want)
+			}
+		})
+	}
+}
+
+func TestAgent_HelpNamesEveryTopic(t *testing.T) {
+	t.Parallel()
+	names := guide.TopicNames()
+	topics := strings.Join(names[:len(names)-1], ", ") + " or " + names[len(names)-1]
+
+	help := strings.Join(strings.Fields(verbHelp(t, "agent")), " ")
+
+	if !strings.Contains(help, topics) {
+		t.Errorf("press help agent says\n%s\nwant it to name the topics, %s", help, topics)
+	}
+}
+
+func TestAgent_ChangesNothing(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.m.Repo.Track(".press.toml", widget)
+	before := tree(t, b.m.Home)
+
+	_, _, code := agentOn(t, b.m, b.m.Repo.Root)
+
+	if after := tree(t, b.m.Home); code != 0 || after != before {
+		t.Errorf("press agent = %d, leaving the home folder\n%s\nwant 0, and it as it was\n%s", code, after, before)
+	}
+}
+
+// tree is every path under root, with its size and when it changed.
+func tree(t *testing.T, root string) string {
+	t.Helper()
+	var lines []string
+	err := filepath.WalkDir(root, func(path string, d os.DirEntry, err error) error {
+		if err != nil {
+			return err
+		}
+		info, err := d.Info()
+		if err != nil {
+			return err
+		}
+		lines = append(lines, fmt.Sprintf("%s %d %s", path, info.Size(), info.ModTime()))
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return strings.Join(lines, "\n")
+}
