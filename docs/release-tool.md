@@ -28,14 +28,17 @@ v="$1"
 press check "$v"
 # Build, sign, notarise and keep
 press run prepare "$v"
+# Tag, push, and make the GitHub release
 git tag -a "v$v" -m "v$v"
 git push origin HEAD "v$v"
-gh release create "v$v" --verify-tag
+gh release create "v$v" --verify-tag \
+  --notes-from-tag
 # Upload the release, then tell the tap
 press run publish "$v"
 ```
 
-Run it as `./release 1.4.0`.
+Save it as `release`, make it executable, and run `./release 1.4.0`. The `--notes-from-tag` flag
+takes the notes from the tag, so `gh` asks for none.
 
 ## What happens
 
@@ -58,11 +61,11 @@ Run it as `./release 1.4.0`.
   ]
   ```
 
-  `VERSION` stands for mint's `version_file`. If that file holds more than the version, list it as `{ path, line }`, with mint's `version_pattern` as the line.
+  `VERSION` stands for the `version_file` in `.mint.toml`. If that file holds more than the version, list it as `{ path, line }`, with the `version_pattern` as the line. That works only if the pattern holds `{version}` once, with text beside it; otherwise list the file whole. The file must already exist, holding a version, when `prepare` builds.
 
-- Make `press run prepare` the last command before the tag. mint commits whatever a `pre_tag` command leaves in the tree, and a commit beyond the bookkeeping makes publish build the tag again.
+- Make `press run prepare` the last `pre_tag` command. A command before it that leaves files makes `prepare` refuse the checkout. mint commits what the commands after it leave, beyond the bookkeeping, so publish builds the tag again.
 - Your tool makes the GitHub release, and press uploads to it. With mint, keep `publish` on. If no GitHub release exists, press refuses, and the `fix:` line gives the `gh release create` command.
-- press tags `v{version}` unless `.press.toml` names another `tag` pattern. Your tool must tag the same way. mint does, with the default `tag_prefix` of `v`.
+- press expects the tag `v{version}`, unless `.press.toml` names another `tag` pattern. Your tool must make that tag. mint does, with the default `tag_prefix` of `v`.
 
 ## Reference
 
