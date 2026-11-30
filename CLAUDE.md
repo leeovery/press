@@ -44,10 +44,12 @@ slice brings this file up to date as it lands.
 - `internal/format` words values (durations, times); `internal/shell` quotes a command line as a
   shell reads it, and splits one as Python's `shlex` does. Each is the one owner of its words.
 - `internal/buildinfo`: the version, stamped with `-ldflags "-X …/internal/buildinfo.Version=…"`.
-- `internal/config`: `.press.toml` in schemas 1 and 2, `account.toml` and `machine.toml`, each
-  read strictly: the first unknown key in the file, or a value of the wrong type, is refused.
-- `internal/version`: versions and tags, mint's among them; plain and marketing versions; build
-  numbers. (§9: the version only as given, and the tag the project's pattern filled.)
+- `internal/config`: `.press.toml` in schemas 1 and 2, `account.toml`, `machine.toml` and
+  `processes.toml`, each read strictly: the first unknown key in the file, or a value of the
+  wrong type, is refused. It owns the blocks' names (`Block`), so a file naming none press has
+  is refused as it's read; what each block does and needs is `internal/process`'s.
+- `internal/version`: versions and tags, mint's among them, and `Tag`, a project's tag pattern
+  filled; plain and marketing versions; build numbers. (§9: the version only as given.)
 - `internal/mintcfg`: `.mint.toml`'s `version_file` and `version_pattern`; `Unversioned`, which
   tells mint's bookkeeping from a change. (§9: goes, for the project's own `bookkeeping` list.)
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
@@ -83,9 +85,10 @@ slice brings this file up to date as it lands.
   payload goes.)
 - `internal/github`: gh: releases, assets, latest, dispatches, runs, repo contents. (§9: releases
   and assets alone, on the repository `origin` names.)
-- (§9, to come) `internal/process`: the blocks, their routes and needs, and a project's process
-  resolved and checked for order; `internal/taprepo`: press's own clone of the tap, its push and
-  bounded retry.
+- `internal/process`: each block's route, its chain's order and its needs, as data; `Resolve`,
+  a project's process from `processes.toml` or its own `[workflows]`, checked by §9.3's order
+  rules; the build workflow. Nothing calls it until `press run` (BB5).
+- (§9, to come) `internal/taprepo`: press's own clone of the tap, its push and bounded retry.
 - `internal/appstore`: the App Store steps and upload.
 - `internal/xcode`: xcodebuild: the build settings, archive and export, an archive's `Info.plist`
   and the platform its app is built for, and what xcodebuild's failures mean.
@@ -164,9 +167,9 @@ scripts/personal-data-scan  # no personal data in the files or the history
 ```
 
 `.golangci.yml` is go-quality's drop-in. Its depguard domain is `internal/config`,
-`internal/version`, `internal/mintcfg` and `internal/tap`, which never import `os/exec`,
-`net/http`, cobra, `internal/runner` or `internal/logs` (§9: `internal/process` joins, and
-`internal/mintcfg` goes). forbidigo lets `cmd/press/main.go` and
+`internal/version`, `internal/mintcfg`, `internal/tap` and `internal/process`, which never
+import `os/exec`, `net/http`, cobra, `internal/runner` or `internal/logs` (§9: `internal/mintcfg`
+goes). forbidigo lets `cmd/press/main.go` and
 `internal/testguard` read and exit the process, and nothing else.
 
 ## House rules
@@ -218,10 +221,10 @@ Ever. Only the smoke test, build tag `smoke`, runs real tools.
   - lets `http.DefaultTransport`, and transports cloned from it, dial loopback, and unix sockets
     in the temporary folder, alone.
 - **testguard fails the run, even when every test passed,** when a stub ran, a dial was blocked,
-  the real `account.toml` or `machine.toml` changed, anything in `~/.appstoreconnect/private_keys`
-  changed, or the real signing keychain's size or modification time did. It doesn't watch the
-  cache and logs folders, which a real release beside the tests writes; the sandbox denies the
-  tests any write there.
+  the real `account.toml`, `machine.toml` or `processes.toml` changed, anything in
+  `~/.appstoreconnect/private_keys` changed, or the real signing keychain's size or modification
+  time did. It doesn't watch the cache and logs folders, which a real release beside the tests
+  writes; the sandbox denies the tests any write there.
 - **testguard's source guards** (`source_test.go`) fail on: a package with tests without that
   `TestMain`, but the smoke test's files built under its tag; `os/exec` or another way to start a
   process outside `internal/runner`; the process read outside `cmd/press` and `testguard`; the

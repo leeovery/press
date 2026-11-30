@@ -29,11 +29,11 @@ import (
 // loopback, and unix sockets in the temporary folder, alone.
 //
 // After them, it fails the run, even when every test passed, if a stub ran, a
-// dial was blocked, press's real account.toml or machine.toml changed, in
-// ~/.config/press or wherever PRESS_CONFIG_DIR put them as the tests began,
-// anything in ~/.appstoreconnect/private_keys changed, or the real signing
-// keychain's size or modification time did, saying which on stderr. Then it
-// removes the root.
+// dial was blocked, press's real account.toml, machine.toml or processes.toml
+// changed, in ~/.config/press or wherever PRESS_CONFIG_DIR put them as the
+// tests began, anything in ~/.appstoreconnect/private_keys changed, or the
+// real signing keychain's size or modification time did, saying which on
+// stderr. Then it removes the root.
 func Main(m *testing.M) {
 	g, err := install()
 	if err != nil {

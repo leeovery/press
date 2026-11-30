@@ -1,5 +1,13 @@
 schema = 2
 name = "spaceman"
+process = "mac-app"
+# mint writes the version into the Xcode project's MARKETING_VERSION: that
+# line alone may change, as the rest of the file is the build's settings.
+bookkeeping = [
+  "CHANGELOG.md",
+  ".mint.toml",
+  { path = "Spaceman.xcodeproj/project.pbxproj", line = "MARKETING_VERSION = {version};" },
+]
 
 [[app]]
 path = "Spaceman.app"

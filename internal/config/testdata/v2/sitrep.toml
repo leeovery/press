@@ -1,5 +1,12 @@
 schema = 2
 name = "sitrep"
+process = "mac-app"
+# The plugin's manifest carries the version mint writes, on that line alone.
+bookkeeping = [
+  "CHANGELOG.md",
+  ".mint.toml",
+  { path = ".claude-plugin/plugin.json", line = '"version": "{version}"' },
+]
 
 # SitRep.app, laid out unsigned by app/bundle, then signed inside out,
 # notarised and stapled. It may send Apple Events (Ghostty).

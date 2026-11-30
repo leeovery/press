@@ -14,7 +14,7 @@ import (
 // signing keychain kit's apple-signing step makes.
 var (
 	configDir       = filepath.Join(".config", "press")
-	configFiles     = []string{"account.toml", "machine.toml"}
+	configFiles     = []string{"account.toml", "machine.toml", "processes.toml"}
 	keysDir         = filepath.Join(".appstoreconnect", "private_keys")
 	signingKeychain = filepath.Join("Library", "Keychains", "signing.keychain-db")
 )
@@ -43,13 +43,13 @@ func (ws watchers) changes() []string {
 }
 
 // watchReal notes, before the tests begin, what the real Mac holds of
-// press's: account.toml and machine.toml, in home's config folder and in the
-// folder PRESS_CONFIG_DIR names, as getenv reads it; everything in home's App
-// Store Connect keys folder; and home's signing keychain. Nothing running
-// alongside the tests writes any of them, but kit apply or a key put in by
-// hand, so any change is a test's. The cache and log folders aren't watched:
-// a real release running alongside writes there, and the OS sandbox denies a
-// test any write there anyway.
+// press's: account.toml, machine.toml and processes.toml, in home's config
+// folder and in the folder PRESS_CONFIG_DIR names, as getenv reads it;
+// everything in home's App Store Connect keys folder; and home's signing
+// keychain. Nothing running alongside the tests writes any of them, but kit
+// apply or a key put in by hand, so any change is a test's. The cache and
+// log folders aren't watched: a real release running alongside writes there,
+// and the OS sandbox denies a test any write there anyway.
 func watchReal(home string, getenv func(string) string) watchers {
 	var ws watchers
 	for _, dir := range configPlaces(home, getenv) {
