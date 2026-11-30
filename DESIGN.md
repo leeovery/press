@@ -64,6 +64,40 @@ He wants everything coherent before the Mac Studio arrives (due 27 Nov to 4 Dec)
     - **Recovery:** if an installed press is broken, `go run ./cmd/press` from the checkout releases the fix.
     - **The new code also runs on itself before the tag:** pre_tag runs the checkout's own `press check` against press's config. Ideally it also runs the real-tools smoke test. A new build that can't handle its own release then fails before it ships.
 
+## Decisions (Lee, 30 Nov)
+
+Press was built and passed every check, but its process was still Lee's, baked into the code: `prepare` was a fixed sequence, `upload` always meant a GitHub release and then a workflow dispatched in his tap, and press read mint's `MINT_*` variables and recognised mint's commits and version file between the build and the tag. The 26 Nov audit named it ("the ship side isn't config-driven", "the mint coupling is hard-coded"), and the rebuild fixed only the outputs. Lee: press is meant to be building blocks, config-driven even in its process. Knowing about mint at all is wrong, and every project writing its own script defeats the point.
+
+11. **press is building blocks, and a project's process is config.**
+    - **Generic, as building blocks.** Each block is a command of its own, and a project's process is an ordered list of blocks. Press holds no process of its own and knows no release tool.
+    - **The blocks:**
+      - Developer ID: `build`, `sign`, `notarise`, `staple`, `verify`, `package`, `sum`, `keep`.
+      - App Store: `archive` (archive and export with Xcode) and `testflight` (upload to App Store Connect, then wait for processing).
+      - Publishing: `github-release` (put the kept files on the release for the tag) and `tap` (fill the formula or cask template and push it to the tap).
+    - **Named processes in the user's config.**
+      - `~/.config/press/processes.toml` holds named processes, each a set of named workflows that are ordered lists of blocks, such as `[go-tool]` with `prepare = [...]` and `publish = ["github-release", "tap"]`.
+      - A project's `.press.toml` picks one with `process = "go-tool"`, or writes its own lists. A process the project names that the user's file lacks is an error that says so.
+      - `press run <workflow> <version>` runs one. `press check` shows the resolved process, its steps, and where they came from.
+      - Press checks the order makes sense: no notarise before sign, and so on.
+      - **No defaults built into press, and no step that runs an arbitrary shell command:** that's how per-project scripts creep back.
+    - **The version comes only from the command line.** `press run prepare 1.2.3`; a mint hook writes `press run prepare "$MINT_NEW_VERSION"`. Press reads no `MINT_*` variable. The tag is `v<version>` unless the project's config gives a tag pattern.
+    - **The reuse rule.**
+      - The project's config lists the files a release may change between the build and the tag, none by default. Lee's projects list `CHANGELOG.md`, `.mint.toml` and any version file: the project names its own tool's files.
+      - If the tag's commit changes nothing beyond those, the kept build is published. If anything else changed, press builds again from the tag and checks that build the same way before publishing, as before.
+      - The same list replaces the leaving-out of `MINT_NOTES_FILE` in the clean-tree check.
+      - `internal/mintcfg` and the mint bookkeeping logic go.
+    - **The tap block pushes the file itself.**
+      - Press keeps its own clone of each tap in its cache, never the user's checkout.
+      - Before each use it fetches, then resets hard and cleans to the remote's default branch.
+      - Then it writes the whole file, commits and pushes. On a rejected push it fetches, resets, writes again and retries, a bounded number of times, never merging. A file that already matches leaves nothing to commit.
+      - A damaged clone is deleted and cloned again.
+      - The tap's git URL and the file's path in the tap (by default `Formula/<name>.rb` or `Casks/<name>.rb`) are settings in `account.toml`'s `[tap]`. The template stays in the project. A dry run shows the diff.
+      - No workflow dispatch: the tap needs no workflow.
+    - **`github-release`** uploads to the project's own GitHub repo, read from its git remote. It keeps the rule that a published file is never replaced, judged by its bytes.
+    - **The config format changes in place.** Schema 2 is redefined, since no project uses it yet. Schema 1 stays as it is for the projects still on it, which the Python press releases, until every project has moved. Press's own bootstrap release, 0.1.0, made by the Python press, still works: its pre-tag hook passes the version to `go run ./cmd/press check`.
+
+    The plan builds it in `docs/phase-2-plan.md` §9.
+
 ## The design, in short
 
 **Credentials, each named for its job:**
@@ -93,6 +127,7 @@ He wants everything coherent before the Mac Studio arrives (due 27 Nov to 4 Dec)
 - **Go skills (Lee, 26 Nov):** installed with agntc (`agntc add leeovery/agentic-skills/go --all`), never copied, and every slice keeps to them as Portal and Switchboard do. Every implementer and reviewer brief says to read them. The orchestrate process governs the build: two reviews a slice, fixes back to the same agent, draft PRs until reviewed, the full suite once per PR.
 - **Merging (Lee, 26 Nov):** Claude merges press's own PRs and the tap's (homebrew-tools) once each passes its two reviews, and never hands Lee the merge. kit-config and the projects wait for Lee's word to push.
 - **Before the repo goes public (Lee, 28 Nov; slice P):** press moved to a new public repo, `leeovery/press`, which the module path, the formula and the tap need. Its history starts at F1's commit, and what came before is left out. The old private repo is deleted, so the code, the notes and the history live in this one place. `DESIGN.md`, `docs/phase-1*.md`, `docs/secrets-rename.md` and `tools/`, phase 1's records, stay in press, cleaned: every real account value in them is a placeholder, at HEAD and in every revision since F1, and nothing moves to kit-config. `scripts/personal-data-scan` skips nothing but itself.
+- **Building blocks (Lee, 30 Nov; decision 11):** press's process moves into config, as building blocks, and press stops knowing mint. The plan is `docs/phase-2-plan.md` §9. The README and 0.1.0 wait for this change, and press goes public only once its README is done. The order: this change, then the README, then public, then 0.1.0.
 - **Ferry:** its first release (0.3.0) waits for phase 1. Its `./release` is back to mint init's version.
 - **Already in kit-config (pushed), to be replaced by `apple-signing`:**
   - the `apple-development` step and its declaration;
