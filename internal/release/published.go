@@ -115,8 +115,7 @@ func (u uploader) published(ctx context.Context, s served) error {
 	if err := u.ensureServedAgree(s); err != nil {
 		return err
 	}
-	whole, err := u.sayKeptApart(s)
-	if err != nil {
+	if err := u.sayKeptApart(s); err != nil {
 		return err
 	}
 	if j.Project.Outputs.Tap() == nil {
@@ -126,11 +125,7 @@ func (u uploader) published(ctx context.Context, s served) error {
 	if err != nil {
 		return u.finishing("reading what "+j.Tag+" serves", err)
 	}
-	dir := u.kept
-	if !whole {
-		dir = j.Work.Served(j.Version)
-	}
-	return u.tell(ctx, j, Told{Commit: commit, Sum: s.sum(j.Tag), Dir: dir})
+	return u.tell(ctx, j, Told{Commit: commit, Sum: s.sum(j.Tag)})
 }
 
 // ensureServedAgree refuses a release whose archives, as served, aren't
@@ -162,21 +157,21 @@ func (u uploader) ensureServedAgree(s served) error {
 }
 
 // sayKeptApart says which archive kept, where what's kept is whole, isn't
-// the one the release serves, by its sum, and reports whether it's whole.
-func (u uploader) sayKeptApart(s served) (bool, error) {
+// the one the release serves, by its sum.
+func (u uploader) sayKeptApart(s served) error {
 	if _, why, err := keptWhole(u.j); why != "" || err != nil {
-		return false, err
+		return err
 	}
 	for _, a := range archiveNames(u.j) {
 		kept, err := archive.SHA256(filepath.Join(u.kept, a))
 		if err != nil {
-			return false, err
+			return err
 		}
 		if kept != s.sums[a] {
 			u.j.Log.Sayf("%s kept in %s isn't the one %s serves, by its sum: the tap is told the one served, and nothing is replaced.", a, u.kept, u.j.Tag)
 		}
 	}
-	return true, nil
+	return nil
 }
 
 // ensureKeptServed refuses, before anything goes up, a release listing any

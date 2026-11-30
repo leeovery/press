@@ -5,7 +5,8 @@
 # shape press ships, judged by the real codesign, spctl and Apple. It signs
 # with the real signing keychain and notarises for real, with the real
 # account.toml, but keeps its releases and logs in a folder of its own, and
-# uploads nothing. It writes nothing into this checkout, as press prepare
+# uploads nothing: its tap is a bare repository in that folder, in place of
+# the account's. It writes nothing into this checkout, as press prepare
 # runs straight after it in mint's pre_tag.
 #
 # It locks the signing keychain, to prove press opens it with each password,
@@ -17,7 +18,8 @@
 # scripts/smoke --clean only clears what earlier runs left, as below.
 # These run only when asked:
 #   SMOKE_REFUSAL=1        Apple refuses an unsigned build, and press shows why
-#   SMOKE_TAP=1            a dry-run dispatch to the tap's workflow, watched
+#   SMOKE_TAP=1            press upload --dry-run against the account's own
+#                          tap: cloned, fetched and diffed, nothing pushed
 #   SMOKE_APPSTORE=<repo>  press check and press build of an App Store project
 #   SMOKE_SWEEP=1          press build of each project's latest tag, from the
 #                          checkouts in SMOKE_PROJECTS, by default ~/Code's;

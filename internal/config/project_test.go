@@ -391,9 +391,9 @@ func TestLoadProject_AV1TapIsPatchedAsItIsInTheTap(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	want := config.TapOutput{Kind: config.TapKindFormula, Token: "kit", Repo: "example/homebrew-other"}
+	want := config.TapOutput{Kind: config.TapKindFormula, Token: "kit"}
 	if p.Outputs.Formula == nil || *p.Outputs.Formula != want {
-		t.Errorf("schema 1 [tap] reads as %+v, want %+v, with no template", p.Outputs.Formula, want)
+		t.Errorf("schema 1 [tap] with another repo reads as %+v, want %+v: the account's tap, with no template", p.Outputs.Formula, want)
 	}
 }
 
@@ -538,8 +538,7 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		{name: "a token from a name no tap file takes", text: strings.Replace(kit, `name = "kit"`, `name = "Kit"`, 1), wantWhat: "t: output.formula.token is the name, Kit, which isn't lower-case letters, digits and -", wantFix: "give output.formula.token"},
 		{name: "a token given that no tap file takes", text: kit + "token = \"Kit\"\n", wantWhat: "t: output.formula.token must be lower-case letters, digits and -, as kit"},
 		{name: "a template outside the repository", text: kit + "template = \"/tmp/kit.rb\"\n", wantWhat: "t: output.formula.template must be a path in the repository"},
-		{name: "a repo that isn't one", text: kit + "repo = \"homebrew-tools\"\n", wantWhat: "t: output.formula.repo must be a repository, as owner/name"},
-		{name: "a repo that climbs out of a path", text: kit + "repo = \"../..\"\n", wantWhat: "t: output.formula.repo must be a repository, as owner/name"},
+		{name: "a repo, which the account's tap says", text: kit + "repo = \"example/homebrew-tools\"\n", wantWhat: "t: unknown key output.formula.repo"},
 		{name: "an app's entitlements outside the repository", text: strings.Replace(sitrep, `entitlements = "app/SitRep.entitlements"`, `entitlements = "/etc/x.plist"`, 1), wantWhat: "t: app[0].entitlements must be a path in the repository"},
 		{name: "a part's entitlements outside the repository", text: strings.Replace(sitrep, `entitlements = "app/CLI.entitlements"`, `entitlements = "../CLI.entitlements"`, 1), wantWhat: "t: app[0].inside.entitlements must be a path in the repository"},
 		{name: "an embedded app's zip outside the repository", text: strings.Replace(read(t, filepath.Join("testdata", "v2", "switchboard.toml")), `embed = "internal/notify/app/Switchboard.app.zip"`, `embed = "../x.zip"`, 1), wantWhat: "t: app[0].embed must be a path in the repository"},

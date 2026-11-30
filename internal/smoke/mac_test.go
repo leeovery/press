@@ -11,7 +11,6 @@ import (
 	"strings"
 	"sync"
 	"testing"
-	"time"
 
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/gitrepo"
@@ -35,7 +34,6 @@ const (
 	appName      = "Smoke.app"
 	notifyName   = "SmokeNotify.app"
 	formulaFile  = "Formula/smoke.rb"
-	formulaKind  = "formula"
 )
 
 // native is the archive for this Mac's own chip.
@@ -97,6 +95,9 @@ type mac struct {
 	envConfig string
 	fixture   string
 	cache     string
+	// tap is the smoke test's own tap, a bare repository the config names
+	// in place of the account's, which press clones and diffs against.
+	tap string
 	// env is the environment press runs in; tools the one the harness's
 	// own commands run in, without the signing keychain's password.
 	env, tools []string
@@ -140,9 +141,10 @@ func newMac(ctx context.Context, real process) (*mac, error) {
 		envConfig: filepath.Join(root, "config-env"),
 		fixture:   filepath.Join(root, "fixture"),
 		cache:     filepath.Join(root, "cache"),
+		tap:       filepath.Join(root, "tap", tapName),
 		unpacked:  make(map[string]string),
 	}
-	for _, step := range []func(context.Context) error{m.writeConfig, m.findRecord, m.buildPress, m.makeFixture} {
+	for _, step := range []func(context.Context) error{m.writeConfig, m.findRecord, m.buildPress, m.makeFixture, m.makeTap} {
 		if err := step(ctx); err != nil {
 			return m, err
 		}
@@ -177,10 +179,10 @@ func (m *mac) writeConfig(context.Context) error {
 	m.env = smoke.Env(m.environ, m.config)
 	m.tools = smoke.Env(m.environ, m.config, machine.PasswordVariable)
 	folders := smoke.Folders{Cache: m.cache, Logs: m.logs}
-	if err := smoke.WriteConfig(real, m.config, m.home, smoke.Config{Folders: folders}); err != nil {
+	if err := smoke.WriteConfig(real, m.config, m.home, smoke.Config{Folders: folders, TapURL: m.tap}); err != nil {
 		return err
 	}
-	if err := smoke.WriteConfig(real, m.envConfig, m.home, smoke.Config{Folders: folders, NoPasswordFile: true}); err != nil {
+	if err := smoke.WriteConfig(real, m.envConfig, m.home, smoke.Config{Folders: folders, NoPasswordFile: true, TapURL: m.tap}); err != nil {
 		return err
 	}
 	m.account, err = config.LoadAccount(m.config, m.home)
@@ -219,19 +221,90 @@ func (m *mac) makeFixture(ctx context.Context) error {
 	if m.project, err = config.LoadProject(".press.toml", text); err != nil {
 		return err
 	}
+	return m.commitAll(ctx, m.fixture, "The smoke test's fixture", "make the fixture's repository")
+}
+
+// commitAll makes dir a repository, where it's none, and commits all it
+// holds as someone, saying why where git fails.
+func (m *mac) commitAll(ctx context.Context, dir, message, why string) error {
 	for _, args := range [][]string{
 		{"init", "--quiet", "--initial-branch", "main"},
 		{"add", "--all"},
-		{
-			"-c", "user.name=Someone", "-c", "user.email=someone@example.com", "-c", "commit.gpgsign=false",
-			"commit", "--quiet", "--no-verify", "--message", "The smoke test's fixture",
-		},
+		append(asSomeone(), "commit", "--quiet", "--no-verify", "--message", message),
 	} {
-		if _, err := m.must(ctx, runner.Command{Name: "git", Args: args, Dir: m.fixture}, "make the fixture's repository"); err != nil {
+		if _, err := m.must(ctx, runner.Command{Name: "git", Args: args, Dir: dir}, why); err != nil {
 			return err
 		}
 	}
 	return nil
+}
+
+// someone is the git config the smoke test's own commits are made with:
+// the placeholder identity, unsigned, whatever the Mac's own config says.
+var someone = [][2]string{{"user.name", "Someone"}, {"user.email", "someone@example.com"}, {"commit.gpgsign", "false"}}
+
+// asSomeone are git's arguments that commit as someone.
+func asSomeone() []string {
+	var args []string
+	for _, kv := range someone {
+		args = append(args, "-c", kv[0]+"="+kv[1])
+	}
+	return args
+}
+
+// asSomeoneGlobally is git's global config, written in dir, that has every
+// git given it as GIT_CONFIG_GLOBAL commit as someone: as press's own
+// commits, which take no arguments of the smoke test's.
+func asSomeoneGlobally(t *testing.T, dir string) string {
+	t.Helper()
+	var config strings.Builder
+	for _, kv := range someone {
+		section, key, _ := strings.Cut(kv[0], ".")
+		fmt.Fprintf(&config, "[%s]\n\t%s = %s\n", section, key, kv[1])
+	}
+	path := filepath.Join(dir, "gitconfig")
+	if err := os.WriteFile(path, []byte(config.String()), 0o600); err != nil {
+		t.Fatal(err)
+	}
+	return path
+}
+
+// tapName is the smoke test's own tap's repository, which names press's
+// clone of it.
+const tapName = "smoke-tap.git"
+
+// makeTap makes the smoke test's own tap, m.tap.
+func (m *mac) makeTap(ctx context.Context) error {
+	_, err := m.newTap(ctx, filepath.Dir(m.tap))
+	return err
+}
+
+// newTap makes a tap in dir, as the smoke test's own: seed, a repository
+// holding a README alone, and a bare clone of it, the tap, tapName. It's
+// the seed, from which another release pushes to the tap.
+func (m *mac) newTap(ctx context.Context, dir string) (seed string, err error) {
+	seed = filepath.Join(dir, "seed")
+	if err := os.MkdirAll(seed, 0o755); err != nil {
+		return "", err
+	}
+	if err := os.WriteFile(filepath.Join(seed, "README.md"), []byte("# The smoke test's tap\n"), 0o644); err != nil {
+		return "", err
+	}
+	if err := m.commitAll(ctx, seed, "Start the tap", "make the smoke test's tap"); err != nil {
+		return "", err
+	}
+	c := runner.Command{Name: "git", Args: []string{"clone", "--quiet", "--bare", seed, filepath.Join(dir, tapName)}}
+	_, err = m.must(ctx, c, "make the smoke test's tap")
+	return seed, err
+}
+
+// tapTip is the commit the tap at url's HEAD names, as git ls-remote reads
+// it.
+func (m *mac) tapTip(t *testing.T, url string) string {
+	t.Helper()
+	out := m.run(t, runner.Command{Name: "git", Args: []string{"ls-remote", url, "HEAD"}}).Stdout
+	tip, _, _ := strings.Cut(out, "\t")
+	return tip
 }
 
 // must runs c as the harness's own command, failing with why where it
@@ -369,29 +442,4 @@ func (m *mac) clearsWork(t *testing.T, repo, name string) {
 			t.Errorf("clear %s's work folder: %v", name, err)
 		}
 	})
-}
-
-// every runs check every interval until it says it's done or within has
-// passed, failing the test then. Apple and GitHub are the real ones, so it
-// waits on the real clock.
-func every(t *testing.T, interval, within time.Duration, what string, check func() (bool, error)) {
-	t.Helper()
-	deadline := time.Now().Add(within)
-	for {
-		done, err := check()
-		if err != nil {
-			t.Fatalf("%s: %v", what, err)
-		}
-		if done {
-			return
-		}
-		if time.Now().After(deadline) {
-			t.Fatalf("%s: not within %v", what, within)
-		}
-		select {
-		case <-t.Context().Done():
-			t.Fatalf("%s: %v", what, t.Context().Err())
-		case <-time.After(interval):
-		}
-	}
 }

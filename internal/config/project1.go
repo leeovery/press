@@ -88,7 +88,9 @@ func readPackage(root table) *Package {
 	return &Package{Name: t.str("name"), Checksums: t.optStr("checksums", "")}
 }
 
-// tap1Table is a schema 1 [tap].
+// tap1Table is a schema 1 [tap]. Its repo, another tap than the account's,
+// is read and checked as schema 1 has it, then unused: press pushes to the
+// account's tap alone (docs/phase-2-plan.md §9.2).
 type tap1Table struct {
 	kind, repo string
 }
@@ -105,7 +107,7 @@ func readTap1(root table) *tap1Table {
 // tap1 is a schema 1 [tap] as schema 2's output: the project's name its
 // token, and no template, so press patches the tap's own file.
 func tap1(d *doc, p Project, tap tap1Table) Outputs {
-	out := &TapOutput{Kind: TapKind(tap.kind), Token: p.Name, Repo: tap.repo}
+	out := &TapOutput{Kind: TapKind(tap.kind), Token: p.Name}
 	switch out.Kind {
 	case TapKindFormula:
 		checkFormula(d, p.Package, p.Binary)

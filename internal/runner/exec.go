@@ -31,8 +31,8 @@ const (
 // Exec runs real programs, each in a session and process group of its own,
 // away from press's terminal, with its output captured and standard input
 // from the command's Input, else /dev/null. Its environment is Env and the
-// command's own after it, or the command's alone with CleanEnv; a program is
-// found on that environment's PATH.
+// command's own after it, but what the command withholds, or the command's
+// alone with CleanEnv; a program is found on that environment's PATH.
 type Exec struct {
 	Env []string
 }
@@ -46,11 +46,15 @@ var (
 // command inherits from it, as the signing keychain's password is: a command
 // that names one in its own Env passes it on purpose.
 func (e Exec) Withhold(names ...string) Runner {
-	kept := slices.DeleteFunc(slices.Clone(e.Env), func(kv string) bool {
+	return Exec{Env: without(e.Env, func(name string) bool { return slices.Contains(names, name) })}
+}
+
+// without is env but the variables whose names left reports.
+func without(env []string, left func(name string) bool) []string {
+	return slices.DeleteFunc(slices.Clone(env), func(kv string) bool {
 		name, _, _ := strings.Cut(kv, "=")
-		return slices.Contains(names, name)
+		return left(name)
 	})
-	return Exec{Env: kept}
 }
 
 // Run runs c. A program not found is CodeNotFound; one that runs past c's
@@ -290,13 +294,14 @@ func untold(r Result, why string, line func(string)) Result {
 	return r
 }
 
-// environment is what c runs with: e's environment and c's after it, which
-// wins where both name a variable, or c's alone with CleanEnv.
+// environment is what c runs with: e's environment, but what c withholds,
+// and c's after it, which wins where both name a variable; or c's alone
+// with CleanEnv.
 func (e Exec) environment(c Command) []string {
 	if c.CleanEnv {
 		return append([]string{}, c.Env...)
 	}
-	return append(append([]string{}, e.Env...), c.Env...)
+	return append(without(e.Env, c.Withholds), c.Env...)
 }
 
 // locate is the program c runs: found on path, or, named by a path relative

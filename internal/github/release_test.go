@@ -172,17 +172,3 @@ func TestClient_AssetsGhCantReadFail(t *testing.T) {
 		})
 	}
 }
-
-func TestClient_LatestIsTheLatestReleasesTag(t *testing.T) {
-	t.Parallel()
-	fake := runnertest.New(t, runnertest.Answer{
-		Argv:   []string{"gh", "release", "view", "--json", "tagName", "--jq", ".tagName"},
-		Result: runner.Result{Stdout: "v1.2.3\n"},
-	})
-
-	got, err := github.Client{R: fake, Dir: repo}.Latest(t.Context())
-
-	if err != nil || got != "v1.2.3" {
-		t.Errorf("Latest() = %q, %v, want v1.2.3", got, err)
-	}
-}

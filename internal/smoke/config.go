@@ -25,19 +25,23 @@ type Config struct {
 	// NoPasswordFile leaves the password file out, so press can open the
 	// signing keychain with the environment's password alone.
 	NoPasswordFile bool
+	// TapURL, where given, is the account's tap in place of its own: a
+	// repository of the smoke test's, its files where press puts them by
+	// default, so press pushes to no real tap.
+	TapURL string
 }
 
 // WriteConfig writes the config folder dir that press runs the smoke test
 // with, from the real one, real, its ~/ paths read as home: account.toml
-// copied whole, and a machine.toml with the real signing keychain, password
-// and fixes, but as c says.
+// copied whole, but for its tap where c gives one, and a machine.toml
+// with the real signing keychain, password and fixes, but as c says.
 func WriteConfig(real, dir, home string, c Config) error {
 	if _, err := config.LoadAccount(real, home); err != nil {
 		return err
 	}
-	account, err := os.ReadFile(filepath.Join(real, "account.toml"))
+	account, err := accountFile(filepath.Join(real, "account.toml"), c.TapURL)
 	if err != nil {
-		return fmt.Errorf("copy the real account.toml: %w", err)
+		return err
 	}
 	m, err := config.LoadMachine(real, home)
 	if err != nil {
@@ -58,6 +62,28 @@ func WriteConfig(real, dir, home string, c Config) error {
 		return err
 	}
 	return os.WriteFile(filepath.Join(dir, "machine.toml"), machine, 0o600)
+}
+
+// accountFile is the account.toml at path, its tap the one at tapURL where
+// that's given.
+func accountFile(path, tapURL string) ([]byte, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("copy the real account.toml: %w", err)
+	}
+	if tapURL == "" {
+		return data, nil
+	}
+	var account map[string]any
+	if _, err := toml.Decode(string(data), &account); err != nil {
+		return nil, fmt.Errorf("read the real account.toml: %w", err)
+	}
+	account["tap"] = map[string]any{"url": tapURL}
+	var b bytes.Buffer
+	if err := toml.NewEncoder(&b).Encode(account); err != nil {
+		return nil, fmt.Errorf("write the smoke test's account.toml: %w", err)
+	}
+	return b.Bytes(), nil
 }
 
 // machineFile is machine.toml as press reads m.

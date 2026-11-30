@@ -1,5 +1,5 @@
 // Package github is press's gh: the project's GitHub releases and their
-// assets, and the tap's dispatches, runs and files.
+// assets.
 package github
 
 import (
@@ -16,12 +16,6 @@ const askTimeout = 30 * time.Second
 type Client struct {
 	R   runner.Runner
 	Dir string
-}
-
-// Run is a workflow's run: its ID, and the title it shows.
-type Run struct {
-	ID    int64
-	Title string
 }
 
 // gh is gh run with args in the repository, with no deadline but the run's:

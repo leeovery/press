@@ -19,18 +19,18 @@ import (
 	"github.com/leeovery/press/internal/runner"
 )
 
-// teller is a TellFunc that notes the folder of each release it's handed,
+// teller is a TellFunc that notes the commit of each release it's handed,
 // the last release itself, and what GitHub's release held as it was.
 type teller struct {
-	m      *fakemac.Mac
-	kept   []string
-	told   release.Told
-	dryRun bool
-	listed map[string]int64
+	m       *fakemac.Mac
+	commits []string
+	told    release.Told
+	dryRun  bool
+	listed  map[string]int64
 }
 
 func (tl *teller) tell(_ context.Context, j *job.Job, r release.Told) error {
-	tl.kept = append(tl.kept, r.Dir)
+	tl.commits = append(tl.commits, r.Commit)
 	tl.told = r
 	tl.dryRun = j.DryRun
 	tl.listed = maps.Clone(tl.m.Releases.Made[j.Tag])
@@ -158,7 +158,7 @@ func TestUpload_ASizeGitHubListsOtherwiseFails(t *testing.T) {
 			err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
 
 			refused(t, err, tt.want, tt.wantFix)
-			if len(tl.kept) != 0 {
+			if len(tl.commits) != 0 {
 				t.Errorf("Upload() told the tap of a release GitHub doesn't list whole")
 			}
 		})
@@ -227,8 +227,8 @@ func TestUpload_DryRunSendsAndUploadsNothing(t *testing.T) {
 	if got := lines(said); !slices.Equal(got, want) {
 		t.Errorf("Upload() under --dry-run said\n%q\nwant\n%q", got, want)
 	}
-	if len(tl.kept) != 1 || !tl.dryRun {
-		t.Errorf("Upload() under --dry-run handed tell %q, dry run %v, want the kept release once, as a dry run", tl.kept, tl.dryRun)
+	if len(tl.commits) != 1 || !tl.dryRun {
+		t.Errorf("Upload() under --dry-run handed tell %q, dry run %v, want the kept release once, as a dry run", tl.commits, tl.dryRun)
 	}
 }
 
@@ -258,8 +258,8 @@ func TestUpload_DryRunOfACheckBuildWithNoTag(t *testing.T) {
 	if got := m.Argvs("gh"); len(got) != 0 {
 		t.Errorf("Upload() of a check build with no tag ran %q, want gh unasked", got)
 	}
-	if len(tl.kept) != 1 || !tl.dryRun {
-		t.Errorf("Upload() of a check build handed tell %q, dry run %v, want the kept release once, as a dry run", tl.kept, tl.dryRun)
+	if len(tl.commits) != 1 || !tl.dryRun {
+		t.Errorf("Upload() of a check build handed tell %q, dry run %v, want the kept release once, as a dry run", tl.commits, tl.dryRun)
 	}
 }
 
@@ -290,7 +290,7 @@ func TestUpload_DryRunOfACheckBuildWithNothingKept(t *testing.T) {
 	err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
 
 	refused(t, err, "nothing kept to upload, as "+j.Work.Kept("1.2.3")+" has no commit", "press prepare 1.2.3 builds and keeps it")
-	if len(tl.kept) != 0 {
+	if len(tl.commits) != 0 {
 		t.Errorf("Upload() with nothing kept told the tap")
 	}
 }
@@ -420,13 +420,13 @@ func TestUpload_ADryRunThatWouldBuildAgainSaysOnlyTheNames(t *testing.T) {
 		"  kit_1.2.3_checksums.txt",
 		"  kit_1.2.3_darwin_arm64.tar.gz",
 		"  kit_1.2.3_darwin_amd64.tar.gz",
-		"Would tell " + tapRepo + " the rebuilt release's sums, if v1.2.3 is the latest release.",
+		"Would push Formula/kit.rb at 1.2.3, with the rebuilt release's sums, to the tap, " + m.Tap.URL + ".",
 	}
 	if got := lines(said); !slices.Equal(got, want) {
 		t.Errorf("Upload() under --dry-run said\n%q\nwant\n%q", got, want)
 	}
-	if rb.ran != 0 || len(tl.kept) != 0 || len(uploaded(m)) != 0 {
-		t.Errorf("Upload() under --dry-run built %d times, told the tap %d, uploaded %d", rb.ran, len(tl.kept), len(uploaded(m)))
+	if rb.ran != 0 || len(tl.commits) != 0 || len(uploaded(m)) != 0 {
+		t.Errorf("Upload() under --dry-run built %d times, told the tap %d, uploaded %d", rb.ran, len(tl.commits), len(uploaded(m)))
 	}
 }
 
@@ -468,7 +468,7 @@ func TestUpload_RefusesATapTheAccountCantTellBeforeUploading(t *testing.T) {
 	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rb.rebuild)
 
 	e, ok := errors.AsType[*failure.Error](err)
-	if !ok || e.Kind != failure.KindConfig || e.What != j.Account.Path+" has no [tap] saying how to tell a Homebrew tap, and .press.toml ships a formula" {
+	if !ok || e.Kind != failure.KindConfig || e.What != j.Account.Path+" has no [tap] saying which Homebrew tap to push to, and .press.toml ships a formula" {
 		t.Errorf("Upload() with no tap in the account = %v, want the account refused", err)
 	}
 	if rb.ran != 0 || len(uploaded(m)) != 0 {
@@ -490,7 +490,7 @@ func TestUpload_APrereleaseNeedsNoTapInTheAccount(t *testing.T) {
 	}
 }
 
-func TestUpload_HandsTheKeptFolderToTell(t *testing.T) {
+func TestUpload_HandsTheKeptReleaseToTell(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := uploadJob(t, m, releaseKit)
@@ -502,8 +502,8 @@ func TestUpload_HandsTheKeptFolderToTell(t *testing.T) {
 		t.Fatalf("Upload() error = %v", err)
 	}
 
-	if !slices.Equal(tl.kept, []string{j.Work.Kept("1.2.3")}) || tl.dryRun || len(tl.listed) != 3 {
-		t.Errorf("Upload() handed tell %q, dry run %v, the release holding %v, want %s once, uploaded first", tl.kept, tl.dryRun, tl.listed, j.Work.Kept("1.2.3"))
+	if !slices.Equal(tl.commits, []string{fakemac.Commit}) || tl.dryRun || len(tl.listed) != 3 {
+		t.Errorf("Upload() handed tell releases of %q, dry run %v, the release holding %v, want the kept release's, %s, once, uploaded first", tl.commits, tl.dryRun, tl.listed, fakemac.Commit)
 	}
 }
 
@@ -519,8 +519,8 @@ func TestUpload_NoTapOutputTellsNothing(t *testing.T) {
 		t.Fatalf("Upload() error = %v", err)
 	}
 
-	if len(tl.kept) != 0 {
-		t.Errorf("Upload() of a project with no tap output told the tap of %q", tl.kept)
+	if len(tl.commits) != 0 {
+		t.Errorf("Upload() of a project with no tap output told the tap of %q", tl.commits)
 	}
 }
 
@@ -542,7 +542,7 @@ func TestUpload_PassesTellsErrorThroughUnwrapped(t *testing.T) {
 	j, _ := uploadJob(t, m, releaseKit)
 	keepRelease(t, j, fakemac.Commit, "built")
 	m.Releases.Make("v1.2.3")
-	still := &failure.Error{Kind: failure.KindWaiting, What: "the tap's run is still going; the release is uploaded", Fix: "gh run watch follows it"}
+	still := &failure.Error{Kind: failure.KindInterrupted, What: "the release is uploaded, but the tap isn't told: press was interrupted", Fix: "run press upload 1.2.3 again"}
 	tell := func(context.Context, *job.Job, release.Told) error { return still }
 
 	err := release.Upload(t.Context(), j, tell, (&rebuilder{t: t}).rebuild)

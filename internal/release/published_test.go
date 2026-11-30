@@ -89,10 +89,8 @@ func TestUpload_AReleaseListingEveryAssetGetsNothingBuiltOrUploaded(t *testing.T
 				j.DryRun = dryRun
 				m.Releases.Make("v1.2.3")
 				served := publish(t, m, j, "built")
-				dir := j.Work.Served("1.2.3")
 				if tt.keptBy != "" {
 					keepRelease(t, j, fakemac.Commit, tt.keptBy)
-					dir = j.Work.Kept("1.2.3")
 				}
 				tl, rb := &teller{m: m}, &rebuilder{t: t}
 
@@ -111,19 +109,18 @@ func TestUpload_AReleaseListingEveryAssetGetsNothingBuiltOrUploaded(t *testing.T
 				if rb.ran != 0 || len(uploaded(m)) != 0 {
 					t.Errorf("Upload() built %d times and uploaded %q, want nothing built or uploaded", rb.ran, uploaded(m))
 				}
-				checkToldTheServed(t, j, tl, served, dir)
+				checkToldTheServed(t, j, tl, served)
 			})
 		}
 	}
 }
 
 // checkToldTheServed checks tell was handed the release as v1.2.3 serves
-// it: each archive's sum, as downloaded, the tag's commit, and dir for the
-// dispatch's body.
-func checkToldTheServed(t *testing.T, j *job.Job, tl *teller, served map[string]string, dir string) {
+// it: each archive's sum, as downloaded, and the tag's commit.
+func checkToldTheServed(t *testing.T, j *job.Job, tl *teller, served map[string]string) {
 	t.Helper()
-	if tl.told.Commit != tagCommit || tl.told.Dir != dir || tl.dryRun != j.DryRun {
-		t.Errorf("Upload() told the tap of %+v, as a dry run %v, want the tag's commit, %s, and %s", tl.told, tl.dryRun, tagCommit, dir)
+	if tl.told.Commit != tagCommit || tl.dryRun != j.DryRun {
+		t.Errorf("Upload() told the tap of %+v, as a dry run %v, want the tag's commit, %s", tl.told, tl.dryRun, tagCommit)
 	}
 	for _, a := range j.Project.Archives(j.Version) {
 		if got, err := tl.told.Sum(a.Name); err != nil || got != served[a.Name] {
@@ -207,8 +204,8 @@ func TestUpload_AReleaseListingEveryAssetMustAgreeWithItsChecksums(t *testing.T)
 				err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
 
 				refused(t, err, tt.wantWhat, tt.wantFix)
-				if len(uploaded(m)) != 0 || len(tl.kept) != 0 {
-					t.Errorf("Upload() refused, having uploaded %q and told the tap %d times, want nothing", uploaded(m), len(tl.kept))
+				if len(uploaded(m)) != 0 || len(tl.commits) != 0 {
+					t.Errorf("Upload() refused, having uploaded %q and told the tap %d times, want nothing", uploaded(m), len(tl.commits))
 				}
 			})
 		}
@@ -251,8 +248,8 @@ func TestUpload_RefusesToReplaceAnAssetTheReleaseLists(t *testing.T) {
 				refused(t, err,
 					"v1.2.3 lists "+tt.want+" already, and it isn't what's kept: press never replaces a published build",
 					"where it's to go, gh release delete-asset v1.2.3 "+tt.want+", then press upload 1.2.3")
-				if len(uploaded(m)) != 0 || len(tl.kept) != 0 {
-					t.Errorf("Upload() refused, having uploaded %q and told the tap %d times, want nothing", uploaded(m), len(tl.kept))
+				if len(uploaded(m)) != 0 || len(tl.commits) != 0 {
+					t.Errorf("Upload() refused, having uploaded %q and told the tap %d times, want nothing", uploaded(m), len(tl.commits))
 				}
 			})
 		}
@@ -293,8 +290,8 @@ func TestUpload_NothingKeptFittingAndAnAssetListedRefusesBeforeBuilding(t *testi
 				refused(t, err,
 					"nothing kept fits v1.2.3, as "+j.Work.Kept("1.2.3")+" has no commit, and v1.2.3 lists "+tt.wantHeld+" already: a build made again is signed and notarised anew, so it can't be what's published",
 					tt.wantFix)
-				if rb.ran != 0 || len(uploaded(m)) != 0 || len(tl.kept) != 0 {
-					t.Errorf("Upload() refused, having built %d times, uploaded %q and told the tap %d times, want nothing", rb.ran, uploaded(m), len(tl.kept))
+				if rb.ran != 0 || len(uploaded(m)) != 0 || len(tl.commits) != 0 {
+					t.Errorf("Upload() refused, having built %d times, uploaded %q and told the tap %d times, want nothing", rb.ran, uploaded(m), len(tl.commits))
 				}
 			})
 		}
@@ -327,8 +324,8 @@ func TestUpload_AnAssetListedWhoseUploadNeverFinishedIsRefused(t *testing.T) {
 				err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
 
 				refused(t, err, "v1.2.3 lists "+arm+" as open, an upload never finished", "where it's to go, gh release delete-asset v1.2.3 "+arm+", then press upload 1.2.3")
-				if got := m.Argvs("gh"); len(uploaded(m)) != 0 || len(tl.kept) != 0 || slices.ContainsFunc(got, func(argv []string) bool { return argv[2] == "download" }) {
-					t.Errorf("Upload() refused, having run %q and told the tap %d times, want nothing downloaded, uploaded or told", got, len(tl.kept))
+				if got := m.Argvs("gh"); len(uploaded(m)) != 0 || len(tl.commits) != 0 || slices.ContainsFunc(got, func(argv []string) bool { return argv[2] == "download" }) {
+					t.Errorf("Upload() refused, having run %q and told the tap %d times, want nothing downloaded, uploaded or told", got, len(tl.commits))
 				}
 			})
 		}
@@ -360,8 +357,8 @@ func TestUpload_UploadsWhatTheReleaseDoesntListAlone(t *testing.T) {
 			if got := uploaded(m); rb.ran != 0 || len(got) != 1 || !slices.Equal(got[0], want) {
 				t.Errorf("Upload() built %d times and ran %q, want nothing built and %q alone", rb.ran, got, want)
 			}
-			if len(tl.kept) != 1 || tl.told.Commit != fakemac.Commit {
-				t.Errorf("Upload() told the tap of %q, %+v, want the kept release once", tl.kept, tl.told)
+			if len(tl.commits) != 1 || tl.told.Commit != fakemac.Commit {
+				t.Errorf("Upload() told the tap of %q, %+v, want the kept release once", tl.commits, tl.told)
 			}
 		})
 	}
@@ -473,5 +470,5 @@ func TestUpload_ACommitGoneOnceUploadedSaysTheReleaseIsUploaded(t *testing.T) {
 	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rebuild)
 
 	kept := j.Work.Kept("1.2.3")
-	refused(t, err, "read the commit kept with the release: open "+kept+"/commit: no such file or directory; the release is uploaded", "run press upload 1.2.3 again")
+	refused(t, err, "the release is uploaded, but the tap isn't told: read the commit kept with the release: open "+kept+"/commit: no such file or directory", "run press upload 1.2.3 again")
 }

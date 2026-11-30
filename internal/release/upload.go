@@ -1,6 +1,6 @@
 // Package release is a Developer ID release's upload: whether what's kept
 // fits the tag, building it again where it doesn't, uploading it to the
-// GitHub release, and telling the tap.
+// GitHub release, and pushing its formula or cask to the tap.
 package release
 
 import (
@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"strings"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
 	"github.com/leeovery/press/internal/github"
 	"github.com/leeovery/press/internal/job"
@@ -178,21 +179,24 @@ func ensureReleased(j *job.Job, s standing) error {
 }
 
 // ensureTellable refuses, before anything goes up, a release whose tap the
-// account can't tell: one the tap is told of, which isn't a pre-release.
+// account names none of: one the tap is told of, which isn't a
+// pre-release.
 func ensureTellable(j *job.Job) error {
-	_, err := tapOf(j)
+	_, _, err := tapOf(j)
 	return err
 }
 
-// tapOf is the repository of the tap j's release tells, "" where it tells
-// none: it has no tap output, or is a pre-release.
-func tapOf(j *job.Job) (string, error) {
+// tapOf is the tap j's release is pushed to, and the file it pushes there;
+// none where it pushes none: it has no tap output, or is a pre-release.
+func tapOf(j *job.Job) (to config.Tap, path string, err error) {
 	out := j.Project.Outputs.Tap()
 	if out == nil || version.Prerelease(j.Version) {
-		return "", nil
+		return config.Tap{}, "", nil
 	}
-	tap, err := j.Account.TapFor(*out)
-	return tap.Repo, err
+	if to, err = accountTap(j, *out); err != nil {
+		return config.Tap{}, "", err
+	}
+	return to, to.File(out.Kind, out.Token), nil
 }
 
 // unreleased says, for a dry run of a check build, whose tag isn't made or
@@ -230,11 +234,11 @@ func (u uploader) sayBuildAgain(why string) error {
 	for _, name := range u.files() {
 		j.Log.Say("  " + name)
 	}
-	repo, err := tapOf(j)
-	if err != nil || repo == "" {
+	to, path, err := tapOf(j)
+	if err != nil || path == "" {
 		return err
 	}
-	j.Log.Sayf("Would tell %s the rebuilt release's sums, if %s is the latest release.", repo, j.Tag)
+	j.Log.Sayf("Would push %s at %s, with the rebuilt release's sums, to the tap, %s.", path, j.Version, to.Shown())
 	return nil
 }
 
@@ -319,7 +323,7 @@ func (u uploader) tellKept(ctx context.Context) error {
 	}
 	r, err := Kept(u.kept)
 	if err != nil && !u.j.DryRun {
-		return uploadedUntold(u.j, err)
+		return untold(u.j, err)
 	}
 	if err != nil {
 		return err

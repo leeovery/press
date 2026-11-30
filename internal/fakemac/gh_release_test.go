@@ -44,19 +44,6 @@ func TestGhRelease_AnUploadWithoutClobberRefusesANameHeld(t *testing.T) {
 	}
 }
 
-func TestGhRelease_TheNewestReleaseMadeIsTheLatest(t *testing.T) {
-	t.Parallel()
-	m := fakemac.New(t, t.TempDir())
-	m.Releases.Make("v1.2.3")
-	m.Releases.Make("v1.3.0-rc.1")
-
-	res := run(t, m, "gh", "release", "view", "--json", "tagName", "--jq", ".tagName")
-
-	if res.Stdout != "v1.3.0-rc.1\n" {
-		t.Errorf("the latest release, once mint published v1.3.0-rc.1 after v1.2.3 = %q, want v1.3.0-rc.1, which mint flags no pre-release", res.Stdout)
-	}
-}
-
 func TestGhRelease_AnUploadOpensEveryFileBeforeTheNamesHeldAndUploadsNoneOnAFailure(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
@@ -92,7 +79,6 @@ func TestGhRelease_AnswersWhatsMade(t *testing.T) {
 	}{
 		{name: "a release made", argv: []string{"gh", "release", "view", "v1.2.3"}, wantOut: "title:\tv1.2.3\ntag:\tv1.2.3\n"},
 		{name: "a release not made", argv: []string{"gh", "release", "view", "v9.9.9"}, wantCode: 1},
-		{name: "the latest", argv: []string{"gh", "release", "view", "--json", "tagName", "--jq", ".tagName"}, wantOut: "v1.2.3\n"},
 		{name: "no release to read", argv: []string{"gh", "api", "repos/{owner}/{repo}/releases/tags/v9.9.9"}, wantCode: 1},
 		{name: "an upload to no release", argv: []string{"gh", "release", "upload", "v9.9.9", "kit.tar.gz"}, wantCode: 1},
 	}

@@ -159,16 +159,15 @@ const (
 	TapKindCask    TapKind = "cask"
 )
 
-// TapOutput is a formula or cask written to a Homebrew tap.
+// TapOutput is a formula or cask pushed to the account's Homebrew tap.
 type TapOutput struct {
 	Kind TapKind
-	// Token names the tap's file: Formula/<token>.rb or Casks/<token>.rb.
+	// Token names the tap's file, at the path the account's tap gives its
+	// kind.
 	Token string
 	// Template is the tap file, with placeholders, in the commit built; ""
 	// for schema 1's patch mode, which changes the tap's own file.
 	Template string
-	// Repo is another tap than the account's; "" for the account's.
-	Repo string
 }
 
 // TestFlight is an upload to TestFlight.

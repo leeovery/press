@@ -6,7 +6,9 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"reflect"
 	"slices"
+	"strings"
 	"testing"
 
 	"github.com/leeovery/press/internal/config"
@@ -24,7 +26,8 @@ key_id = "KEY1234567"
 issuer = "00000000-0000-0000-0000-000000000000"
 
 [tap]
-repo = "example/homebrew-tools"
+url = "git@github.com:example/homebrew-tap.git"
+formula = "Formula/tools/{token}.rb"
 `
 
 const machine = `schema = 2
@@ -70,6 +73,44 @@ func TestWriteConfig_CopiesTheAccountWhole(t *testing.T) {
 	}
 	if string(got) != account {
 		t.Errorf("WriteConfig() wrote account.toml\n%s\nwant\n%s", got, account)
+	}
+}
+
+func TestWriteConfig_PutsTheTapGivenInTheAccountsPlace(t *testing.T) {
+	t.Parallel()
+	const bare = "/Users/someone/smoke/tap/smoke-tap.git"
+	tests := []struct {
+		name    string
+		account string
+	}{
+		{name: "the account's tap, its formulas in a folder of their own", account: account},
+		{name: "an account with no tap", account: strings.Split(account, "[tap]")[0]},
+	}
+	tap := config.Tap{URL: bare, Formula: "Formula/{token}.rb", Cask: "Casks/{token}.rb"}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			home, dir := "/Users/someone", filepath.Join(t.TempDir(), "config")
+			real := realConfig(t, map[string]string{"account.toml": tt.account})
+			c := smoke.Config{Folders: smoke.Folders{Cache: "/tmp/smoke/cache", Logs: "/tmp/smoke/logs"}, TapURL: bare}
+
+			if err := smoke.WriteConfig(real, dir, home, c); err != nil {
+				t.Fatalf("WriteConfig(%s) error = %v", tt.name, err)
+			}
+
+			got, err := config.LoadAccount(dir, home)
+			if err != nil {
+				t.Fatalf("LoadAccount() of what WriteConfig(%s) wrote: error = %v", tt.name, err)
+			}
+			want, err := config.LoadAccount(real, home)
+			if err != nil {
+				t.Fatal(err)
+			}
+			want.Path, want.Tap = got.Path, &tap
+			if !reflect.DeepEqual(got, want) {
+				t.Errorf("WriteConfig(%s) wrote an account.toml read as %+v, tap %+v; want %+v, tap %+v", tt.name, got, got.Tap, want, tap)
+			}
+		})
 	}
 }
 

@@ -38,9 +38,6 @@ checksums = "kit_{version}_checksums.txt"
 [output.formula]
 `
 
-// tapRepo is the account's tap.
-const tapRepo = "example/homebrew-tools"
-
 // tagCommit is the commit v1.2.3 names: the commit built, HEAD, and the
 // release's bookkeeping on it.
 var tagCommit = strings.Repeat("b", 40)
@@ -61,8 +58,9 @@ func uploadJob(t *testing.T, m *fakemac.Mac, project string) (*job.Job, *bytes.B
 		Project: p,
 		Account: config.Account{
 			Path: "/Users/someone/.config/press/account.toml", Team: fakemac.Team,
-			Tap: &config.Tap{Repo: tapRepo, Workflow: "write-formula.yml", Event: "write-formula"},
+			Tap: accountTap(m),
 		},
+		Machine: config.Machine{Cache: filepath.Join(m.Home, "cache")},
 		Work:    work.New(filepath.Join(m.Home, "cache"), p.Name),
 		Repo:    gitrepo.New(m, m.Repo.Root),
 		Runner:  m,
@@ -78,6 +76,12 @@ func uploadJob(t *testing.T, m *fakemac.Mac, project string) (*job.Job, *bytes.B
 	}
 	t.Cleanup(func() { _ = j.Log.Close() })
 	return j, said
+}
+
+// accountTap is the account's tap: the fake Mac m's, its files' paths the
+// defaults.
+func accountTap(m *fakemac.Mac) *config.Tap {
+	return &config.Tap{URL: m.Tap.URL, Formula: "Formula/{token}.rb", Cask: "Casks/{token}.rb"}
 }
 
 // keepRelease keeps j's release as press keep would have, built from commit:

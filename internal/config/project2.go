@@ -15,17 +15,17 @@ var slugRule = regexp.MustCompile(`^[a-z0-9][a-z0-9-]*$`)
 // tagRule is what a tag pattern holds beside {version}.
 var tagRule = regexp.MustCompile(`^[A-Za-z0-9._/-]*$`)
 
-// The names schema 2 keeps for itself: the project's config, which a release
-// never changes between the build and the tag, and the cache's folder of the
-// taps' clones, which no project's cache folder may be.
-const (
-	configFile = ".press.toml"
-	tapsFolder = "taps"
-)
+// configFile is the project's config, which a release never changes
+// between the build and the tag.
+const configFile = ".press.toml"
+
+// TapsFolder is the cache's folder of press's clones of the taps, which no
+// project's cache folder may be.
+const TapsFolder = "taps"
 
 // IsToken reports whether token can name a tap's file: lower-case letters,
-// digits and dashes, starting with a letter or digit, as the tap's workflow
-// takes it. A schema 1 project's name, its token, may not be one.
+// digits and dashes, starting with a letter or digit, as Homebrew names a
+// formula or cask. A schema 1 project's name, its token, may not be one.
 func IsToken(token string) bool { return slugRule.MatchString(token) }
 
 // project2 is a schema 2 file as read, before its rules are checked.
@@ -47,8 +47,8 @@ func loadSchema2(d *doc, root table) (Project, error) {
 		d.fail("press doesn't ship to the Mac App Store yet: [output.mac_app_store] is planned (DESIGN.md decision 6)")
 	}
 	checkName(d, r.Name)
-	if strings.EqualFold(r.Name, tapsFolder) {
-		d.failFix("give the project another name", "name can't be %s: press keeps its clones of the taps in the cache's %s folder", r.Name, tapsFolder)
+	if strings.EqualFold(r.Name, TapsFolder) {
+		d.failFix("give the project another name", "name can't be %s: press keeps its clones of the taps in the cache's %s folder", r.Name, TapsFolder)
 	}
 	checkPaths(d, "worktree_include", r.WorktreeInclude)
 	checkProcess(d, r.Project)
@@ -127,14 +127,13 @@ func (r *project2) readTap(o table, kind TapKind) *TapOutput {
 	if !ok {
 		return nil
 	}
-	t.only("token", "template", "repo")
+	t.only("token", "template")
 	r.tokenGiven[kind] = t.has("token")
 	token := t.optStr("token", r.Name)
 	return &TapOutput{
 		Kind:     kind,
 		Token:    token,
 		Template: t.optStr("template", "packaging/homebrew/"+token+".rb"),
-		Repo:     t.optStr("repo", ""),
 	}
 }
 
@@ -419,7 +418,7 @@ func checkKind(d *doc, b *Binary) {
 	}
 }
 
-// checkTap refuses a tap output whose token, template or repo can't be used.
+// checkTap refuses a tap output whose token or template can't be used.
 func (r *project2) checkTap(d *doc, o *TapOutput) {
 	key := "output." + string(o.Kind)
 	if !IsToken(o.Token) {
@@ -431,8 +430,5 @@ func (r *project2) checkTap(d *doc, o *TapOutput) {
 	}
 	if !inRepo(o.Template) {
 		d.fail("%s.template must be a path in the repository", key)
-	}
-	if o.Repo != "" && !isRepo(o.Repo) {
-		d.fail("%s.repo must be a repository, as owner/name", key)
 	}
 }

@@ -5,6 +5,8 @@
 //
 // What it simulates:
 //   - a git repository, its commits, tags and worktrees (Repo);
+//   - the Homebrew tap's repository, which git clones, fetches from and
+//     pushes to, and press's clones of it (Tap);
 //   - the signing keychain, its passwords, search list and identities
 //     (Keychain);
 //   - a built binary, a JSON file of what its build was (Built), and a
@@ -65,7 +67,7 @@ type Mac struct {
 	// Keychain is the signing keychain.
 	Keychain *Keychain
 	// Builds, Notary, Releases, Tap and Xcode are the state of the programs
-	// slices A to E simulate, each declared in that slice's own file.
+	// the slices simulate, each declared in that slice's own file.
 	Builds   *Builds
 	Notary   *Notary
 	Releases *Releases
@@ -76,6 +78,10 @@ type Mac struct {
 	// folder.
 	Missing []string
 	Found   map[string]string
+	// Env is the environment each command inherits, but what it
+	// withholds: as a git hook's GIT_DIR, which leads git to the hook's
+	// repository, whatever folder it runs in.
+	Env map[string]string
 
 	mu        sync.Mutex // guards calls, overrides, packed and withheld
 	calls     []runner.Command

@@ -22,7 +22,6 @@ import (
 	"github.com/leeovery/press/internal/buildinfo"
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/fakemac"
-	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/runner"
 )
 
@@ -185,12 +184,9 @@ func TestUpload_EndToEndToTheTap(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
 				tt.project.on(t, b)
-				b.m.Tap.Takes, b.m.Tap.Late = 2, 1
-				if code, _, stderr := b.press(t.Context(), "prepare", "1.2.3"); code != 0 {
-					t.Fatalf("press prepare 1.2.3 = %d, saying\n%s", code, stderr)
-				}
-				b.tagged(t)
+				preparedAndTagged(t, b)
 				b.env["MINT_NEW_VERSION"] = "9.9.9"
+				before := b.m.Tap.Tip()
 				from := len(b.m.Commands())
 
 				code, _, stderr := b.press(t.Context(), "upload", "1.2.3")
@@ -210,14 +206,14 @@ func TestUpload_EndToEndToTheTap(t *testing.T) {
 					}
 					return sha256Of(t, filepath.Join(kept, "kit_1.2.3_"+strings.TrimPrefix(name, "sha256_")+".tar.gz"))
 				}
-				if got, want := b.m.Tap.Files["Formula/kit.rb"], formula("Kit", "kit", sums); got != want {
-					t.Errorf("the tap's Formula/kit.rb holds\n%s\nwant\n%s", got, want)
+				if got, _ := b.m.Tap.File("Formula/kit.rb"); got != formula("Kit", "kit", sums) {
+					t.Errorf("the tap's Formula/kit.rb holds\n%s\nwant\n%s", got, formula("Kit", "kit", sums))
 				}
-				if len(b.m.Tap.Sent) != 1 || b.m.Tap.Sent[0] != readFile(t, filepath.Join(kept, "tap.json")) {
-					t.Errorf("the tap was sent %q, want the dispatch kept as tap.json, once", b.m.Tap.Sent)
+				if tip := b.m.Tap.Tip(); tip.Message != "Update kit formula to 1.2.3" || tip.Parent != before.ID {
+					t.Errorf("the tap's tip is %q on %s, want kit's formula pushed onto %s", tip.Message, tip.Parent, before.ID)
 				}
-				if got, want := ghArgvs(b, from), uploadsToTheTap(said); !slices.Equal(got, want) {
-					t.Errorf("press upload ran gh\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
+				if got, want := ghAndTheTaps(b, from), uploadsToTheTap(said); !slices.Equal(got, want) {
+					t.Errorf("press upload ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 				}
 			})
 		})
@@ -226,32 +222,29 @@ func TestUpload_EndToEndToTheTap(t *testing.T) {
 
 func TestUpload_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 	t.Parallel()
-	resend := "gh api repos/example/homebrew-tools/dispatches --method POST --input ~/cache/kit/1.2.3/tap.json"
 	tests := []struct {
 		name string
 		// stopAfter is how long into the upload it's interrupted, none
 		// where it isn't.
 		stopAfter time.Duration
 		wantCode  int
-		// wantShown is what press shows of how it ended, the run's title
-		// for {title}.
 		wantShown []string
 	}{
 		{
-			name:     "a run still going once the wait is over",
-			wantCode: 4,
+			name:     "the tap moving on at each push",
+			wantCode: 1,
 			wantShown: []string{
-				"press: example/homebrew-tools's run is still going after 15 minutes, at https://github.com/example/homebrew-tools/actions/runs/7001; the release is uploaded, and the tap moves once the run ends",
-				"fix: gh run watch 7001 -R example/homebrew-tools follows it; should it fail, send it again: " + resend,
+				"press: the release is uploaded, but the tap isn't told: the tap, git@github.com:example/homebrew-tap.git, moved on each of the 5 times press pushed Formula/kit.rb to it",
+				"fix: run press upload 1.2.3 again",
 			},
 		},
 		{
-			name:      "an interrupt once the dispatch went",
-			stopAfter: time.Minute,
+			name:      "an interrupt waiting to push again",
+			stopAfter: 500 * time.Millisecond,
 			wantCode:  130,
 			wantShown: []string{
-				"press: interrupted once example/homebrew-tools was sent the dispatch, whose run may yet move the tap; the release is uploaded",
-				`fix: look for a run titled "{title}" in example/homebrew-tools's runs (gh run list -R example/homebrew-tools --workflow write-formula.yml), and if there's none, send it: ` + resend,
+				"press: the release is uploaded, but the tap isn't told: press was interrupted",
+				"fix: run press upload 1.2.3 again",
 			},
 		},
 	}
@@ -262,7 +255,10 @@ func TestUpload_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 				b := newBench(t)
 				projectNamed(t, "kit", 2).on(t, b)
 				preparedAndTagged(t, b)
-				b.m.Tap.Takes = 1000
+				b.m.On(fakemac.Argv("git", "push"), func(c runner.Command) runner.Result {
+					b.m.Tap.Commit("Update another formula", map[string]string{"Formula/another.rb": "class Another < Formula\nend\n"})
+					return b.m.Simulate(c)
+				})
 				ctx, stop := context.WithCancel(t.Context())
 				defer stop()
 				if tt.stopAfter > 0 {
@@ -271,14 +267,39 @@ func TestUpload_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 
 				code, _, stderr := b.press(ctx, "upload", "1.2.3")
 
-				title := b.m.Tap.Runs[0].Title
-				want := strings.ReplaceAll(strings.Join(tt.wantShown, "\n"), "{title}", title)
-				if got := strings.ReplaceAll(shown(stderr), b.m.Home, "~"); code != tt.wantCode || got != want {
+				want := strings.Join(tt.wantShown, "\n")
+				if got := shown(stderr); code != tt.wantCode || got != want {
 					t.Errorf("press upload 1.2.3 = %d, showing\n%s\nwant %d, showing\n%s", code, got, tt.wantCode, want)
 				}
 			})
 		})
 	}
+}
+
+func TestUpload_GitsOwnWordsEndWhatPressShows(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		projectNamed(t, "kit", 2).on(t, b)
+		preparedAndTagged(t, b)
+		b.m.On(fakemac.Argv("git", "push"), fakemac.Gives(runner.Result{
+			Code:   1,
+			Stdout: "To git@github.com:example/homebrew-tap.git\n!\tHEAD:refs/heads/main\t[remote rejected] (pre-receive hook declined)\n",
+			Stderr: "error: failed to push some refs to 'git@github.com:example/homebrew-tap.git'\n",
+		}))
+
+		code, _, stderr := b.press(t.Context(), "upload", "1.2.3")
+
+		want := strings.Join([]string{
+			"press: the release is uploaded, but the tap isn't told: git can't push to the tap, git@github.com:example/homebrew-tap.git: To git@github.com:example/homebrew-tap.git",
+			"!\tHEAD:refs/heads/main\t[remote rejected] (pre-receive hook declined)",
+			"error: failed to push some refs to 'git@github.com:example/homebrew-tap.git'",
+			"fix: run press upload 1.2.3 again",
+		}, "\n")
+		if got := shown(stderr); code != 1 || got != want {
+			t.Errorf("press upload 1.2.3, its push refused = %d, showing\n%s\nwant 1, showing\n%s", code, got, want)
+		}
+	})
 }
 
 func TestUpload_RunAgainItReplacesNothingAndTellsTheTapWhatsServed(t *testing.T) {
@@ -287,11 +308,10 @@ func TestUpload_RunAgainItReplacesNothingAndTellsTheTapWhatsServed(t *testing.T)
 		b := newBench(t)
 		projectNamed(t, "kit", 2).on(t, b)
 		preparedAndTagged(t, b)
-		b.env["MINT_NEW_VERSION"] = "1.2.3"
 		if code, _, stderr := b.press(t.Context(), "upload", "1.2.3"); code != 0 {
 			t.Fatalf("press upload 1.2.3 = %d, saying\n%s", code, stderr)
 		}
-		before, formula := len(b.m.Argvs("gh")), b.m.Tap.Files["Formula/kit.rb"]
+		before, tip := len(b.m.Argvs("gh")), b.m.Tap.Tip()
 		if err := os.RemoveAll(filepath.Join(b.cache(), "kit", "1.2.3")); err != nil {
 			t.Fatal(err)
 		}
@@ -302,16 +322,19 @@ func TestUpload_RunAgainItReplacesNothingAndTellsTheTapWhatsServed(t *testing.T)
 		if code != 0 || !slices.Contains(said, "v1.2.3 lists every asset already, so press builds and uploads nothing: it never replaces a published build.") {
 			t.Fatalf("press upload 1.2.3 again, nothing kept = %d, saying\n%s\nwant 0, nothing built or uploaded", code, stderr)
 		}
+		if held := "The tap, git@github.com:example/homebrew-tap.git, holds Formula/kit.rb at 1.2.3 already."; !slices.Contains(said, held) {
+			t.Errorf("press upload 1.2.3 again said\n%s\nwant %q among it", stderr, held)
+		}
 		for _, argv := range b.m.Argvs("gh")[before:] {
 			if argv[1] == "release" && argv[2] == "upload" {
 				t.Errorf("press upload 1.2.3 again ran %q, want nothing uploaded", argv)
 			}
 		}
-		if got := b.m.Tap.Files["Formula/kit.rb"]; got != formula || len(b.m.Tap.Sent) != 2 {
-			t.Errorf("press upload 1.2.3 again sent the tap %d dispatches, leaving\n%s\nwant two, the formula as before:\n%s", len(b.m.Tap.Sent), got, formula)
+		if got := b.m.Tap.Tip(); got.ID != tip.ID {
+			t.Errorf("press upload 1.2.3 again moved the tap to %q, want it left at %q, which holds the release's sums, as served", got.Message, tip.Message)
 		}
-		if _, err := os.Stat(filepath.Join(b.cache(), "kit", "1.2.3")); !errors.Is(err, fs.ErrNotExist) || !files.IsRegular(filepath.Join(b.cache(), "kit", "1.2.3.served", "tap.json")) {
-			t.Errorf("press upload 1.2.3 again, nothing kept, left the kept folder %v, want none, and the dispatch in 1.2.3.served", err)
+		if _, err := os.Stat(filepath.Join(b.cache(), "kit", "1.2.3")); !errors.Is(err, fs.ErrNotExist) {
+			t.Errorf("press upload 1.2.3 again, nothing kept, left the kept folder: %v", err)
 		}
 	})
 }
@@ -369,34 +392,36 @@ func TestUpload_AnInterruptBeforeTheTapKeepsHowToFinish(t *testing.T) {
 	})
 }
 
-// uploadsToTheTap are the gh commands that upload kit 1.2.3, kept in kept,
-// as argvs says it,
-// then tell the tap: the run gh list misses once it's sent is found the
-// next time, and is in progress twice before it ends.
+// uploadsToTheTap are the gh and git commands that upload kit 1.2.3, kept
+// in kept, as argvs says it, then push its formula to the tap from press's
+// own clone of it, made then.
 func uploadsToTheTap(kept string) []string {
-	runs := "gh run list -R example/homebrew-tools --workflow write-formula.yml --event repository_dispatch --limit 20 --json databaseId,displayTitle"
-	view := "gh run view 7001 -R example/homebrew-tools --json status,conclusion"
 	return []string{
 		"gh release view v1.2.3",
 		"gh api 'repos/{owner}/{repo}/releases/tags/v1.2.3'",
 		"gh release upload v1.2.3 " + kept + "/kit_1.2.3_checksums.txt " + kept + "/kit_1.2.3_darwin_arm64.tar.gz " + kept + "/kit_1.2.3_darwin_amd64.tar.gz",
 		"gh api 'repos/{owner}/{repo}/releases/tags/v1.2.3'",
-		"gh release view --json tagName --jq .tagName",
-		runs,
-		"gh api repos/example/homebrew-tools/dispatches --method POST --input " + kept + "/tap.json",
-		runs, runs,
-		view, view, view,
+		"git clone --origin origin git@github.com:example/homebrew-tap.git ~/cache/taps/homebrew-tap",
+		"git fetch --prune origin",
+		"git ls-remote --symref origin HEAD",
+		"git checkout --force -B main refs/remotes/origin/main",
+		"git reset --hard refs/remotes/origin/main",
+		"git clean -ffdx",
+		"git add -- Formula/kit.rb",
+		"git diff --cached --quiet",
+		"git commit -m 'Update kit formula to 1.2.3'",
+		"git push --porcelain origin HEAD:refs/heads/main",
 	}
 }
 
-// ghArgvs are the gh commands run from the from'th command on, each as
-// argvs says it, but the read of the tap's file schema 1 patches, which
-// only its tap holds.
-func ghArgvs(b *bench, from int) []string {
+// ghAndTheTaps are the gh commands, and the git commands in press's clones
+// of taps, run from the from'th command on, each as argvs says it.
+func ghAndTheTaps(b *bench, from int) []string {
+	taps := filepath.Join(b.cache(), "taps")
 	var lines []string
 	for _, c := range b.m.Commands()[from:] {
-		if c.Name == "gh" && !strings.Contains(strings.Join(c.Args, " "), "/contents/") {
-			lines = append(lines, b.line(append([]string{"gh"}, c.Args...)))
+		if c.Name == "gh" || c.Dir == taps || strings.HasPrefix(c.Dir, taps+string(filepath.Separator)) {
+			lines = append(lines, b.line(append([]string{c.Name}, c.Args...)))
 		}
 	}
 	return lines

@@ -14,7 +14,6 @@ var (
 	nameRule        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	placeholderRule = regexp.MustCompile(`\{([^{}]*)\}`)
 	fillRule        = regexp.MustCompile(`\{([a-z]+)\}`)
-	repoRule        = regexp.MustCompile(`^[A-Za-z0-9_.-]+/[A-Za-z0-9_.-]+$`)
 )
 
 // appTemplates are the templates an app's commands may hold.
@@ -28,13 +27,6 @@ func binaryTemplates() []string {
 // versionTemplates are the templates a version or a sums file's name may
 // hold.
 func versionTemplates() []string { return []string{"version"} }
-
-// isRepo reports whether s names a GitHub repository, owner/name, neither
-// part climbing out of a path it's put in.
-func isRepo(s string) bool {
-	owner, name, _ := strings.Cut(s, "/")
-	return repoRule.MatchString(s) && !slices.Contains([]string{".", ".."}, owner) && !slices.Contains([]string{".", ".."}, name)
-}
 
 // targets are the systems and chips a binary may be built for.
 func targets() []string {
