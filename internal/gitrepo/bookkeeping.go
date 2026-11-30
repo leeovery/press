@@ -89,7 +89,7 @@ func (g *Repo) versionLineAlone(ctx context.Context, commit string, r Release, b
 		return "adds " + b.Path, nil
 	case !inTag:
 		return "removes " + b.Path, nil
-	case !line.Matches(before):
+	case line.Count(before) == 0:
 		return fmt.Sprintf("changes %s, which holds no line matching %s at the commit built", b.Path, b.Line), nil
 	case line.WithVersion(before, r.Version) != after:
 		return fmt.Sprintf("changes %s beyond setting its version lines to %s", b.Path, r.Version), nil
@@ -123,6 +123,8 @@ func (g *Repo) versionLineAloneInCheckout(ctx context.Context, b config.Bookkeep
 	switch {
 	case inHead && inCheckout && line.Blank(committed) == line.Blank(text):
 		return Change{}, nil
+	case inHead && inCheckout && line.Count(text) < line.Count(committed):
+		return Change{Why: lineAlone(b, "it holds fewer version lines than HEAD's"), Undo: undo}, nil
 	case inHead && inCheckout:
 		return Change{Why: lineAlone(b, "more of it changed"), Undo: undo}, nil
 	case inHead:

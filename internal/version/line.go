@@ -6,38 +6,34 @@ import (
 )
 
 // Line is a line pattern: the text of a line a version is written on, with
-// Placeholder, once, where the version stands. A line matches it where it
-// holds the pattern's text before Placeholder, then the version, then its
-// text after; with nothing after, the version runs to the end of the line.
-// The version is one character or more, and ends a line before its \r or \n.
+// Placeholder, once, where the version stands. Text matches it where it
+// holds the pattern's text before Placeholder, then a version, then its text
+// after. The version is numbers joined by dots, as 1.0 or 1.2.3, then a
+// pre-release, as -rc.1, and a build, as +5, each if there: as long as it
+// can be that the text after follows. A slot that's empty, or holds
+// anything but a version, as YES or $(BASE), is no match.
 type Line string
 
-// Matches reports whether text has a line l matches.
-func (l Line) Matches(text string) bool { return l.match().MatchString(text) }
+// Count is how many versions text holds where l matches it.
+func (l Line) Count(text string) int { return len(l.match().FindAllStringIndex(text, -1)) }
 
-// WithVersion is text with each version on a line l matches set to version.
+// WithVersion is text with each version where l matches it set to version.
 func (l Line) WithVersion(text, version string) string {
 	return l.match().ReplaceAllLiteralString(text, l.fill(version))
 }
 
-// Blank is text with each version on a line l matches blanked, so two texts
+// Blank is text with each version where l matches it blanked, so two texts
 // that differ only by those versions read the same. The version is blanked
 // to a NUL, which no text file holds, so a line whose version was emptied
 // doesn't read as a version blanked.
 func (l Line) Blank(text string) string { return l.WithVersion(text, "\x00") }
 
-// fill is the line l matches that reads version.
+// fill is the text l matches that reads version.
 func (l Line) fill(version string) string {
 	return strings.Replace(string(l), Placeholder, version, 1)
 }
 
-// match matches each line l matches: the version is the shortest run of the
-// line's characters that the pattern's text after Placeholder follows.
 func (l Line) match() *regexp.Regexp {
 	head, tail, _ := strings.Cut(string(l), Placeholder)
-	rest := `[^\r\n]+`
-	if tail != "" {
-		rest = `[^\r\n]+?` + regexp.QuoteMeta(tail)
-	}
-	return regexp.MustCompile(regexp.QuoteMeta(head) + rest)
+	return regexp.MustCompile(regexp.QuoteMeta(head) + slotPattern + regexp.QuoteMeta(tail))
 }

@@ -178,7 +178,7 @@ func TestClean_AVersionLineEmptiedIsAChange(t *testing.T) {
 	g := gitrepo.New(fake, checkout(t, map[string]string{"project.pbxproj": "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = ;\n"}))
 	g.LeaveOut([]config.Bookkeeping{settings})
 
-	want := gitrepo.Change{Why: "bookkeeping lets project.pbxproj change on its version line alone, and more of it changed", Undo: "undo or commit that change"}
+	want := gitrepo.Change{Why: "bookkeeping lets project.pbxproj change on its version line alone, and it holds fewer version lines than HEAD's", Undo: "undo or commit that change"}
 	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{false, want} {
 		t.Errorf("Clean() with Release's MARKETING_VERSION emptied = %v, %v, want a change, as %+v", got, err, want)
 	}

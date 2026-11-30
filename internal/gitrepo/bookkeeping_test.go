@@ -58,6 +58,9 @@ func lineFileSince(path, before, after string) []runnertest.Answer {
 var (
 	settings = config.Bookkeeping{Path: "project.pbxproj", Line: "MARKETING_VERSION = {version};"}
 	bare     = config.Bookkeeping{Path: "VERSION.txt", Line: "{version}"}
+	manifest = config.Bookkeeping{Path: "package.json", Line: `"version": "{version}"`}
+	plist    = config.Bookkeeping{Path: "Info.plist", Line: "<string>{version}</string>"}
+	shell    = config.Bookkeeping{Path: "env.sh", Line: "VERSION={version}"}
 )
 
 func TestBeyond_ATagChangingOnlyBookkeepingFits(t *testing.T) {
@@ -141,6 +144,8 @@ func TestBeyond_ALinePatternFitsItsVersionLinesSetToTheRelease(t *testing.T) {
 		{name: "each line it matches", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = 1.2.3;\n"},
 		{name: "lines ending in \\r\\n", entry: versionFile, before: "x\r\nVERSION = 1.2.2\r\n", after: "x\r\nVERSION = 1.2.3\r\n"},
 		{name: "the version alone", entry: bare, before: "1.2.2\n", after: "1.2.3\n"},
+		{name: "text after a version with nothing after it, kept", entry: versionFile, before: "VERSION = 1.2.2 # set by the release\n", after: "VERSION = 1.2.3 # set by the release\n"},
+		{name: "a slot holding other text, kept", entry: plist, before: "<string>1.2.2</string><string>YES</string>\n", after: "<string>1.2.3</string><string>YES</string>\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -165,7 +170,10 @@ func TestBeyond_ALinePatternRefusesAnythingButItsVersionLinesSet(t *testing.T) {
 	}{
 		{name: "another line changed", entry: versionFile, before: "x\nVERSION = 1.2.2\ny\n", after: "z\nVERSION = 1.2.3\ny\n"},
 		{name: "another version", entry: versionFile, before: "x\nVERSION = 1.2.2\n", after: "x\nVERSION = 1.2.4\n"},
-		{name: "a version the release's is the start of", entry: config.Bookkeeping{Path: "package.json", Line: `"version": "{version}"`}, before: "{\n  \"version\": \"1.2.2\"\n}\n", after: "{\n  \"version\": \"1.2.30\"\n}\n"},
+		{name: "a version the release's is the start of", entry: manifest, before: "{\n  \"version\": \"1.2.2\"\n}\n", after: "{\n  \"version\": \"1.2.30\"\n}\n"},
+		{name: "text after a version with nothing after it, dropped", entry: shell, before: "VERSION=1.2.2; export FEATURE=on\n", after: "VERSION=1.2.3\n"},
+		{name: "text after a version with nothing after it, changed", entry: versionFile, before: "VERSION = 1.2.2 # set by the release\n", after: "VERSION = 1.2.3 # changed\n"},
+		{name: "a slot holding other text, set", entry: plist, before: "<string>1.2.2</string><string>YES</string>\n", after: "<string>1.2.3</string><string>1.2.3</string>\n"},
 		{name: "a version line emptied", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = ;\n"},
 		{name: "a version line added", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = 1.2.3;\n"},
 		{name: "a version line removed", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\n"},
@@ -189,18 +197,24 @@ func TestBeyond_ALinePatternRefusesAnythingButItsVersionLinesSet(t *testing.T) {
 
 func TestBeyond_ALinePatternMatchingNoLineAtTheCommitBuiltDoesntFit(t *testing.T) {
 	t.Parallel()
-	tests := []struct{ name, before string }{
-		{name: "another shape of line", before: "x\nversion: 1.2.2\n"},
-		{name: "its version empty", before: "x\nVERSION = \n"},
+	tests := []struct {
+		name          string
+		entry         config.Bookkeeping
+		before, after string
+	}{
+		{name: "another shape of line", entry: versionFile, before: "x\nversion: 1.2.2\n", after: "x\nVERSION = 1.2.3\n"},
+		{name: "an empty slot", entry: versionFile, before: "x\nVERSION = \n", after: "x\nVERSION = 1.2.3\n"},
+		{name: "an empty slot, the text after it taken", entry: manifest, before: "{\"version\": \"\", \"debug\": \"true\"}\n", after: "{\"version\": \"1.2.3\"debug\": \"true\"}\n"},
+		{name: "a slot holding a setting", entry: settings, before: "MARKETING_VERSION = $(BASE);\n", after: "MARKETING_VERSION = 1.2.3;\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			fake := runnertest.New(t, versionFileSince(tt.before, "x\nVERSION = 1.2.3\n")...)
+			fake := runnertest.New(t, lineFileSince(tt.entry.Path, tt.before, tt.after)...)
 
-			why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, versionFile))
+			why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, tt.entry))
 
-			if want := "changes VERSION, which holds no line matching VERSION = {version} at the commit built"; err != nil || why != want {
+			if want := "changes " + tt.entry.Path + ", which holds no line matching " + tt.entry.Line + " at the commit built"; err != nil || why != want {
 				t.Errorf("Beyond() with %s at the commit built = %q, %v, want %q", tt.name, why, err, want)
 			}
 		})
@@ -209,7 +223,6 @@ func TestBeyond_ALinePatternMatchingNoLineAtTheCommitBuiltDoesntFit(t *testing.T
 
 func TestBeyond_EachLinePatternFileChangedMustFit(t *testing.T) {
 	t.Parallel()
-	plist := config.Bookkeeping{Path: "Info.plist", Line: "<string>{version}</string>"}
 	fake := runnertest.New(t, slices.Concat(
 		[]runnertest.Answer{changedBeyond("Info.plist\x00VERSION\x00")},
 		shows(commit, commit, "Info.plist", "<key>v</key>\n<string>1.2.2</string>\n"),
