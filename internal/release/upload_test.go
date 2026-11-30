@@ -30,6 +30,9 @@ type rebuilder struct {
 	project config.Project
 	took    error
 	fail    error
+	// from is the commit the build is kept as built from: the tag's where
+	// it's "".
+	from string
 }
 
 func (r *rebuilder) rebuild(_ context.Context, j *job.Job) error {
@@ -43,7 +46,7 @@ func (r *rebuilder) rebuild(_ context.Context, j *job.Job) error {
 	if r.fail != nil {
 		return r.fail
 	}
-	keepRelease(r.t, j, tagCommit, "rebuilt")
+	keepRelease(r.t, j, cmp.Or(r.from, tagCommit), "rebuilt")
 	return nil
 }
 
@@ -95,7 +98,7 @@ func TestUpload_UploadsTheKeptReleaseAndChecksEachIsListed(t *testing.T) {
 func TestUpload_ASizeGitHubListsOtherwiseFails(t *testing.T) {
 	t.Parallel()
 	finish := "press run publish 1.2.3, run again, finishes the release"
-	deleteArm := "where it's to go, gh release delete-asset v1.2.3 kit_1.2.3_darwin_arm64.tar.gz, then press run publish 1.2.3"
+	deleteArm := "where it's to go, gh release delete-asset v1.2.3 kit_1.2.3_darwin_arm64.tar.gz -R example/example, then press run publish 1.2.3"
 	tests := []struct {
 		name    string
 		project string
@@ -363,6 +366,22 @@ func TestUpload_ATagWithNoConfigCantBeBuiltAgain(t *testing.T) {
 	}
 }
 
+func TestUpload_ARebuildThatDoesntFitTheTagIsRefusedUploadingNothing(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, _ := uploadJob(t, m, releaseKit)
+	m.Releases.Make("v1.2.3")
+	elsewhere := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{})
+	rb := &rebuilder{t: t, from: elsewhere}
+
+	err := release.Upload(t.Context(), j, rb.rebuild)
+
+	refused(t, err, "what press built again of v1.2.3 doesn't fit it either, as "+elsewhere+", the commit built, isn't under v1.2.3", "")
+	if rb.ran != 1 || len(uploaded(m)) != 0 {
+		t.Errorf("Upload() built again %d times, then uploaded %q; want once, then nothing", rb.ran, uploaded(m))
+	}
+}
+
 func TestUpload_ARebuildFailingSaysHowToFinish(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
@@ -422,7 +441,7 @@ func TestUpload_NoReleaseSaysHowToMakeIt(t *testing.T) {
 
 	err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
-	refused(t, err, "gh finds no GitHub release v1.2.3, which the release tool makes as it tags", "make it, as gh release create v1.2.3 --verify-tag, then press run publish 1.2.3")
+	refused(t, err, "gh finds no GitHub release v1.2.3, which the release tool makes as it tags", "make it, as gh release create v1.2.3 --verify-tag -R example/example, then press run publish 1.2.3")
 }
 
 func TestUpload_RefusesAnUntaggedReleaseBeforeBuildingAgain(t *testing.T) {
@@ -540,7 +559,7 @@ func TestGitHubRelease_RefusesARemoteNotOnGitHub(t *testing.T) {
 			name:   "another host",
 			origin: "https://token@gitlab.example.com/example/kit.git",
 			what:   "origin is https://gitlab.example.com/example/kit.git, which names no repository on GitHub, so press can't tell which the release is in",
-			fix:    "point origin at the project's GitHub repository, as git remote set-url origin git@github.com:<owner>/<name>.git",
+			fix:    "give origin as GitHub's own URL, not an ssh host alias, as git remote set-url origin git@github.com:<owner>/<name>.git",
 		},
 		{
 			name: "no origin",

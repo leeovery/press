@@ -27,6 +27,19 @@ func TestGhRelease_AnUploadIsListedAtItsSize(t *testing.T) {
 	}
 }
 
+func TestGhRelease_TheAPIReadsATagHoldingASlashEscapedAlone(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	m.Releases.Make("kit/v1.2.3")
+
+	escaped := run(t, m, "gh", "api", "repos/example/example/releases/tags/kit%2Fv1.2.3")
+	raw := run(t, m, "gh", "api", "repos/example/example/releases/tags/kit/v1.2.3")
+
+	if want := `{"tag_name":"kit/v1.2.3","assets":[]}` + "\n"; escaped.Stdout != want || raw.Code != 1 {
+		t.Errorf("the release read escaped = %+v, raw = %+v; want %q, then GitHub's 404", escaped, raw, want)
+	}
+}
+
 func TestGhRelease_AnUploadWithoutClobberRefusesANameHeld(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())

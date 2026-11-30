@@ -1,0 +1,137 @@
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+security unlock-keychain ~/Library/Keychains/signing.keychain-db
+security list-keychains -d user
+security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
+security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (ABCDE12345)' ~/Library/Keychains/signing.keychain-db
+codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
+xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
+go env GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 GOFIPS140
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/v1.2.3
+git remote get-url origin
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/switchboard.rb
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/switchboard.rb
+git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/v1.2.3
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+git worktree remove -f -f ~/cache/switchboard/work/tree
+git rev-parse --path-format=absolute --git-common-dir
+git worktree add --quiet --detach ~/cache/switchboard/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sh -c 'scripts/notify-app ~/cache/switchboard/work/embedded 1.2.3 --release'
+plutil -extract CFBundleShortVersionString raw -o - ~/cache/switchboard/work/embedded/Switchboard.app/Contents/Info.plist
+plutil -extract CFBundleIdentifier raw -o - ~/cache/switchboard/work/embedded/Switchboard.app/Contents/Info.plist
+codesign --verify --strict --deep ~/cache/switchboard/work/embedded/Switchboard.app
+plutil -extract CFBundleIdentifier raw -o - ~/cache/switchboard/work/embedded/Switchboard.app/Contents/Info.plist
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 ~/cache/switchboard/work/embedded/Switchboard.app
+codesign --verify --strict --deep ~/cache/switchboard/work/embedded/Switchboard.app
+codesign -dvv ~/cache/switchboard/work/embedded/Switchboard.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/embedded/Switchboard.app
+codesign -d --entitlements - --xml ~/cache/switchboard/work/embedded/Switchboard.app
+ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent ~/cache/switchboard/work/embedded/Switchboard.app ~/cache/switchboard/work/tree/internal/notify/app/Switchboard.app.zip
+sh -c 'go build -trimpath -tags notifyapp -ldflags "-s -w -X main.version=1.2.3" -o ~/cache/switchboard/work/out/darwin_arm64/switchboard ./cmd/switchboard'
+go version -m ~/cache/switchboard/work/out/darwin_arm64/switchboard
+lipo -archs ~/cache/switchboard/work/out/darwin_arm64/switchboard
+sh -c 'go build -trimpath -tags notifyapp -ldflags "-s -w -X main.version=1.2.3" -o ~/cache/switchboard/work/out/darwin_amd64/switchboard ./cmd/switchboard'
+go version -m ~/cache/switchboard/work/out/darwin_amd64/switchboard
+lipo -archs ~/cache/switchboard/work/out/darwin_amd64/switchboard
+sysctl -in hw.optional.arm64
+arch -arm64 ~/cache/switchboard/work/out/darwin_arm64/switchboard --version
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+codesign --verify --strict ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign --verify --strict ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.switchboard ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign --verify --strict ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign -dvv ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign -d --entitlements - --xml ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign --verify --strict ~/cache/switchboard/work/out/darwin_amd64/switchboard
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.switchboard ~/cache/switchboard/work/out/darwin_amd64/switchboard
+codesign --verify --strict ~/cache/switchboard/work/out/darwin_amd64/switchboard
+codesign -dvv ~/cache/switchboard/work/out/darwin_amd64/switchboard
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/out/darwin_amd64/switchboard
+codesign -d --entitlements - --xml ~/cache/switchboard/work/out/darwin_amd64/switchboard
+ditto ~/cache/switchboard/work/embedded/Switchboard.app ~/cache/switchboard/work/submit/Switchboard.app
+ditto ~/cache/switchboard/work/out/darwin_arm64/switchboard ~/cache/switchboard/work/submit/darwin_arm64/switchboard
+ditto ~/cache/switchboard/work/out/darwin_amd64/switchboard ~/cache/switchboard/work/submit/darwin_amd64/switchboard
+ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent ~/cache/switchboard/work/submit ~/cache/switchboard/work/notarise.zip
+xcrun notarytool submit ~/cache/switchboard/work/notarise.zip --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000 --no-wait --output-format json
+xcrun notarytool wait 11111111-2222-3333-4444-000000000001 --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000 --timeout 900 --output-format json
+codesign --verify --strict ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign -dvv ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/out/darwin_arm64/switchboard
+codesign -d --entitlements - --xml ~/cache/switchboard/work/out/darwin_arm64/switchboard
+go version -m ~/cache/switchboard/work/out/darwin_arm64/switchboard
+lipo -archs ~/cache/switchboard/work/out/darwin_arm64/switchboard
+arch -arm64 ~/cache/switchboard/work/out/darwin_arm64/switchboard --version
+codesign --verify --strict ~/cache/switchboard/work/out/darwin_amd64/switchboard
+codesign -dvv ~/cache/switchboard/work/out/darwin_amd64/switchboard
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/out/darwin_amd64/switchboard
+codesign -d --entitlements - --xml ~/cache/switchboard/work/out/darwin_amd64/switchboard
+go version -m ~/cache/switchboard/work/out/darwin_amd64/switchboard
+lipo -archs ~/cache/switchboard/work/out/darwin_amd64/switchboard
+tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/switchboard/work/dist/switchboard_1.2.3_darwin_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/switchboard/work/stage switchboard
+tar -xzf ~/cache/switchboard/work/dist/switchboard_1.2.3_darwin_arm64.tar.gz -C ~/cache/switchboard/work/unpacked
+codesign --verify --strict ~/cache/switchboard/work/unpacked/switchboard
+codesign -dvv ~/cache/switchboard/work/unpacked/switchboard
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/unpacked/switchboard
+codesign -d --entitlements - --xml ~/cache/switchboard/work/unpacked/switchboard
+go version -m ~/cache/switchboard/work/unpacked/switchboard
+lipo -archs ~/cache/switchboard/work/unpacked/switchboard
+arch -arm64 ~/cache/switchboard/work/unpacked/switchboard --version
+tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/switchboard/work/dist/switchboard_1.2.3_darwin_amd64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/switchboard/work/stage switchboard
+tar -xzf ~/cache/switchboard/work/dist/switchboard_1.2.3_darwin_amd64.tar.gz -C ~/cache/switchboard/work/unpacked
+codesign --verify --strict ~/cache/switchboard/work/unpacked/switchboard
+codesign -dvv ~/cache/switchboard/work/unpacked/switchboard
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/switchboard/work/unpacked/switchboard
+codesign -d --entitlements - --xml ~/cache/switchboard/work/unpacked/switchboard
+go version -m ~/cache/switchboard/work/unpacked/switchboard
+lipo -archs ~/cache/switchboard/work/unpacked/switchboard
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+git worktree remove -f -f ~/cache/switchboard/work/tree
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git rev-parse -q --verify refs/tags/v1.2.3
+git rev-parse -q --verify 'v1.2.3^{commit}'
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git remote get-url origin
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:packaging/homebrew/switchboard.rb
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:packaging/homebrew/switchboard.rb
+git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
+git remote get-url origin
+git rev-parse -q --verify refs/tags/v1.2.3
+gh release view -R example/example v1.2.3
+gh api repos/example/example/releases/tags/v1.2.3
+git merge-base --is-ancestor aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa v1.2.3
+git diff --name-only -z --ignore-submodules=none aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa v1.2.3 -- . ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+gh release upload -R example/example v1.2.3 ~/cache/switchboard/1.2.3/switchboard_1.2.3_checksums.txt ~/cache/switchboard/1.2.3/switchboard_1.2.3_darwin_arm64.tar.gz ~/cache/switchboard/1.2.3/switchboard_1.2.3_darwin_amd64.tar.gz
+gh api repos/example/example/releases/tags/v1.2.3
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/switchboard.rb
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/switchboard.rb
+git clone --origin origin git@github.com:example/homebrew-tap.git ~/cache/taps/homebrew-tap
+git fetch --prune origin
+git ls-remote --symref origin HEAD
+git checkout --force -B main refs/remotes/origin/main
+git reset --hard refs/remotes/origin/main
+git clean -ffdx
+git add -- Formula/switchboard.rb
+git diff --cached --quiet
+git commit -m 'Update switchboard formula to 1.2.3'
+git push --porcelain origin HEAD:refs/heads/main

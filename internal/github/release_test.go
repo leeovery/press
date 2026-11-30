@@ -126,6 +126,20 @@ func TestClient_DownloadsANameHoldingGlobCharactersAsItself(t *testing.T) {
 	}
 }
 
+func TestClient_AssetsAsksForATagHoldingASlashEscaped(t *testing.T) {
+	t.Parallel()
+	fake := runnertest.New(t, runnertest.Answer{
+		Argv:   []string{"gh", "api", "repos/example/kit/releases/tags/kit%2Fv1.2.3"},
+		Result: runner.Result{Stdout: `{"tag_name":"kit/v1.2.3","assets":[{"name":"kit.tar.gz","size":1024,"state":"uploaded"}]}`},
+	})
+
+	got, err := github.Client{R: fake, Dir: repo, Repo: "example/kit"}.Assets(t.Context(), "kit/v1.2.3")
+
+	if err != nil || got["kit.tar.gz"].Size != 1024 {
+		t.Errorf("Assets(kit/v1.2.3) = %v, %v, want kit.tar.gz, read with the tag escaped", got, err)
+	}
+}
+
 func TestClient_AssetsAreTheReleasesSizesAndStatesByName(t *testing.T) {
 	t.Parallel()
 	fake := runnertest.New(t, runnertest.Answer{

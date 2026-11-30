@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/leeovery/press/internal/failure"
@@ -64,10 +65,11 @@ type Asset struct {
 // state is an upload not finished.
 func (a Asset) Uploaded() bool { return a.State == "uploaded" }
 
-// Assets are the assets tag's release lists, by name.
+// Assets are the assets tag's release lists, by name. The tag is one
+// segment of the path asked, so a / in it is escaped.
 func (c Client) Assets(ctx context.Context, tag string) (map[string]Asset, error) {
 	why := "gh can't read the release " + tag
-	res, err := runner.Must(ctx, c.R, c.ask("api", "repos/"+c.Repo+"/releases/tags/"+tag), why)
+	res, err := runner.Must(ctx, c.R, c.ask("api", "repos/"+c.Repo+"/releases/tags/"+url.PathEscape(tag)), why)
 	if err != nil {
 		return nil, err
 	}

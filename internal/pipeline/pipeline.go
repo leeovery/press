@@ -93,11 +93,13 @@ func tools(b config.Block, p config.Project) []string {
 		return []string{"codesign", "xcrun", "spctl", "xattr", "ditto"}
 	case config.BlockPackage:
 		return []string{"tar", "ditto", "plutil"}
-	case config.BlockGitHubRelease:
+	case config.BlockGitHubRelease, config.BlockTap:
 		return []string{"gh"}
 	case config.BlockArchive:
 		return []string{"xcodebuild", "xcrun", "security", "codesign", "plutil"}
-	case config.BlockSum, config.BlockKeep, config.BlockTap, config.BlockTestFlight:
+	case config.BlockTestFlight:
+		return []string{"xcodebuild", "plutil"}
+	case config.BlockSum, config.BlockKeep:
 	}
 	return nil
 }

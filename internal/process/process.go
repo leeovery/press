@@ -24,6 +24,9 @@ type Process struct {
 	// project's .press.toml.
 	Source    string
 	Workflows []Workflow
+	// Schema is the schema of the project's .press.toml: schema 1's has no
+	// process.
+	Schema int
 }
 
 // Workflow is a named, ordered list of blocks, as press run <workflow> runs
@@ -35,11 +38,11 @@ type Workflow struct {
 
 // Resolve is p's process: the one ps names p picks, or p's own workflows,
 // checked by every order rule for what p builds and ships, each block once
-// in a workflow among them. A project with neither has no process, the zero
-// Process, and no error: each block runs alone on it.
+// in a workflow among them. A project with neither has no process, one with
+// no workflows, and no error: each block runs alone on it.
 func Resolve(p config.Project, ps config.Processes) (Process, error) {
 	if p.Process == "" && p.Workflows == nil {
-		return Process{}, nil
+		return Process{Schema: p.Schema}, nil
 	}
 	proc, err := pick(p, ps)
 	if err != nil {
@@ -49,20 +52,68 @@ func Resolve(p config.Project, ps config.Processes) (Process, error) {
 	if err := c.check(); err != nil {
 		return Process{}, err
 	}
+	proc.Schema = p.Schema
 	return proc, nil
 }
 
-// BuildWorkflow is the one workflow that builds and keeps, up to keep: in a
-// process that publishes, the blocks press runs again to build a tag whose
-// kept build doesn't fit it. It's false where no workflow, or more than one,
+// BuildWorkflow is the one workflow that builds and keeps: in a process
+// that publishes, the blocks press runs again to build a tag whose kept
+// build doesn't fit it. It's false where no workflow, or more than one,
 // builds and keeps, as only a process that doesn't publish may have.
 func (proc Process) BuildWorkflow() (Workflow, bool) {
 	found := proc.buildingAndKeeping()
 	if len(found) != 1 {
 		return Workflow{}, false
 	}
-	w := found[0]
-	return Workflow{Name: w.Name, Blocks: slices.Clone(w.Blocks[:slices.Index(w.Blocks, config.BlockKeep)+1])}, true
+	return Workflow{Name: found[0].Name, Blocks: slices.Clone(found[0].Blocks)}, true
+}
+
+// Building are proc's workflows that build and keep the release between
+// them, to be run in turn: the one that builds and keeps; else the first
+// run, from a workflow that builds, of those after it in proc's order that
+// each take up where the last left off in route's chain, to one that
+// keeps. It's none where no such run is there.
+func (proc Process) Building(route config.Route) []Workflow {
+	if w, ok := proc.BuildWorkflow(); ok {
+		return []Workflow{w}
+	}
+	for i, w := range proc.Workflows {
+		if !w.Builds() {
+			continue
+		}
+		if run := proc.runFrom(Chain(route), i); run != nil {
+			return run
+		}
+	}
+	return nil
+}
+
+// runFrom is the run of proc's workflows from its i'th, which builds, then
+// each after it that doesn't, starting past where the last ended in chain,
+// to one that keeps; none where none keeps.
+func (proc Process) runFrom(chain []config.Block, i int) []Workflow {
+	run := []Workflow{proc.Workflows[i]}
+	keeps := func() bool { return slices.Contains(run[len(run)-1].Blocks, config.BlockKeep) }
+	for _, w := range proc.Workflows[i+1:] {
+		if keeps() {
+			break
+		}
+		last := run[len(run)-1].Blocks
+		if !w.Builds() && slices.Index(chain, w.Blocks[0]) > slices.Index(chain, last[len(last)-1]) {
+			run = append(run, w)
+		}
+	}
+	if !keeps() {
+		return nil
+	}
+	return run
+}
+
+// Check refuses w, a workflow of proc, where it breaks an order rule for
+// the project p: as HEAD's build workflow may, for a tag's config that asks
+// more of it than HEAD's.
+func (proc Process) Check(w Workflow, p config.Project) error {
+	return checker{proc: proc, p: p}.checkWorkflow(w)
 }
 
 // IsZero reports whether proc is no process: the project's config names
@@ -149,10 +200,10 @@ type checker struct {
 }
 
 // check refuses c's process where it breaks an order rule: each workflow's
-// blocks of the project's route, once each, in their chain's order, and
-// holding what each needs where it builds; then one workflow that builds
-// and keeps where the process publishes; then a tap where the project ships
-// a formula or cask, and only there.
+// blocks of the project's route, once each, in their chain's order, and,
+// where it builds, publishing nothing and holding what each needs; then one
+// workflow that builds and keeps where the process publishes; then a tap
+// where the project ships a formula or cask, and only there.
 func (c checker) check() error {
 	for _, w := range c.proc.Workflows {
 		if err := c.checkWorkflow(w); err != nil {
@@ -166,8 +217,8 @@ func (c checker) check() error {
 }
 
 // checkWorkflow refuses w where a block isn't of the project's route, is
-// there twice, runs out of its chain's order, or, where w builds, lacks a
-// block it needs.
+// there twice, runs out of its chain's order, or, where w builds, publishes
+// or lacks a block it needs.
 func (c checker) checkWorkflow(w Workflow) error {
 	route := c.p.Route()
 	order := Chain(route)
@@ -192,6 +243,9 @@ func (c checker) checkWorkflow(w Workflow) error {
 	if !w.Builds() {
 		return nil
 	}
+	if w.Publishes() {
+		return c.buildsAndPublishes(w)
+	}
 	// The blocks are in their chain's order by now, and each need comes
 	// before its block in the chain, so a need held is a need held before.
 	for _, b := range w.Blocks {
@@ -202,6 +256,18 @@ func (c checker) checkWorkflow(w Workflow) error {
 		}
 	}
 	return nil
+}
+
+// buildsAndPublishes refuses w for building and publishing: a workflow that
+// builds runs before the tag, and one that publishes after it, as the
+// release tool tags between them.
+func (c checker) buildsAndPublishes(w Workflow) error {
+	key := c.proc.key(w)
+	publishing := slices.DeleteFunc(slices.Clone(w.Blocks), func(b config.Block) bool { return !Publishes(b) })
+	return refuse(
+		fmt.Sprintf("%s: %s builds and publishes, but a workflow that builds runs before the tag, and publishing after it", c.proc.Source, key),
+		c.fix(fmt.Sprintf("move %s out of %s, into a workflow of their own, run after the tag", config.JoinBlocks(publishing), key)),
+	)
 }
 
 // lacks refuses w, which builds, for holding b without n before it. A need

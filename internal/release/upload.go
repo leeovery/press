@@ -16,6 +16,7 @@ import (
 	"github.com/leeovery/press/internal/failure"
 	"github.com/leeovery/press/internal/github"
 	"github.com/leeovery/press/internal/job"
+	"github.com/leeovery/press/internal/shell"
 )
 
 // Upload is the github-release block: it uploads the kept release to its
@@ -38,11 +39,10 @@ import (
 // kept can tell. Upload never holds the work folder: rebuild holds it
 // itself. An interrupt says what it stopped and how to finish.
 func Upload(ctx context.Context, j *job.Job, rebuild job.StepFunc) error {
-	repo, err := Repository(ctx, j)
+	u, err := newUploader(ctx, j)
 	if err != nil {
 		return err
 	}
-	u := uploader{j: j, gh: github.Client{R: j.Runner, Dir: j.Repo.Root, Repo: repo}, kept: j.Work.Kept(j.Version)}
 	s, err := u.standing(ctx)
 	if err != nil {
 		return u.stopped("finding the release "+j.Tag, err)
@@ -50,7 +50,7 @@ func Upload(ctx context.Context, j *job.Job, rebuild job.StepFunc) error {
 	if j.DryRun && s != standingReleased {
 		return u.unreleased(s)
 	}
-	if err := ensureReleased(j, s); err != nil {
+	if err := u.ensureReleased(s); err != nil {
 		return err
 	}
 	listed, err := u.gh.Assets(ctx, j.Tag)
@@ -108,7 +108,7 @@ func Repository(ctx context.Context, j *job.Job) (string, error) {
 	if !ok {
 		return "", failure.Fail(
 			"origin is "+config.ShownURL(url)+", which names no repository on GitHub, so press can't tell which the release is in",
-			"point origin at the project's GitHub repository, as git remote set-url origin git@github.com:<owner>/<name>.git",
+			"give origin as GitHub's own URL, not an ssh host alias, as git remote set-url origin git@github.com:<owner>/<name>.git",
 		)
 	}
 	return repo, nil
@@ -125,9 +125,10 @@ func CheckGitHub(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 }
 
 // buildAgain builds the tag again, as why says nothing kept fits it, and
-// uploads all it makes; or, under --dry-run, says it would. A release that
-// lists any of it already is refused first: a build made again is signed,
-// timestamped and notarised anew, so it can't be what's published.
+// uploads all it makes where that fits the tag; or, under --dry-run, says
+// it would. A release that lists any of it already is refused first: a
+// build made again is signed, timestamped and notarised anew, so it can't
+// be what's published.
 func (u uploader) buildAgain(ctx context.Context, why string, listed map[string]github.Asset, rebuild job.StepFunc) error {
 	j := u.j
 	if held := u.held(listed); len(held) > 0 {
@@ -146,6 +147,13 @@ func (u uploader) buildAgain(ctx context.Context, why string, listed map[string]
 	j.Log.Sayf("Building %s again, as %s.", j.Tag, why)
 	if err := rebuild(ctx, j); err != nil {
 		return u.finishing("building "+j.Tag+" again", fmt.Errorf("build %s again: %w", j.Tag, err))
+	}
+	again, err := Fits(ctx, j)
+	if err != nil {
+		return u.stopped("reading what's built again of "+j.Tag, err)
+	}
+	if again != "" {
+		return failure.Fail(fmt.Sprintf("what press built again of %s doesn't fit it either, as %s", j.Tag, again), "")
 	}
 	if err := u.upload(ctx, nil); err != nil {
 		return err
@@ -174,6 +182,19 @@ type uploader struct {
 	j    *job.Job
 	gh   github.Client
 	kept string
+	// then is what, run once a fix is made, uploads the release: the
+	// command run, but tap's, which uploads nothing.
+	then string
+}
+
+// newUploader is j's upload, to the repository origin names.
+func newUploader(ctx context.Context, j *job.Job) (uploader, error) {
+	repo, err := Repository(ctx, j)
+	if err != nil {
+		return uploader{}, err
+	}
+	gh := github.Client{R: j.Runner, Dir: j.Repo.Root, Repo: repo}
+	return uploader{j: j, gh: gh, kept: j.Work.Kept(j.Version), then: j.Said(j.Version)}, nil
 }
 
 // standing is how far a release has come: its tag made, then its GitHub
@@ -202,18 +223,25 @@ func (u uploader) standing(ctx context.Context) (standing, error) {
 
 // ensureReleased refuses a release whose tag isn't made, or has no GitHub
 // release, as when mint's publish fails.
-func ensureReleased(j *job.Job, s standing) error {
+func (u uploader) ensureReleased(s standing) error {
+	j := u.j
 	switch s {
 	case standingUntagged:
 		return failure.Fail("no tag "+j.Tag+": github-release uploads to a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag")
 	case standingTagged:
 		return failure.Fail(
 			"gh finds no GitHub release "+j.Tag+", which the release tool makes as it tags",
-			"make it, as gh release create "+j.Tag+" --verify-tag, then "+j.Said(j.Version),
+			"make it, as "+u.createRelease()+", then "+u.then,
 		)
 	case standingReleased:
 	}
 	return nil
+}
+
+// createRelease is the command that makes the GitHub release of the tag,
+// as the release tool does.
+func (u uploader) createRelease() string {
+	return shell.Join([]string{"gh", "release", "create", u.j.Tag, "--verify-tag", "-R", u.gh.Repo})
 }
 
 // unreleased says, for a dry run of a check build, whose tag isn't made or
@@ -221,11 +249,7 @@ func ensureReleased(j *job.Job, s standing) error {
 // and hands what's kept on.
 func (u uploader) unreleased(s standing) error {
 	j := u.j
-	missing := "isn't tagged"
-	if s == standingTagged {
-		missing = "has no GitHub release"
-	}
-	j.Log.Sayf("%s %s, so this says only what press would upload once it is.", j.Tag, missing)
+	u.sayNotYet(s, "upload")
 	_, why, err := keptWhole(j)
 	if err != nil {
 		return err
@@ -237,6 +261,16 @@ func (u uploader) unreleased(s standing) error {
 		return err
 	}
 	return u.handKept()
+}
+
+// sayNotYet says, for a dry run, that the tag isn't made, as s says, or has
+// no GitHub release, so it says only what press would do once it is.
+func (u uploader) sayNotYet(s standing, does string) {
+	missing := "isn't tagged"
+	if s == standingTagged {
+		missing = "has no GitHub release"
+	}
+	u.j.Log.Sayf("%s %s, so this says only what press would %s once it is.", u.j.Tag, missing, does)
 }
 
 // sayBuildAgain says what a release that lists nothing would be given,

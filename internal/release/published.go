@@ -113,10 +113,7 @@ func (u uploader) published(ctx context.Context, s served) error {
 		does = "would build and upload"
 	}
 	j.Log.Sayf("%s lists every asset already, so press %s nothing: it never replaces a published build.", j.Tag, does)
-	if err := u.ensureServedAgree(s); err != nil {
-		return err
-	}
-	if err := u.sayKeptApart(s); err != nil {
+	if err := u.checkServed(s); err != nil {
 		return err
 	}
 	if j.Project.Outputs.Tap() == nil {
@@ -128,6 +125,60 @@ func (u uploader) published(ctx context.Context, s served) error {
 	}
 	j.Published = &job.Published{Commit: commit, Sum: s.sum(j.Tag)}
 	return nil
+}
+
+// served is the release the tag's GitHub release serves, as the tap is
+// told of it, read as published reads it: refused, before anything's
+// downloaded, where it doesn't serve every file github-release uploads,
+// whole.
+func (u uploader) served(ctx context.Context) (job.Published, error) {
+	j := u.j
+	listed, err := u.gh.Assets(ctx, j.Tag)
+	if err != nil {
+		return job.Published{}, err
+	}
+	if missing := u.unserved(listed); len(missing) > 0 {
+		out := j.Project.Outputs.Tap()
+		return job.Published{}, failure.Fail(
+			fmt.Sprintf("%s doesn't serve %s, so the tap isn't told: the %s would point at files GitHub doesn't have", j.Tag, strings.Join(missing, ", "), out.Kind),
+			publishing(j),
+		)
+	}
+	s, err := u.read(ctx, listed)
+	if err != nil {
+		return job.Published{}, err
+	}
+	defer s.remove()
+	if err := u.checkServed(s); err != nil {
+		return job.Published{}, err
+	}
+	commit, err := u.tagCommit(ctx)
+	if err != nil {
+		return job.Published{}, err
+	}
+	return job.Published{Commit: commit, Sum: s.sum(j.Tag)}, nil
+}
+
+// unserved are the files github-release uploads that listed, what the
+// release lists, doesn't hold uploaded.
+func (u uploader) unserved(listed map[string]github.Asset) []string {
+	var missing []string
+	for _, name := range u.files() {
+		if a, on := listed[name]; !on || !a.Uploaded() {
+			missing = append(missing, name)
+		}
+	}
+	return missing
+}
+
+// checkServed refuses s, what the release serves of every file, where its
+// archives aren't what its checksums list, and says where what's kept
+// isn't what's served.
+func (u uploader) checkServed(s served) error {
+	if err := u.ensureServedAgree(s); err != nil {
+		return err
+	}
+	return u.sayKeptApart(s)
 }
 
 // ensureServedAgree refuses a release whose archives, as served, aren't
@@ -218,11 +269,11 @@ func (u uploader) tagCommit(ctx context.Context) (string, error) {
 func (u uploader) deleteAssets(names ...string) string {
 	commands := make([]string, len(names))
 	for i, name := range names {
-		commands[i] = shell.Join([]string{"gh", "release", "delete-asset", u.j.Tag, name})
+		commands[i] = shell.Join([]string{"gh", "release", "delete-asset", u.j.Tag, name, "-R", u.gh.Repo})
 	}
 	they := "it's"
 	if len(names) > 1 {
 		they = "they're"
 	}
-	return fmt.Sprintf("where %s to go, %s, then %s", they, strings.Join(commands, "; "), u.j.Said(u.j.Version))
+	return fmt.Sprintf("where %s to go, %s, then %s", they, strings.Join(commands, "; "), u.then)
 }

@@ -118,7 +118,7 @@ func (b *bench) kept(t *testing.T, name, v string) []string {
 }
 
 // scratch is a folder os.MkdirTemp names, its random part.
-var scratch = regexp.MustCompile(`(certificates|press-check|press-trial|press-gatekeeper|press-ditto)-[0-9]+`)
+var scratch = regexp.MustCompile(`(certificates|press-check|press-trial|press-gatekeeper|press-ditto|press-served|press-upload)-[0-9]+`)
 
 // argvs are each command press ran, a line each as a shell reads it, the
 // Mac's home said as ~, press's temporary folder as $TMPDIR, and the random

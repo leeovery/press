@@ -24,9 +24,10 @@ type Client struct {
 }
 
 // remote is a URL git reaches a GitHub repository by: git@github.com:,
-// ssh://git@github.com/ or https://github.com/, then owner/name, with or
-// without .git.
-var remote = regexp.MustCompile(`^(?:git@github\.com:|ssh://git@github\.com/|https://github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?$`)
+// ssh://git@github.com/ or https://github.com/, a user before the host or
+// not, then owner/name, with or without .git and a closing /. An ssh host
+// alias names no host press can read as GitHub.
+var remote = regexp.MustCompile(`^(?:git@github\.com:|ssh://git@github\.com/|https://(?:[^@/]+@)?github\.com/)([A-Za-z0-9-]+)/([A-Za-z0-9._-]+?)(?:\.git)?/?$`)
 
 // RepoOf is the GitHub repository, owner/name, that url names, and whether
 // it names one.

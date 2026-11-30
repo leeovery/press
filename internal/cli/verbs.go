@@ -64,11 +64,11 @@ type verbs struct {
 }
 
 func (v verbs) Check(ctx context.Context, call Call) error {
-	return v.do(ctx, call, pipeline.Check)
+	return v.do(ctx, call, v.withProcesses(pipeline.Check))
 }
 
 func (v verbs) Run(ctx context.Context, call Call) error {
-	return v.do(ctx, call, func(ctx context.Context, j *job.Job) error { return pipeline.Run(ctx, j, call.Workflow) })
+	return v.do(ctx, call, v.withProcesses(func(ctx context.Context, j *job.Job) error { return pipeline.Run(ctx, j, call.Workflow) }))
 }
 
 func (v verbs) Build(ctx context.Context, call Call) error {
@@ -108,19 +108,39 @@ func (v verbs) Archive(ctx context.Context, call Call) error {
 }
 
 func (v verbs) GitHubRelease(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, config.BlockGitHubRelease)
+	return v.publish(ctx, call, config.BlockGitHubRelease)
 }
 
 func (v verbs) Tap(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, config.BlockTap)
+	return v.publish(ctx, call, config.BlockTap)
 }
 
 func (v verbs) TestFlight(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, config.BlockTestFlight)
+	return v.publish(ctx, call, config.BlockTestFlight)
 }
 
 func (v verbs) alone(ctx context.Context, call Call, b config.Block) error {
 	return v.do(ctx, call, func(ctx context.Context, j *job.Job) error { return pipeline.Alone(ctx, j, b) })
+}
+
+// publish runs b, a publishing block, alone: its fixes name the process's
+// workflows, and it builds the tag again with its build workflow.
+func (v verbs) publish(ctx context.Context, call Call, b config.Block) error {
+	return v.do(ctx, call, v.withProcesses(func(ctx context.Context, j *job.Job) error { return pipeline.Alone(ctx, j, b) }))
+}
+
+// withProcesses is verb, run with processes.toml read into the job: the
+// verbs that run, check or publish by a process read it, and no other, so
+// a broken one fails none of them.
+func (v verbs) withProcesses(verb job.StepFunc) job.StepFunc {
+	return func(ctx context.Context, j *job.Job) error {
+		ps, err := config.LoadProcesses(config.Dir(v.p.Getenv, v.p.Home))
+		if err != nil {
+			return err
+		}
+		j.Processes = ps
+		return verb(ctx, j)
+	}
 }
 
 // do runs verb on the job call asks for.
@@ -132,10 +152,10 @@ func (v verbs) do(ctx context.Context, call Call, verb job.StepFunc) error {
 	return verb(ctx, j)
 }
 
-// job is everything a verb hands its steps: the account's, the Mac's and the
-// processes' configs, the repository press runs in, if any, and a runner
-// that logs each command and withholds the signing keychain's password from
-// them all.
+// job is everything a verb hands its steps: the account's and the Mac's
+// configs, the repository press runs in, if any, and a runner that logs
+// each command and withholds the signing keychain's password from them
+// all.
 func (v verbs) job(ctx context.Context, call Call) (*job.Job, error) {
 	p := v.p
 	dir := config.Dir(p.Getenv, p.Home)
@@ -144,10 +164,6 @@ func (v verbs) job(ctx context.Context, call Call) (*job.Job, error) {
 		return nil, err
 	}
 	machine, err := config.LoadMachine(dir, p.Home)
-	if err != nil {
-		return nil, err
-	}
-	processes, err := config.LoadProcesses(dir)
 	if err != nil {
 		return nil, err
 	}
@@ -161,32 +177,31 @@ func (v verbs) job(ctx context.Context, call Call) (*job.Job, error) {
 		return nil, err
 	}
 	return &job.Job{
-		Account:   account,
-		Machine:   machine,
-		Processes: processes,
-		Repo:      repo,
-		Runner:    r,
-		Finder:    p.Finder,
-		Log:       v.log,
-		Keychain:  keychain.New(r, p.Getenv, machine, p.TrialProgram),
-		HTTP:      p.HTTP,
-		ASCBase:   p.ASCBase,
-		Getenv:    p.Getenv,
-		Args:      p.Args,
-		Zone:      p.Zone,
-		Now:       time.Now,
-		Home:      p.Home,
-		Temp:      p.Temp,
-		Dir:       p.Dir,
-		PID:       p.PID,
-		Alive:     p.Alive,
-		Holds:     &work.Holds{},
-		Memo:      &job.Memo{},
-		Version:   call.Version,
-		Ref:       call.Ref,
-		Folder:    call.Folder,
-		Dev:       call.Dev,
-		DryRun:    call.DryRun,
+		Account:  account,
+		Machine:  machine,
+		Repo:     repo,
+		Runner:   r,
+		Finder:   p.Finder,
+		Log:      v.log,
+		Keychain: keychain.New(r, p.Getenv, machine, p.TrialProgram),
+		HTTP:     p.HTTP,
+		ASCBase:  p.ASCBase,
+		Getenv:   p.Getenv,
+		Args:     p.Args,
+		Zone:     p.Zone,
+		Now:      time.Now,
+		Home:     p.Home,
+		Temp:     p.Temp,
+		Dir:      p.Dir,
+		PID:      p.PID,
+		Alive:    p.Alive,
+		Holds:    &work.Holds{},
+		Memo:     &job.Memo{},
+		Version:  call.Version,
+		Ref:      call.Ref,
+		Folder:   call.Folder,
+		Dev:      call.Dev,
+		DryRun:   call.DryRun,
 	}, nil
 }
 

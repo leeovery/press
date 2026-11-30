@@ -13,6 +13,11 @@ go env GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 GOFIPS140
 git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
+git remote get-url origin
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/press.rb
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/press.rb
+git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
 git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3

@@ -73,6 +73,9 @@ func TestRepoOf_ReadsAGitHubRemote(t *testing.T) {
 		{url: "https://github.com/example/kit.git", want: "example/kit"},
 		{url: "https://github.com/example/kit", want: "example/kit"},
 		{url: "https://github.com/example/homebrew-tools.v2", want: "example/homebrew-tools.v2"},
+		{url: "https://github.com/example/kit/", want: "example/kit"},
+		{url: "https://github.com/example/kit.git/", want: "example/kit"},
+		{url: "https://git@github.com/example/kit.git", want: "example/kit"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.url, func(t *testing.T) {
@@ -94,6 +97,8 @@ func TestRepoOf_RefusesAnyOtherRemote(t *testing.T) {
 		"https://github.com/example",
 		"https://github.com/example/kit/tree/main",
 		"git@github.com:example/..",
+		"github-work:example/kit.git",
+		"https://someone@gitlab.example.com/example/kit.git",
 		"",
 	} {
 		t.Run(url, func(t *testing.T) {

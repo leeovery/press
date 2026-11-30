@@ -1,0 +1,67 @@
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+xcodebuild -version
+xcodebuild -list -json -project Ferry.xcodeproj
+xcodebuild -showBuildSettings -json -project Ferry.xcodeproj -scheme Ferry -configuration Release
+security unlock-keychain ~/Library/Keychains/signing.keychain-db
+security list-keychains -d user
+security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
+security find-certificate -a -Z -p -c 'Apple Development: Someone (FGHIJ67890)' ~/Library/Keychains/signing.keychain-db
+codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign C61BEA21A6AA61DF37D0D02B15F677FD6D3DB5C3 $TMPDIR/press-check-*/true
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/v1.2.3
+git ls-files --error-unmatch -- Config/Local.xcconfig
+git check-ignore -q -- Config/Local.xcconfig
+git ls-files --error-unmatch -- Config/Local.xcconfig
+git check-ignore -q -- Config/Local.xcconfig
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/v1.2.3
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
+git worktree remove -f -f ~/cache/Ferry/work/tree
+git rev-parse --path-format=absolute --git-common-dir
+git worktree add --quiet --detach ~/cache/Ferry/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+xcodebuild -showBuildSettings -json -project Ferry.xcodeproj -scheme Ferry -configuration Release
+xcodebuild archive -project Ferry.xcodeproj -scheme Ferry -configuration Release -destination generic/platform=iOS -archivePath ~/cache/Ferry/work/dist/Ferry.xcarchive -derivedDataPath ~/cache/Ferry/work/derived -clonedSourcePackagesDirPath ~/cache/Ferry/packages MARKETING_VERSION=1.2.3 CURRENT_PROJECT_VERSION=0001010000 'OTHER_CODE_SIGN_FLAGS=$(inherited) --keychain ~/Library/Keychains/signing.keychain-db' -allowProvisioningUpdates -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 -authenticationKeyID KEY1234567 -authenticationKeyIssuerID 00000000-0000-0000-0000-000000000000 -quiet
+plutil -convert xml1 -o - ~/cache/Ferry/work/dist/Ferry.xcarchive/Info.plist
+codesign -d --extract-certificates=~/cache/Ferry/work/temp/certificates-*/cert ~/cache/Ferry/work/dist/Ferry.xcarchive/Products/Applications/Ferry.app
+xcodebuild -exportArchive -archivePath ~/cache/Ferry/work/dist/Ferry.xcarchive -exportOptionsPlist ~/cache/Ferry/work/temp/ExportOptions-export.plist -exportPath ~/cache/Ferry/work/temp/out -allowProvisioningUpdates -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 -authenticationKeyID KEY1234567 -authenticationKeyIssuerID 00000000-0000-0000-0000-000000000000
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml' ':(top,literal,exclude)Config/Ferry.xcconfig'
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Config/Ferry.xcconfig
+git worktree remove -f -f ~/cache/Ferry/work/tree
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git rev-parse -q --verify refs/tags/v1.2.3
+git rev-parse -q --verify 'v1.2.3^{commit}'
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+xcodebuild -showBuildSettings -json -project Ferry.xcodeproj -scheme Ferry -configuration Release
+plutil -convert xml1 -o - ~/cache/Ferry/1.2.3/Ferry.xcarchive/Info.plist
+git rev-parse -q --verify refs/tags/v1.2.3
+git merge-base --is-ancestor aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa v1.2.3
+git diff --name-only -z --ignore-submodules=none aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa v1.2.3 -- . ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+plutil -convert xml1 -o - ~/cache/Ferry/1.2.3/Ferry.xcarchive/Info.plist
+plutil -convert xml1 -o - ~/cache/Ferry/1.2.3/Ferry.xcarchive/Products/Applications/Ferry.app/Info.plist
+git rev-parse -q --verify refs/tags/v1.2.3
+xcodebuild -exportArchive -archivePath ~/cache/Ferry/1.2.3/Ferry.xcarchive -exportOptionsPlist $TMPDIR/press-upload-*/ExportOptions-upload.plist -exportPath $TMPDIR/press-upload-*/out -allowProvisioningUpdates -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 -authenticationKeyID KEY1234567 -authenticationKeyIssuerID 00000000-0000-0000-0000-000000000000

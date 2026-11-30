@@ -39,7 +39,10 @@ func realTables() tables { return tables{steps: Steps, checks: Checks} }
 func Check(ctx context.Context, j *job.Job) error { return realTables().check(ctx, j) }
 
 // Run runs the workflow name of the project's process, its blocks in order,
-// each block's check items quietly first.
+// checking quietly first what they need: for a workflow that builds, which
+// runs before the tag, what every workflow of the process needs, so what
+// publishes after the tag is checked before it too; for any other, what its
+// own blocks need.
 func Run(ctx context.Context, j *job.Job, name string) error { return realTables().run(ctx, j, name) }
 
 // Alone runs the block b alone: build or archive as a workflow would, any
@@ -125,14 +128,14 @@ func (t tables) run(ctx context.Context, j *job.Job, name string) error {
 		return err
 	}
 	if w.Builds() {
-		return t.building(ctx, j, w.Blocks)
+		return t.building(ctx, j, w.Blocks, j.Process.Blocks(j.Project.Route()))
 	}
 	if err := runChecks(ctx, j, t.checks(ScopeOf(j.Project, w.Blocks)), quiet); err != nil {
 		return err
 	}
 	for i, b := range w.Blocks {
 		if i > 0 && process.Publishes(b) && !process.Publishes(w.Blocks[i-1]) {
-			if err := useTagConfig(ctx, j); err != nil {
+			if err := useTagConfig(ctx, j, "the build's"); err != nil {
 				return err
 			}
 		}
@@ -180,7 +183,7 @@ func runnable(ctx context.Context, j *job.Job, name string) (process.Workflow, e
 	case w.Builds():
 		j.Commit = commit
 	case w.PublishesAlone():
-		err = useTagConfig(ctx, j)
+		err = useTagConfig(ctx, j, "HEAD's")
 	default:
 		err = builtVersion(j)
 	}
@@ -248,11 +251,12 @@ func (t tables) hold(ctx context.Context, j *job.Job, blocks []config.Block) (fu
 	return release, nil
 }
 
-// building runs blocks, a workflow that builds, holding the work folder. A
+// building runs blocks, a workflow that builds, holding the work folder,
+// having checked quietly what checked, the blocks it's run for, need. A
 // failure once the build has set the work folder up drops what this run
 // built: one before leaves it, as an earlier build's.
-func (t tables) building(ctx context.Context, j *job.Job, blocks []config.Block) error {
-	release, err := t.hold(ctx, j, blocks)
+func (t tables) building(ctx context.Context, j *job.Job, blocks, checked []config.Block) error {
+	release, err := t.hold(ctx, j, checked)
 	if err != nil {
 		return err
 	}
@@ -385,11 +389,11 @@ func ensureOnRoute(p config.Project, b config.Block) error {
 	if route == config.RouteAppStore {
 		return notOnAppStore(b)
 	}
-	doesnt := fmt.Sprintf("press %s doesn't apply to a Developer ID project: it ships an App Store app", b)
+	isFor := fmt.Sprintf("press %s is for App Store projects", b)
 	if b == config.BlockArchive {
-		return failure.Fail(doesnt, "press build builds it")
+		return failure.Fail(isFor, "press build builds a Developer ID project")
 	}
-	return failure.Fail(doesnt, "press github-release and press tap ship it")
+	return failure.Fail(isFor, "press github-release and press tap ship a Developer ID project")
 }
 
 // notOnAppStore is the refusal of b on an App Store project, saying the App
@@ -442,7 +446,7 @@ func builtProject(j *job.Job) error {
 	path := filepath.Join(j.Work.Tree, configFile)
 	text, err := os.ReadFile(path)
 	if errors.Is(err, fs.ErrNotExist) {
-		return failure.Fail("nothing is built in "+j.Work.Root, "press build <version> builds it")
+		return failure.Fail("nothing is built in "+j.Work.Root, j.Builds("<version>")+" builds it")
 	}
 	if err != nil {
 		return fmt.Errorf("read what's built: %w", err)
@@ -512,7 +516,7 @@ func publishable(ctx context.Context, j *job.Job, b config.Block) error {
 	if err := tagVersion(j); err != nil {
 		return err
 	}
-	if err := useTagConfig(ctx, j); err != nil {
+	if err := useTagConfig(ctx, j, "HEAD's"); err != nil {
 		return err
 	}
 	return openLog(j, logs.AnnounceHeader, "")
@@ -538,11 +542,12 @@ func builtVersion(j *job.Job) error {
 }
 
 // useTagConfig has j use the config of j.Tag, and its commit, where it
-// names one holding a .press.toml; else HEAD's config, and no commit, as the
-// Python press had it. A tag whose config ships by another route than
-// HEAD's, or tags the version otherwise, is refused: its version and tag
-// were resolved HEAD's way.
-func useTagConfig(ctx context.Context, j *job.Job) error {
+// names one holding a .press.toml; else the config j has, and no commit, as
+// the Python press had it. A tag whose config ships by another route than
+// the config j has, which whose names, as HEAD's, or tags the version
+// otherwise, is refused: its version and tag were resolved that config's
+// way.
+func useTagConfig(ctx context.Context, j *job.Job, whose string) error {
 	commit, text, err := tagConfig(ctx, j)
 	if err != nil || commit == "" {
 		return err
@@ -553,13 +558,13 @@ func useTagConfig(ctx context.Context, j *job.Job) error {
 	}
 	if p.Route() != j.Project.Route() {
 		return failure.Fail(
-			fmt.Sprintf("%s's .press.toml ships by the %s route, HEAD's by the %s route: the route changed since that release, so press can't tell its version and tag HEAD's way", j.Tag, p.Route(), j.Project.Route()),
+			fmt.Sprintf("%s's .press.toml ships by the %s route, %s by the %s route: the route changed since that release, so press can't tell its version and tag %s way", j.Tag, p.Route(), whose, j.Project.Route(), whose),
 			"publish it from a checkout of "+j.Tag+", whose .press.toml is the release's",
 		)
 	}
 	if theirs := version.Tag(p.Tag, j.Version); theirs != j.Tag {
 		return failure.Fail(
-			fmt.Sprintf("%s's .press.toml tags %s as %s, HEAD's as %s: the tag pattern changed since that release", j.Tag, j.Version, theirs, j.Tag),
+			fmt.Sprintf("%s's .press.toml tags %s as %s, %s as %s: the tag pattern changed since that release", j.Tag, j.Version, theirs, whose, j.Tag),
 			"publish it from a checkout of "+theirs+", whose .press.toml is the release's",
 		)
 	}
@@ -602,7 +607,7 @@ func (t tables) rebuild(ctx context.Context, j *job.Job) error {
 	}
 	again := *j
 	again.Ref, again.Tag = j.Tag, ""
-	return t.building(ctx, &again, w.Blocks)
+	return t.building(ctx, &again, w.Blocks, w.Blocks)
 }
 
 // cantRebuild says why j's release, with no tag's commit, can't be built

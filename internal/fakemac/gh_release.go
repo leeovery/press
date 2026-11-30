@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -85,7 +86,11 @@ func (m *Mac) ghRelease(c runner.Command) runner.Result {
 	case len(args) == 7 && slices.Equal(args[:2], []string{"release", "download"}) && args[3] == "--pattern" && args[5] == "--output":
 		return m.download(args[2], args[4], args[6])
 	case len(args) == 2 && args[0] == "api":
-		if tag, ok := strings.CutPrefix(args[1], "repos/"+r.Repo+"/releases/tags/"); ok {
+		if escaped, ok := strings.CutPrefix(args[1], "repos/"+r.Repo+"/releases/tags/"); ok && !strings.Contains(escaped, "/") {
+			tag, err := url.PathUnescape(escaped)
+			if err != nil {
+				return failed(1, "gh: Not Found (HTTP 404)")
+			}
 			return r.api(tag)
 		}
 		return failed(1, "gh: Not Found (HTTP 404)")

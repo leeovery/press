@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/leeovery/press/internal/config"
@@ -35,10 +36,10 @@ func keptCommit(kept string) (string, error) {
 // Tap is the tap block: it pushes the release's formula or cask to the
 // account's tap, from press's own clone of it, where the version isn't a
 // pre-release. It's filled with the sums github-release handed on in j,
-// else those of the release kept, where it fits the tag; with neither, it's
-// refused, saying to run the workflow that publishes. The file is the
-// template of the release's commit filled, or, for a schema 1 tag, the
-// tap's own file patched. A tap whose file holds a newer version is left: a
+// else those of what the tag's GitHub release serves, which is refused,
+// the tap left, till it serves every file github-release uploads. The file
+// is the template of the release's commit filled, or, for a schema 1 tag,
+// the tap's own file patched. A tap whose file holds a newer version is left: a
 // later release superseded this one. A dry run shows the diff it would
 // push, and pushes nothing. A failure says the release is uploaded, and how
 // to finish it.
@@ -66,46 +67,60 @@ func Tap(ctx context.Context, j *job.Job) error {
 }
 
 // toTell is the release the tap is told of: the one github-release handed
-// on, else the one kept, where it fits the tag; a dry run's, of a tag not
-// yet made, where what's kept is whole.
+// on, else the one the tag's GitHub release serves, read as github-release
+// reads it, so the tap names only what GitHub serves, by its sums. A dry
+// run of a release not yet tagged or released takes the one kept, where
+// it's whole.
 func toTell(ctx context.Context, j *job.Job) (job.Published, error) {
 	if j.Published != nil {
 		return *j.Published, nil
 	}
-	why, err := keptFits(ctx, j)
+	u, err := newUploader(ctx, j)
+	if err != nil {
+		return job.Published{}, err
+	}
+	u.then = publishing(j)
+	s, err := u.standing(ctx)
+	switch {
+	case err != nil:
+		return job.Published{}, err
+	case s == standingReleased:
+		return u.served(ctx)
+	case j.DryRun:
+		return u.keptToTell(s)
+	case s == standingUntagged:
+		return job.Published{}, failure.Fail("no tag "+j.Tag+": the tap is told of a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged")
+	}
+	return job.Published{}, u.ensureReleased(s)
+}
+
+// keptToTell is, for a dry run of a release whose tag isn't made, as s
+// says, or has no GitHub release, the release kept, where it's whole: what
+// the tap would be told once github-release uploads it.
+func (u uploader) keptToTell(s standing) (job.Published, error) {
+	u.sayNotYet(s, "push")
+	_, why, err := keptWhole(u.j)
 	if err != nil {
 		return job.Published{}, err
 	}
 	if why != "" {
-		return job.Published{}, failure.Fail("press has no sums to tell the tap: github-release hasn't handed them on, and nothing kept fits "+j.Tag+", as "+why, publishing(j))
+		return job.Published{}, failure.Fail("nothing kept to tell the tap of, as "+why, u.j.Builds(u.j.Version)+" builds and keeps it")
 	}
-	return Kept(j.Work.Kept(j.Version))
+	return Kept(u.kept)
 }
 
-// keptFits says why the release kept isn't the tag's, or "" where it is. A
-// dry run before the tag is made asks only that it's whole.
-func keptFits(ctx context.Context, j *job.Job) (string, error) {
-	tagged, err := j.Tagged(ctx)
-	switch {
-	case err != nil:
-		return "", err
-	case tagged:
-		return Fits(ctx, j)
-	case !j.DryRun:
-		return "", failure.Fail("no tag "+j.Tag+": the tap is told of a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged")
-	}
-	j.Log.Sayf("%s isn't tagged, so this says only what press would push once it is.", j.Tag)
-	_, why, err := keptWhole(j)
-	return why, err
-}
-
-// publishing is the fix that hands tap the sums: the workflow that runs
-// github-release, run.
+// publishing is the fix that puts j's release on GitHub and tells the tap
+// of it: the workflow that runs github-release, run; else github-release,
+// then tap, alone.
 func publishing(j *job.Job) string {
-	if w, ok := j.Process.Holding(config.BlockGitHubRelease); ok {
-		return "press run " + w.Name + " " + j.Version + " publishes the release, handing tap the sums github-release publishes"
+	w, ok := j.Process.Holding(config.BlockGitHubRelease)
+	switch {
+	case !ok:
+		return "press github-release " + j.Version + " uploads the release, then press tap " + j.Version + " tells the tap"
+	case !slices.Contains(w.Blocks, config.BlockTap):
+		return "press run " + w.Name + " " + j.Version + " uploads the release, then press tap " + j.Version + " tells the tap"
 	}
-	return "run github-release, then tap, in one workflow of a process (docs/phase-2-plan.md §9.2): github-release hands tap the sums it publishes"
+	return "press run " + w.Name + " " + j.Version + " uploads the release and tells the tap"
 }
 
 // tellOnce tells the tap of r, or shows what it would push, holding the

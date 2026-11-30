@@ -170,14 +170,119 @@ func indexOf(argvs [][]string, argv ...string) int {
 	return slices.IndexFunc(argvs, func(a []string) bool { return slices.Equal(a, argv) })
 }
 
+// The goldens in testdata/release are every command a schema 2 release
+// runs: press run prepare 1.2.3, then, once mint tags it, press run publish
+// 1.2.3.
+
+func TestRun_EachProjectEndToEnd(t *testing.T) {
+	t.Parallel()
+	for _, p := range projects() {
+		if p.schema != 2 {
+			continue
+		}
+		t.Run(p.name, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				p.on(t, b)
+				before := b.m.Tap.Tip()
+
+				ran("run prepare 1.2.3")(t, b)
+				p.tag(t, b)
+				if p.route(t) == config.RouteAppStore {
+					b.s.Process(ferryBuild(), processedOnASecondLook()...)
+				}
+				ran("run publish 1.2.3")(t, b)
+
+				name := keptName(t, p)
+				if got := b.kept(t, name, "1.2.3"); !slices.Equal(got, p.kept) {
+					t.Errorf("releasing 1.2.3 of %s kept %q, want %q", p.name, got, p.kept)
+				}
+				p.checkPublished(t, b, filepath.Join(b.cache(), name, "1.2.3"), before)
+				checkGolden(t, filepath.Join("release", p.name), strings.Join(b.argvs(), "\n")+"\n")
+			})
+		})
+	}
+}
+
+// checkPublished checks p's release of 1.2.3, kept in kept, is published
+// whole: on TestFlight, for an App Store project; else every archive and
+// its sums on the GitHub release, as kept, and, where p ships a formula or
+// cask, the tap's file filled with their sums, pushed onto before.
+func (p project) checkPublished(t *testing.T, b *bench, kept string, before fakemac.TapCommit) {
+	t.Helper()
+	if p.route(t) == config.RouteAppStore {
+		want := []fakemac.Upload{{BundleID: "com.example.ferry", Version: "1.2.3", Build: buildNumber, InternalOnly: true}}
+		if !slices.Equal(b.m.Xcode.Uploads, want) {
+			t.Errorf("releasing %s uploaded %+v to App Store Connect, want %+v", p.name, b.m.Xcode.Uploads, want)
+		}
+		return
+	}
+	published := slices.DeleteFunc(slices.Clone(p.kept), func(name string) bool {
+		return slices.Contains([]string{"built-by", "commit", "notarised"}, name) || strings.HasSuffix(name, ".sha256")
+	})
+	if got, want := b.m.Releases.Made["v1.2.3"], sizes(t, kept, published); !maps.Equal(got, want) {
+		t.Errorf("releasing %s left the GitHub release v1.2.3 holding %v, want %v", p.name, got, want)
+	}
+	if p.tapFile == nil {
+		return
+	}
+	if got, _ := b.m.Tap.File(p.tapPath); got != p.tapFile(keptSums(t, kept)) {
+		t.Errorf("releasing %s left the tap's %s holding\n%s\nwant\n%s", p.name, p.tapPath, got, p.tapFile(keptSums(t, kept)))
+	}
+	if tip := b.m.Tap.Tip(); tip.Parent != before.ID || !strings.HasPrefix(tip.Message, "Update ") || !strings.HasSuffix(tip.Message, " to 1.2.3") {
+		t.Errorf("the tap's tip is %q on %s, want %s pushed onto %s", tip.Message, tip.Parent, p.tapPath, before.ID)
+	}
+}
+
+// keptSums fills a tap's file as press fills it for 1.2.3, from what's
+// kept in kept: each placeholder's sum that of the archive it names, a
+// formula's by its chip, a cask's its one zip.
+func keptSums(t *testing.T, kept string) func(placeholder string) string {
+	t.Helper()
+	entries, err := os.ReadDir(kept)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return func(placeholder string) string {
+		if placeholder == "version" {
+			return "1.2.3"
+		}
+		suffix := ".zip"
+		if chip, ok := strings.CutPrefix(placeholder, "sha256_"); ok {
+			suffix = "_" + chip + ".tar.gz"
+		}
+		for _, e := range entries {
+			if strings.HasSuffix(e.Name(), suffix) {
+				return sha256Of(t, filepath.Join(kept, e.Name()))
+			}
+		}
+		t.Fatalf("nothing kept in %s fills %s", kept, placeholder)
+		return ""
+	}
+}
+
 func TestPublish_EndToEndToTheTap(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
 		project project
+		// served are the commands tap runs, alone, reading what the
+		// release serves.
+		served []string
 	}{
 		{name: "schema 2's publish workflow renders its template", project: projectNamed(t, "kit", 2)},
-		{name: "schema 1's blocks alone patch the tap's file", project: projectNamed(t, "kit", 1)},
+		{
+			name:    "schema 1's blocks alone patch the tap's file",
+			project: projectNamed(t, "kit", 1),
+			served: []string{
+				"gh release view -R example/example v1.2.3",
+				"gh api repos/example/example/releases/tags/v1.2.3",
+				"gh release download -R example/example v1.2.3 --pattern kit_1.2.3_checksums.txt --output ~/cache/kit/work/temp/press-served-*/kit_1.2.3_checksums.txt",
+				"gh release download -R example/example v1.2.3 --pattern kit_1.2.3_darwin_arm64.tar.gz --output ~/cache/kit/work/temp/press-served-*/kit_1.2.3_darwin_arm64.tar.gz",
+				"gh release download -R example/example v1.2.3 --pattern kit_1.2.3_darwin_amd64.tar.gz --output ~/cache/kit/work/temp/press-served-*/kit_1.2.3_darwin_amd64.tar.gz",
+			},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -199,19 +304,14 @@ func TestPublish_EndToEndToTheTap(t *testing.T) {
 				if got, want := b.m.Releases.Made["v1.2.3"], sizes(t, kept, names); !maps.Equal(got, want) {
 					t.Errorf("the GitHub release v1.2.3 holds %v, want %v", got, want)
 				}
-				sums := func(name string) string {
-					if name == "version" {
-						return "1.2.3"
-					}
-					return sha256Of(t, filepath.Join(kept, "kit_1.2.3_"+strings.TrimPrefix(name, "sha256_")+".tar.gz"))
-				}
-				if got, _ := b.m.Tap.File("Formula/kit.rb"); got != formula("Kit", "kit", sums) {
-					t.Errorf("the tap's Formula/kit.rb holds\n%s\nwant\n%s", got, formula("Kit", "kit", sums))
+				if got, _ := b.m.Tap.File("Formula/kit.rb"); got != formula("Kit", "kit", keptSums(t, kept)) {
+					t.Errorf("the tap's Formula/kit.rb holds\n%s\nwant\n%s", got, formula("Kit", "kit", keptSums(t, kept)))
 				}
 				if tip := b.m.Tap.Tip(); tip.Message != "Update kit formula to 1.2.3" || tip.Parent != before.ID {
 					t.Errorf("the tap's tip is %q on %s, want kit's formula pushed onto %s", tip.Message, tip.Parent, before.ID)
 				}
-				if got, want := ghAndTheTaps(b, from), uploadsToTheTap(said); !slices.Equal(got, want) {
+				want := slices.Insert(uploadsToTheTap(said), 4, tt.served...)
+				if got := ghAndTheTaps(b, from); !slices.Equal(got, want) {
 					t.Errorf("publishing ran\n%s\nwant\n%s", strings.Join(got, "\n"), strings.Join(want, "\n"))
 				}
 			})
@@ -581,7 +681,7 @@ func TestPublish_ASchema1TagThatDoesntFitSaysHowToBuildItByHand(t *testing.T) {
 
 		code, _, stderr := b.press(t.Context(), "github-release", "1.2.3")
 
-		want := "press: kit's .press.toml at HEAD has no process with a workflow that builds and keeps, so press can't build v1.2.3 again\n" +
+		want := "press: kit's .press.toml at HEAD is schema 1, which has no process, so press can't build v1.2.3 again\n" +
 			"fix: press build 1.2.3 v1.2.3, then each block on to press keep, builds the tag; then press github-release 1.2.3 publishes it"
 		if got := shown(stderr); code != 1 || got != want || len(b.m.Argvs("go")) != 0 {
 			t.Errorf("press github-release 1.2.3 of a schema 1 tag, nothing kept, = %d, showing\n%s\nwant 1, nothing built, showing\n%s", code, got, want)

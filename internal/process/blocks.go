@@ -109,9 +109,7 @@ func needs(b config.Block) []need {
 			{block: config.BlockNotarise, when: whenNotarised},
 			{block: config.BlockArchive, when: whenAppStore},
 		}
-	case config.BlockGitHubRelease, config.BlockTap, config.BlockTestFlight:
-		return []need{{block: config.BlockKeep}}
-	case config.BlockBuild, config.BlockArchive:
+	case config.BlockBuild, config.BlockArchive, config.BlockGitHubRelease, config.BlockTap, config.BlockTestFlight:
 	}
 	return nil
 }

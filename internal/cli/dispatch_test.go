@@ -46,7 +46,15 @@ func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 			name: "github-release", arrange: preparedAndTagged, args: "github-release 1.2.3",
 			wantSaid: "Uploaded kit_1.2.3_checksums.txt, kit_1.2.3_darwin_arm64.tar.gz, kit_1.2.3_darwin_amd64.tar.gz to v1.2.3",
 		},
-		{name: "tap", arrange: preparedAndTagged, args: "tap 1.2.3", wantSaid: "Pushed Formula/kit.rb at 1.2.3 to the tap, git@github.com:example/homebrew-tap.git."},
+		{
+			name: "tap",
+			arrange: func(t *testing.T, b *bench) {
+				t.Helper()
+				preparedAndTagged(t, b)
+				ran("github-release 1.2.3")(t, b)
+			},
+			args: "tap 1.2.3", wantSaid: "Pushed Formula/kit.rb at 1.2.3 to the tap, git@github.com:example/homebrew-tap.git.",
+		},
 		{
 			name: "testflight", project: &ferry, args: "testflight 1.2.3",
 			arrange: func(t *testing.T, b *bench) {
@@ -78,6 +86,42 @@ func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 				said := strings.Split(stderr, "\n")
 				if code != 0 || (tt.wantSaid != "" && !slices.Contains(said, tt.wantSaid)) || stdout != tt.wantOut {
 					t.Errorf("press %s = %d, printing %q, saying\n%s\nwant 0, printing %q, saying %q among it", tt.args, code, stdout, stderr, tt.wantOut, tt.wantSaid)
+				}
+			})
+		})
+	}
+}
+
+func TestCLI_ABrokenProcessesTomlFailsOnlyWhatReadsIt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		args     string
+		arrange  func(t *testing.T, b *bench)
+		wantCode int
+	}{
+		{args: "sign --dev build", arrange: laysKitApp, wantCode: 0},
+		{args: "build 1.2.3", wantCode: 0},
+		{args: "check", wantCode: 3},
+		{args: "run prepare 1.2.3", wantCode: 3},
+		{args: "github-release 1.2.3", wantCode: 3},
+		{args: "tap 1.2.3", wantCode: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.args, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				projectNamed(t, "kit", 2).on(t, b)
+				writeFile(t, filepath.Join(b.m.Home, ".config", "press", "processes.toml"), "schema = 2\n[go-tool]\nprepare = []\n")
+				if tt.arrange != nil {
+					tt.arrange(t, b)
+				}
+
+				code, _, stderr := b.press(t.Context(), strings.Fields(tt.args)...)
+
+				broken := strings.Contains(stderr, "go-tool.prepare holds no block")
+				if code != tt.wantCode || broken != (tt.wantCode != 0) {
+					t.Errorf("press %s with a broken processes.toml = %d, saying\n%s\nwant %d, refused for it only where it reads it", tt.args, code, stderr, tt.wantCode)
 				}
 			})
 		})

@@ -105,13 +105,29 @@ type Published struct {
 func (j *Job) Said(args ...string) string { return line([]string{j.Command}, args) }
 
 // Builds is how a fix says to build and keep j's release, given args after
-// the command: its process's build workflow run, press run prepare 1.2.3;
-// else, with no process, its route's blocks alone, said as a clause of its
-// own.
+// the command: its process's workflows that do, press run prepare 1.2.3,
+// each after the first given the version alone; else its route's blocks
+// alone. More than one command is said as a clause of its own.
 func (j *Job) Builds(args ...string) string {
-	if w, ok := j.Process.BuildWorkflow(); ok {
-		return line([]string{"run", w.Name}, args)
+	run := j.Process.Building(j.Project.Route())
+	if len(run) == 0 {
+		return j.buildsAlone(args...)
 	}
+	said := make([]string, len(run))
+	for i, w := range run {
+		said[i] = line([]string{"run", w.Name}, args)
+		args = args[:min(len(args), 1)]
+	}
+	if len(said) == 1 {
+		return said[0]
+	}
+	return strings.Join(said, ", then ") + ","
+}
+
+// buildsAlone is how a fix says to build and keep j's release with its
+// route's blocks alone, given args after the first, as a clause of its
+// own.
+func (j *Job) buildsAlone(args ...string) string {
 	if j.Project.Route() == config.RouteAppStore {
 		return line([]string{"archive"}, args) + ", then press keep,"
 	}
@@ -119,17 +135,29 @@ func (j *Job) Builds(args ...string) string {
 }
 
 // BuildWorkflow is the workflow that builds j's tag again: its process's
-// build workflow. Press holds none of its own, so a project with no process,
-// or none that builds and keeps, is refused, saying how to build the tag by
-// hand.
+// build workflow, which the tag's config, the one j has, must take by the
+// order rules too. Press holds none of its own, so a project with no
+// process, or none that builds and keeps, is refused, saying how to build
+// the tag by hand.
 func (j *Job) BuildWorkflow() (process.Workflow, error) {
-	if w, ok := j.Process.BuildWorkflow(); ok {
-		return w, nil
+	w, ok := j.Process.BuildWorkflow()
+	if !ok {
+		lacks := "has no process with a workflow that builds and keeps"
+		if j.Process.Schema == 1 {
+			lacks = "is schema 1, which has no process"
+		}
+		return process.Workflow{}, failure.Fail(
+			j.Project.Name+"'s .press.toml at HEAD "+lacks+", so press can't build "+j.Tag+" again",
+			j.Builds(j.Version, j.Tag)+" builds the tag; then "+j.Said(j.Version)+" publishes it",
+		)
 	}
-	return process.Workflow{}, failure.Fail(
-		j.Project.Name+"'s .press.toml at HEAD has no process with a workflow that builds and keeps, so press can't build "+j.Tag+" again",
-		j.Builds(j.Version, j.Tag)+" builds the tag; then "+j.Said(j.Version)+" publishes it",
-	)
+	if err := j.Process.Check(w, j.Project); err != nil {
+		return process.Workflow{}, failure.Fail(
+			"press can't build "+j.Tag+" again with HEAD's build workflow, "+w.Name+", as "+j.Tag+"'s .press.toml asks more of it: "+err.Error(),
+			j.buildsAlone(j.Version, j.Tag)+" builds the tag; then "+j.Said(j.Version)+" publishes it",
+		)
+	}
+	return w, nil
 }
 
 // line is press's command line of words.

@@ -15,6 +15,7 @@ import (
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/tap"
 	"github.com/leeovery/press/internal/taprepo"
+	"github.com/leeovery/press/internal/version"
 )
 
 // standInVersion is the version press check renders a template with where
@@ -28,11 +29,15 @@ const standInSum = "000000000000000000000000000000000000000000000000000000000000
 // CheckTap is the check item that the tap can be told: the template, read
 // from the commit to build, fills, or, for schema 1, the tap's own file is
 // patched; and the tap answers git, which reads and changes nothing, so no
-// clone is made.
+// clone is made. A pre-release, which the tap isn't told of, asks none of
+// it.
 func CheckTap(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 	out := j.Project.Outputs.Tap()
 	if out == nil {
 		return nil, nil
+	}
+	if version.Prerelease(j.Version) {
+		return []job.Finding{{Label: "tap", Text: "not told of " + j.Version + ", a pre-release"}}, nil
 	}
 	to, err := accountTap(j, *out)
 	if err != nil {

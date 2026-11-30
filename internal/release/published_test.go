@@ -168,7 +168,7 @@ func TestUpload_AReleaseListingEveryAssetMustAgreeWithItsChecksums(t *testing.T)
 			name:     "an archive of the same size and other bytes",
 			serve:    func(m *fakemac.Mac) { m.Releases.Put("v1.2.3", arm, []byte(strings.ToUpper("built "+arm+"\n"))) },
 			wantWhat: "v1.2.3 serves " + arm + ", and it isn't what its " + checksums + " lists: one of them is cut short, or of another build",
-			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + ", then press run publish 1.2.3",
+			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + " -R example/example, then press run publish 1.2.3",
 		},
 		{
 			name: "an archive cut short, as a rerun finds it",
@@ -176,7 +176,7 @@ func TestUpload_AReleaseListingEveryAssetMustAgreeWithItsChecksums(t *testing.T)
 				m.Releases.Put("v1.2.3", arm, m.Releases.Served["v1.2.3"][arm][:5])
 			},
 			wantWhat: "v1.2.3 serves " + arm + ", and it isn't what its " + checksums + " lists: one of them is cut short, or of another build",
-			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + ", then press run publish 1.2.3",
+			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + " -R example/example, then press run publish 1.2.3",
 		},
 		{
 			name: "checksums listing an archive alone",
@@ -184,7 +184,7 @@ func TestUpload_AReleaseListingEveryAssetMustAgreeWithItsChecksums(t *testing.T)
 				m.Releases.Put("v1.2.3", checksums, []byte(strings.Split(string(m.Releases.Served["v1.2.3"][checksums]), "\n")[0]+"\n"))
 			},
 			wantWhat: "v1.2.3 serves " + arm + ", and its " + checksums + " lists no sum of it",
-			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + checksums + ", then press run publish 1.2.3",
+			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + checksums + " -R example/example, then press run publish 1.2.3",
 		},
 	}
 	for _, tt := range tests {
@@ -244,7 +244,7 @@ func TestUpload_RefusesToReplaceAnAssetTheReleaseLists(t *testing.T) {
 
 				refused(t, err,
 					"v1.2.3 lists "+tt.want+" already, and it isn't what's kept: press never replaces a published build",
-					"where it's to go, gh release delete-asset v1.2.3 "+tt.want+", then press run publish 1.2.3")
+					"where it's to go, gh release delete-asset v1.2.3 "+tt.want+" -R example/example, then press run publish 1.2.3")
 				if len(uploaded(m)) != 0 || j.Published != nil {
 					t.Errorf("Upload() refused, having uploaded %q and handed on %+v, want nothing", uploaded(m), j.Published)
 				}
@@ -264,11 +264,11 @@ func TestUpload_NothingKeptFittingAndAnAssetListedRefusesBeforeBuilding(t *testi
 	}{
 		{
 			name: "one listed", leaveOut: []string{checksums, "kit_1.2.3_darwin_amd64.tar.gz"}, wantHeld: arm,
-			wantFix: "where it's to go, gh release delete-asset v1.2.3 " + arm + ", then press run publish 1.2.3",
+			wantFix: "where it's to go, gh release delete-asset v1.2.3 " + arm + " -R example/example, then press run publish 1.2.3",
 		},
 		{
 			name: "two listed", leaveOut: []string{"kit_1.2.3_darwin_amd64.tar.gz"}, wantHeld: checksums + ", " + arm,
-			wantFix: "where they're to go, gh release delete-asset v1.2.3 " + checksums + "; gh release delete-asset v1.2.3 " + arm + ", then press run publish 1.2.3",
+			wantFix: "where they're to go, gh release delete-asset v1.2.3 " + checksums + " -R example/example; gh release delete-asset v1.2.3 " + arm + " -R example/example, then press run publish 1.2.3",
 		},
 	}
 	for _, tt := range tests {
@@ -319,7 +319,7 @@ func TestUpload_AnAssetListedWhoseUploadNeverFinishedIsRefused(t *testing.T) {
 
 				err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
-				refused(t, err, "v1.2.3 lists "+arm+" as open, an upload never finished", "where it's to go, gh release delete-asset v1.2.3 "+arm+", then press run publish 1.2.3")
+				refused(t, err, "v1.2.3 lists "+arm+" as open, an upload never finished", "where it's to go, gh release delete-asset v1.2.3 "+arm+" -R example/example, then press run publish 1.2.3")
 				if got := m.Argvs("gh"); len(uploaded(m)) != 0 || j.Published != nil || slices.ContainsFunc(got, func(argv []string) bool { return argv[2] == "download" }) {
 					t.Errorf("Upload() refused, having run %q and handed on %+v, want nothing downloaded, uploaded or handed on", got, j.Published)
 				}
@@ -457,13 +457,14 @@ func TestUpload_ACommitGoneOnceUploadedSaysTheReleaseIsUploaded(t *testing.T) {
 	m := fakemac.New(t, t.TempDir())
 	j, _ := uploadJob(t, m, releaseKit)
 	m.Releases.Make("v1.2.3")
-	rb := &rebuilder{t: t}
-	rebuild := func(ctx context.Context, j *job.Job) error {
-		err := rb.rebuild(ctx, j)
-		return errors.Join(err, os.Remove(filepath.Join(j.Work.Kept("1.2.3"), "commit")))
-	}
+	m.On(fakemac.Argv("gh", "release", "upload"), func(c runner.Command) runner.Result {
+		if err := os.Remove(filepath.Join(j.Work.Kept("1.2.3"), "commit")); err != nil {
+			return runner.Result{Code: 1, Stderr: err.Error()}
+		}
+		return m.Simulate(c)
+	})
 
-	err := release.Upload(t.Context(), j, rebuild)
+	err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
 	kept := j.Work.Kept("1.2.3")
 	refused(t, err, "the release is uploaded, but the tap isn't told: read the commit kept with the release: open "+kept+"/commit: no such file or directory", "run press tap 1.2.3")

@@ -23,6 +23,7 @@ import (
 	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/logs"
+	"github.com/leeovery/press/internal/process"
 	"github.com/leeovery/press/internal/release"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/work"
@@ -739,46 +740,100 @@ func TestTap_TakesTheSumsGitHubReleasePublished(t *testing.T) {
 	}
 }
 
-func TestTap_AloneTakesTheKeptReleaseThatFits(t *testing.T) {
-	t.Parallel()
-	m := fakemac.New(t, t.TempDir())
-	j, _ := published(t, m)
-	j.Command = "tap"
-	keepRelease(t, j, fakemac.Commit, "built")
-
-	if err := release.Tap(t.Context(), j); err != nil {
-		t.Fatalf("Tap() error = %v", err)
-	}
-
-	kept := j.Work.Kept("1.2.3")
-	want := formulaSumming(t, func(name string) string {
-		sum, err := archive.SHA256(filepath.Join(kept, name))
-		if err != nil {
-			t.Fatal(err)
-		}
-		return sum
-	})
-	if got, _ := m.Tap.File("Formula/kit.rb"); got != want {
-		t.Errorf("Tap() alone pushed\n%s\nwant the kept release's sums:\n%s", got, want)
-	}
+// servedSums are sums the release serves of each archive, by name.
+func servedSums(served map[string]string) func(name string) string {
+	return func(name string) string { return served[name] }
 }
 
-func TestTap_AloneWithNothingFittingSaysToRunPublish(t *testing.T) {
+func TestTap_AloneTellsTheTapWhatGitHubServes(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name string
-		// keep keeps j's release, or doesn't.
-		keep func(t *testing.T, j *job.Job)
-		why  func(j *job.Job) string
+		// builtBy is who built what's kept, "" for nothing kept.
+		builtBy  string
+		wantSaid []string
 	}{
-		{name: "nothing kept", keep: func(*testing.T, *job.Job) {}, why: func(j *job.Job) string { return j.Work.Kept("1.2.3") + " has no commit" }},
+		{name: "what's kept, served", builtBy: "built elsewhere"},
 		{
-			name: "a build from another commit",
-			keep: func(t *testing.T, j *job.Job) {
-				t.Helper()
-				keepRelease(t, j, strings.Repeat("c", 40), "built")
+			name:    "what's kept isn't what's served",
+			builtBy: "built here",
+			wantSaid: []string{
+				"kit_1.2.3_darwin_arm64.tar.gz kept in %s isn't the one v1.2.3 serves, by its sum: the tap is told the one served, and nothing is replaced.",
+				"kit_1.2.3_darwin_amd64.tar.gz kept in %s isn't the one v1.2.3 serves, by its sum: the tap is told the one served, and nothing is replaced.",
 			},
-			why: func(*job.Job) string { return strings.Repeat("c", 40) + ", the commit built, isn't under v1.2.3" },
+		},
+		{name: "nothing kept"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, said := published(t, m)
+			j.Command = "tap"
+			m.Releases.Make("v1.2.3")
+			served := publish(t, m, j, "built elsewhere")
+			if tt.builtBy != "" {
+				keepRelease(t, j, fakemac.Commit, tt.builtBy)
+			}
+
+			if err := release.Tap(t.Context(), j); err != nil {
+				t.Fatalf("Tap() error = %v", err)
+			}
+
+			if got, want := tapFile(m), formulaSumming(t, servedSums(served)); got != want {
+				t.Errorf("Tap() alone pushed\n%s\nwant the sums v1.2.3 serves:\n%s", got, want)
+			}
+			want := make([]string, len(tt.wantSaid))
+			for i, line := range tt.wantSaid {
+				want[i] = fmt.Sprintf(line, j.Work.Kept("1.2.3"))
+			}
+			want = append(want, "Pushed Formula/kit.rb at 1.2.3 to the tap, "+m.Tap.URL+".")
+			if got := lines(said); !slices.Equal(got, want) {
+				t.Errorf("Tap() alone said %q, want %q", got, want)
+			}
+			if got := uploaded(m); len(got) != 0 {
+				t.Errorf("Tap() alone uploaded %q, want nothing", got)
+			}
+		})
+	}
+}
+
+// tapFile is the tap's formula for kit, "" for none.
+func tapFile(m *fakemac.Mac) string {
+	text, _ := m.Tap.File("Formula/kit.rb")
+	return text
+}
+
+func TestTap_AloneRefusesAReleaseNotServingEveryFile(t *testing.T) {
+	t.Parallel()
+	const (
+		checksums = "kit_1.2.3_checksums.txt"
+		arm       = "kit_1.2.3_darwin_arm64.tar.gz"
+		amd       = "kit_1.2.3_darwin_amd64.tar.gz"
+	)
+	tests := []struct {
+		name string
+		// serve puts what the release serves.
+		serve   func(t *testing.T, m *fakemac.Mac, j *job.Job)
+		missing string
+	}{
+		{name: "an empty release", serve: func(*testing.T, *fakemac.Mac, *job.Job) {}, missing: checksums + ", " + arm + ", " + amd},
+		{
+			name: "one archive left out",
+			serve: func(t *testing.T, m *fakemac.Mac, j *job.Job) {
+				t.Helper()
+				publish(t, m, j, "built", amd)
+			},
+			missing: amd,
+		},
+		{
+			name: "an upload never finished",
+			serve: func(t *testing.T, m *fakemac.Mac, j *job.Job) {
+				t.Helper()
+				publish(t, m, j, "built")
+				m.Releases.Unfinished = map[string]map[string]bool{"v1.2.3": {arm: true}}
+			},
+			missing: arm,
 		},
 	}
 	for _, tt := range tests {
@@ -787,17 +842,132 @@ func TestTap_AloneWithNothingFittingSaysToRunPublish(t *testing.T) {
 			m := fakemac.New(t, t.TempDir())
 			j, _ := published(t, m)
 			j.Command = "tap"
-			tt.keep(t, j)
+			keepRelease(t, j, fakemac.Commit, "built")
+			m.Releases.Make("v1.2.3")
+			tt.serve(t, m, j)
 			tip := m.Tap.Tip()
 
 			err := release.Tap(t.Context(), j)
 
 			checkFailure(t, err, failure.KindFailed,
-				"press has no sums to tell the tap: github-release hasn't handed them on, and nothing kept fits v1.2.3, as "+tt.why(j),
-				"press run publish 1.2.3 publishes the release, handing tap the sums github-release publishes")
-			if got := m.Tap.Tip(); got.ID != tip.ID {
-				t.Errorf("Tap() with nothing fitting moved the tap to %q", got.Message)
+				"v1.2.3 doesn't serve "+tt.missing+", so the tap isn't told: the formula would point at files GitHub doesn't have",
+				"press run publish 1.2.3 uploads the release and tells the tap")
+			if got := m.Tap.Tip(); got.ID != tip.ID || len(pushes(m)) != 0 {
+				t.Errorf("Tap() of a release not serving %s moved the tap to %q", tt.missing, got.Message)
+			}
+			for _, argv := range m.Argvs("gh") {
+				if argv[1] == "release" && argv[2] == "download" {
+					t.Errorf("Tap() of a release not serving %s ran %q, want nothing downloaded", tt.missing, argv)
+				}
 			}
 		})
+	}
+}
+
+func TestTap_AloneRefusesAReleaseNotOnGitHub(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name     string
+		tagged   bool
+		wantWhat string
+		wantFix  string
+	}{
+		{
+			name: "tagged, with no GitHub release", tagged: true,
+			wantWhat: "gh finds no GitHub release v1.2.3, which the release tool makes as it tags",
+			wantFix:  "make it, as gh release create v1.2.3 --verify-tag -R example/example, then press run publish 1.2.3 uploads the release and tells the tap",
+		},
+		{
+			name:     "untagged",
+			wantWhat: "no tag v1.2.3: the tap is told of a tagged release",
+			wantFix:  "fetch the tags (git fetch --tags), or name a version that's tagged",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, _ := published(t, m)
+			j.Command = "tap"
+			keepRelease(t, j, fakemac.Commit, "built")
+			if !tt.tagged {
+				delete(m.Repo.Tags, "v1.2.3")
+			}
+			tip := m.Tap.Tip()
+
+			err := release.Tap(t.Context(), j)
+
+			checkFailure(t, err, failure.KindFailed, tt.wantWhat, tt.wantFix)
+			if got := m.Tap.Tip(); got.ID != tip.ID {
+				t.Errorf("Tap() of a release not on GitHub moved the tap to %q", got.Message)
+			}
+		})
+	}
+}
+
+func TestTap_AloneFixesSayToPublishFirst(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name    string
+		process process.Process
+		want    string
+	}{
+		{name: "a workflow publishing and tapping", process: goTool(), want: "press run publish 1.2.3 uploads the release and tells the tap"},
+		{
+			name: "a workflow publishing, the tap in another",
+			process: process.Process{Workflows: []process.Workflow{
+				goTool().Workflows[0],
+				{Name: "upload", Blocks: []config.Block{config.BlockGitHubRelease}},
+				{Name: "announce", Blocks: []config.Block{config.BlockTap}},
+			}},
+			want: "press run upload 1.2.3 uploads the release, then press tap 1.2.3 tells the tap",
+		},
+		{name: "no process", want: "press github-release 1.2.3 uploads the release, then press tap 1.2.3 tells the tap"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, _ := published(t, m)
+			j.Command, j.Process = "tap", tt.process
+			m.Releases.Make("v1.2.3")
+
+			err := release.Tap(t.Context(), j)
+
+			checkFailure(t, err, failure.KindFailed,
+				"v1.2.3 doesn't serve kit_1.2.3_checksums.txt, kit_1.2.3_darwin_arm64.tar.gz, kit_1.2.3_darwin_amd64.tar.gz, so the tap isn't told: the formula would point at files GitHub doesn't have",
+				tt.want)
+		})
+	}
+}
+
+func TestTap_ADryRunBeforeTheReleaseTakesWhatsKept(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := published(t, m)
+	j.Command, j.DryRun = "tap", true
+	keepRelease(t, j, fakemac.Commit, "built")
+	commits := len(m.Tap.Commits)
+
+	if err := release.Tap(t.Context(), j); err != nil {
+		t.Fatalf("Tap() error = %v", err)
+	}
+
+	if got := lines(said); got[0] != "v1.2.3 has no GitHub release, so this says only what press would push once it is." || !strings.HasPrefix(got[1], "Would push Formula/kit.rb at 1.2.3") {
+		t.Errorf("Tap() under --dry-run said %q, want what it would push once the release is made", got)
+	}
+	kept := j.Work.Kept("1.2.3")
+	sha := func(name string) string {
+		sum, err := archive.SHA256(filepath.Join(kept, name))
+		if err != nil {
+			t.Fatal(err)
+		}
+		return sum
+	}
+	if want := "    +    sha256 \"" + sha("kit_1.2.3_darwin_arm64.tar.gz") + "\""; !slices.Contains(lines(said), want) {
+		t.Errorf("Tap() under --dry-run said\n%s\nwant the kept arm64 sum, %q", said, want)
+	}
+	if len(m.Tap.Commits) != commits || len(pushes(m)) != 0 {
+		t.Errorf("Tap() under --dry-run pushed %d times, want nothing pushed", len(pushes(m)))
 	}
 }

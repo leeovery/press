@@ -16,6 +16,7 @@ import (
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/process"
 	"github.com/leeovery/press/internal/release"
+	"github.com/leeovery/press/internal/version"
 )
 
 // Section is the section of press check's lines an item's findings are
@@ -52,9 +53,10 @@ func (s Scope) runs(blocks ...config.Block) bool {
 }
 
 // tools are git, which every block in a project runs, then the programs
-// s's blocks run, each once; none where there are no blocks.
+// s's blocks run, each once; none where there are no blocks, outside a
+// project.
 func (s Scope) tools() []string {
-	if len(s.Blocks) == 0 {
+	if len(s.Blocks) == 0 && !inProject(s) {
 		return nil
 	}
 	needs := []string{"git"}
@@ -103,12 +105,27 @@ func checkItems(s Scope) []CheckItem {
 		{Name: "App Store app", Section: SectionProject, Applies: running(config.BlockArchive, config.BlockTestFlight), Run: appstore.CheckApp},
 		{Name: "checkout", Section: SectionProject, Applies: buildsProject, Run: checkCheckoutItem},
 		{Name: "worktree files", Section: SectionProject, Applies: hasIncludes, Run: checkIncludes},
-		{Name: "github", Section: SectionProject, Applies: inProjectRunning(config.BlockGitHubRelease), Run: release.CheckGitHub},
+		{Name: "github", Section: SectionProject, Applies: inProjectRunning(config.BlockGitHubRelease, config.BlockTap), Run: checkGitHub(s)},
 		{Name: "tap", Section: SectionProject, Applies: inProjectRunning(config.BlockTap), Run: release.CheckTap},
 	}
 }
 
 func hasTools(s Scope) bool { return len(s.tools()) > 0 }
+
+// checkGitHub checks, for s, origin names the GitHub repository the
+// release is on: github-release uploads to it, and tap, without it, reads
+// what it serves, but not of a pre-release, which the tap isn't told of.
+func checkGitHub(s Scope) func(context.Context, *job.Job) ([]job.Finding, error) {
+	if s.runs(config.BlockGitHubRelease) {
+		return release.CheckGitHub
+	}
+	return func(ctx context.Context, j *job.Job) ([]job.Finding, error) {
+		if version.Prerelease(j.Version) {
+			return nil, nil
+		}
+		return release.CheckGitHub(ctx, j)
+	}
+}
 
 // signs reports whether s signs: its sign block, or its build where an app
 // is embedded, which the build signs.
