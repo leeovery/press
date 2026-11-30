@@ -1,8 +1,8 @@
 # Commands
 
-Every press command, grouped as `press help` groups them, with a page each. At the end of this
-page are the facts every command shares: where the version comes from, the log, the config folder
-and the exit codes.
+Every press command, grouped by what it's for, with a page each. The end of this page holds the
+facts every command shares: the version, the log, the config folder and the exit codes. Each page
+shows output as press prints it, wide lines included.
 
 ```bash
 # Every command, a line each
@@ -42,7 +42,7 @@ The blocks of an iPhone app that ships to TestFlight, in order.
 - [`press archive`](commands/archive.md): archives the app with Xcode in a fresh worktree, and
   exports an `.ipa`.
 - [`press keep`](commands/keep.md): keeps the archive and the `.ipa` with their commit.
-- [`press testflight`](commands/testflight.md): uploads the kept build to App Store Connect, for
+- [`press testflight`](commands/testflight.md): uploads the kept release to App Store Connect, for
   TestFlight.
 
 ## Version and help
@@ -55,7 +55,7 @@ The blocks of an iPhone app that ships to TestFlight, in order.
 ## The version, from the command line
 
 press reads the version from the command line, and from nowhere else. Your release tool's hook
-passes it, as `press run prepare "$VERSION"`. A command that needs a version refuses to run
+passes it: `press run prepare "$VERSION"`. A command that needs a version refuses to run
 without one:
 
 ```console
@@ -64,15 +64,21 @@ press: no version
 fix: give it, as press build 1.2.3
 ```
 
+The help of the command follows, as it does after every usage error.
+
 A version looks like `1.4.0`, or `1.4.1-rc.1` for a pre-release. Anything else is refused, and
 both refusals exit 2. The tag is the project's tag pattern filled with the version: `v1.4.0`,
-unless `.press.toml` gives a `tag` of its own.
+unless `.press.toml` gives a tag pattern of its own.
 
 ## The log each run writes
 
-press writes each run to a log as well as to the screen. The log holds every line press says,
-and every command it runs, with that command's output and exit code. A command that handles a
-secret is logged by name only, with no arguments or output. The first line says where the log is:
+press writes each run to a log as well as to the screen. The log opens once press knows the
+project and the version. A run refused before that writes no log, for example after a usage error
+or a config file press can't read.
+
+The log holds every line press says, and every command it runs, with that command's output and exit
+code. A command that handles a secret is logged by name only, with no arguments or output. The first
+line says where the log is:
 
 ```console
 $ press run prepare 1.4.0
@@ -86,7 +92,8 @@ Logs go in `~/Library/Logs/press`, unless `machine.toml` gives another folder as
 |---|---|
 | Of a version | `widget-1.4.0.log` |
 | `press check`, with no version | `widget-check-20261130-101504.log` |
-| `sign` or `verify` of a folder | `widget-sign-20261130-101504.log` |
+| `press sign` of a folder | `widget-sign-20261130-101504.log` |
+| `press verify` of a folder | `widget-verify-20261130-101504.log` |
 | `press check`, outside a project | `press-check-20261130-101504.log` |
 
 `press check` writes its log without saying so on the screen. A block run alone on what's built,
@@ -109,7 +116,8 @@ PRESS_CONFIG_DIR=~/press-test press check
 
 ## Exit codes
 
-Every refusal says the problem on a `press:` line, and the way to put it right on a `fix:` line.
+Every refusal says the problem on a `press:` line. Most add the way to put it right on a `fix:`
+line.
 After a usage error, press prints the command's help too. The exit code says what kind of
 failure it was:
 
@@ -123,9 +131,10 @@ failure it was:
 | 130 | You interrupted it |
 
 A usage error is an unknown command, a missing or malformed version, or an argument or flag the
-command doesn't take. Exit 4 means Apple didn't answer within the wait press allows, and the
-`fix:` line says how to pick it up. Ctrl-C, SIGTERM and SIGHUP all interrupt a run, which stops
-the commands it started.
+command doesn't take. For `press run`, it's also a workflow the process lacks, or a ref or
+`--dry-run` the workflow can't use. Exit 4 means Apple didn't answer within the wait press allows,
+and the `fix:` line says how to pick it up. Ctrl-C, SIGTERM and SIGHUP all interrupt a run, which
+stops the commands it started.
 
 ## Related
 

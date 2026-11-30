@@ -33,7 +33,7 @@ Usage: press notarise
 press sends everything that ships in one submission:
 
 - each app that ships as itself;
-- each embedded app, as `press build` zipped it into the worktree;
+- each embedded app, as `press build` signed it;
 - the binary for each Mac target.
 
 press signs in to notarytool with your [App Store Connect key](../app-store-connect-key.md): the

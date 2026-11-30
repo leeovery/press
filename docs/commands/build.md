@@ -32,7 +32,7 @@ Usage: press build <version> [<ref>]
 | `<version>` | The release, such as `1.4.0`. Required |
 | `<ref>` | A branch, tag or commit to build in place of HEAD |
 
-`press build` takes no flags. A ref comes after the version, as `press build 1.4.0 main`.
+`press build` takes no flags. A ref comes after the version, for example `press build 1.4.0 main`.
 
 ## Details
 
@@ -54,10 +54,11 @@ both checks. Each file in `worktree_include` must be in your checkout, and ignor
 
 `press build` clears the work folder first, so it replaces any build that isn't kept. If it fails,
 what it built stays in the work folder, for you to look at. It holds the work folder while it
-runs, and another press run on the same project is refused until it ends. An App Store project
-has no `build` block: [`press archive`](archive.md) builds it.
+runs. Until it ends, press refuses another command of the project that needs the work folder.
+`press check` still runs, and so does a publishing block run alone, unless it builds the tag again.
 
-`press build` needs no process, so a schema 1 project can run it too. It logs to the release's
+An App Store project has no `build` block: [`press archive`](archive.md) builds it. `press build`
+needs no process, so a schema 1 project can run it too. It logs to the release's
 log. [Commands](../commands.md) lists the exit codes: a missing or malformed version exits 2.
 
 ## Related

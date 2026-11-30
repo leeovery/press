@@ -40,14 +40,16 @@ A name ending `.tar.gz` makes a tarball, and `.zip` a zip. At its top, each arch
 binary, named for the project as `widget`, and each app that ships as itself. An embedded
 app is inside the binary already, so it isn't added.
 
-The same build always makes the same tarball, owned by root, with no Mac metadata or time in it.
-A zip leaves out resource forks, extended attributes and the quarantine flag. press then unpacks
+A tarball is owned by root, with no Mac metadata and no time in its gzip header. Each file in it
+keeps the modification time it was built with, so the same build makes the same tarball. A zip
+leaves out resource forks, extended attributes and the quarantine flag. press then unpacks
 each archive into the work folder, and checks it as a user gets it:
 
 - The top holds exactly the binary and the apps, and nothing else.
 - Each app and Mac binary passes the checks [`press verify`](verify.md) makes of a release: the
   signatures with their timestamp, the versions, the ticket and Gatekeeper.
-- A Linux binary has its version checked, but not a signature.
+- A Linux binary gets no signature or version check. A go one is checked by the build settings Go
+  stamps in it.
 
 These checks are a release's, so `press package` refuses a build signed with `--dev`. The
 archives go in the work folder, and an archive of the same name made before is replaced.

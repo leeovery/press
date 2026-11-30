@@ -28,6 +28,7 @@ press verify --dev dist
 ```
 
 ```text
+== press verify --dev dist, Mon Nov 30 10:40:12 2026, logged to /Users/someone/Library/Logs/press/widget-verify-20261130-104012.log
 Verified widget for darwin/arm64
 ```
 
@@ -40,7 +41,7 @@ Usage: press verify [--dev] [<folder>]
 | Argument or flag | Meaning |
 |---|---|
 | `<folder>` | Check the parts found in this folder, not what's built |
-| `--dev` | Skip the ticket and Gatekeeper, for builds that never leave the Mac |
+| `--dev` | No secure timestamp, ticket or Gatekeeper, for builds that never leave the Mac |
 
 ## Details
 
@@ -51,9 +52,16 @@ For each app that ships, press checks, in this order:
 3. the ticket that `press staple` attached;
 4. a copy marked as downloaded, which [Gatekeeper](../glossary.md) must accept as notarised.
 
-press checks the version of each binary, and the signature of each Mac binary. Only the binary for this
-Mac's chip runs, and must print the version. A go binary for another target is checked by its
-chip and the build info Go stamps in it.
+press checks the signature of each Mac binary, then how each binary was built:
+
+| Binary | press checks |
+|---|---|
+| The Mac one for this chip | It runs, and prints the version |
+| Any other go binary | The build settings Go stamps in it |
+| Any other Mac binary | Also the chips it's built for |
+| A Linux binary of kind `other` | Nothing but that it's there |
+
+The binary for this Mac's chip has its build settings and chips checked too, before it runs.
 
 A signature must verify, and carry the `identifier` and the entitlements `.press.toml` gives. Your
 Developer ID identity must have made it, with the hardened runtime. Without `--dev`, it
@@ -65,7 +73,7 @@ What `--dev` and a folder change:
 |---|---|
 | Neither | Nothing |
 | `--dev` | The timestamp, the ticket and Gatekeeper |
-| A folder | The versions, which press doesn't know |
+| A folder | The versions, the bundle IDs and how each binary was built |
 | Both | All of these |
 
 With a folder, press checks the parts `.press.toml` in your checkout lists, found where

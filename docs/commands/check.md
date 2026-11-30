@@ -46,9 +46,20 @@ Usage: press check [<version>]
 
 `press check` takes no flags.
 
-## What each line says
+## Details
 
-Under `the Mac`:
+press checks only what the process runs. A process with no `tap` block gets no `tap` line, and
+one with no `notarise` block gets no `notarytool` line.
+
+| Where you run it | What press checks |
+|---|---|
+| Outside a project | The Mac, as a Developer ID release needs it |
+| A Developer ID project | The Mac, then the project |
+| An App Store project | Xcode, the App Store key and the app |
+| A schema 1 project | Its blocks, but not the tap |
+| A schema 2 project with no process | The config and the checkout |
+
+In a Developer ID project, under `the Mac`:
 
 | Line | What press proved |
 |---|---|
@@ -63,29 +74,34 @@ Under the project name:
 |---|---|
 | `config` | `.press.toml` at HEAD reads, and what it builds and ships |
 | `process` | The process, where it came from, and each workflow |
-| `tag` | The tag the version takes |
+| `tag` | The tag the version takes, or the tag pattern with no version |
 | `bookkeeping` | The files your release tool may change |
 | `checkout` | HEAD has no other changes, and the tag isn't made yet |
 | `worktree files` | Each file in `worktree_include` can be copied in |
 | `github` | `origin` names the GitHub repository |
 | `tap` | The tap answers, and your template fills |
 
-press also checks that each tool the blocks run is on your `PATH`. For a go build, it refuses
-`GOFLAGS`, or another setting a release builds without, if `go env -w` set it. Neither check
-prints a line unless it fails.
+For a pre-release, such as `1.4.1-rc.1`, the `tap` line says the tap isn't told of it. A schema
+1 project gets a second `config` line, which says its blocks run alone and `press run` needs
+schema 2. A schema 2 project with no process gets `process` with
+`none: press run has nothing to run`.
 
-## Details
+An App Store project gets these lines in their place:
 
-press checks only what the process runs. A process with no `tap` block gets no `tap` line, and
-one with no `notarise` block gets no `notarytool` line. For a pre-release, such as `1.4.1-rc.1`,
-the `tap` line says the tap isn't told of it.
-
-| Where you run it | What press checks |
+| Line | What press proved |
 |---|---|
-| Outside a project | The Mac, as a Developer ID release needs it |
-| In an App Store project | Xcode, the App Store key and the app in App Store Connect |
-| A schema 1 project | Its blocks, but not the tap |
-| A schema 2 project with no process | The config and the checkout |
+| `Xcode` | Xcode runs, not only the Command Line Tools |
+| `Apple's tools` | The `rsync` xcodebuild finds is Apple's |
+| `App Store key` | Your key signs in to App Store Connect |
+| `signing keychain` | The keychain unlocks, and is first on the search list |
+| `signing` | Your Apple Development identity signs, asking nothing |
+| `app` | The bundle ID, the team, and the app in App Store Connect |
+| `version` | The version, or the project's own for a test build |
+
+The first five are under `the Mac`, and `app` and `version` under the project name. press also
+checks that each tool the blocks run is on your `PATH`. For a go build, it refuses `GOFLAGS`, or
+another setting a release builds without, if `go env -w` set it. Neither check prints a line
+unless it fails.
 
 The process must keep the order rules on [`processes.toml`](../reference/processes-toml.md). If
 it doesn't, `press check` refuses it as a config error, as `press run` would.

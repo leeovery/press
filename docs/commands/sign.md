@@ -26,6 +26,7 @@ press sign --dev dist
 ```
 
 ```text
+== press sign --dev dist, Mon Nov 30 10:38:05 2026, logged to /Users/someone/Library/Logs/press/widget-sign-20261130-103805.log
 Signed widget for darwin/arm64
 ```
 
@@ -66,7 +67,7 @@ With a folder, press signs the parts `.press.toml` in your checkout lists, as fo
 folder is read from where you run press. An app is at its `path` inside the folder, and an
 embedded app is signed there too. A binary is at `darwin_arm64/widget` there, or at `widget` for
 this Mac's chip. The run leaves the work folder alone, and writes a log of its own, such as
-`widget-sign-20261130-102140.log`.
+`widget-sign-20261130-103805.log`.
 
 press refuses a folder holding nothing to sign, and a path that isn't a folder. An App Store
 project has no `sign` block, because Xcode signs as it archives. [Commands](../commands.md) lists
