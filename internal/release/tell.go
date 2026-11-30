@@ -69,8 +69,8 @@ func Tap(ctx context.Context, j *job.Job) error {
 // toTell is the release the tap is told of: the one github-release handed
 // on, else the one the tag's GitHub release serves, read as github-release
 // reads it, so the tap names only what GitHub serves, by its sums. A dry
-// run of a release not yet tagged or released takes the one kept, where
-// it's whole.
+// run of a release not yet tagged or released takes what github-release
+// would upload.
 func toTell(ctx context.Context, j *job.Job) (job.Published, error) {
 	if j.Published != nil {
 		return *j.Published, nil
@@ -87,18 +87,44 @@ func toTell(ctx context.Context, j *job.Job) (job.Published, error) {
 	case s == standingReleased:
 		return u.served(ctx)
 	case j.DryRun:
-		return u.keptToTell(s)
+		return u.toUpload(ctx, s)
 	case s == standingUntagged:
 		return job.Published{}, failure.Fail("no tag "+j.Tag+": the tap is told of a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged")
 	}
 	return job.Published{}, u.ensureReleased(s)
 }
 
-// keptToTell is, for a dry run of a release whose tag isn't made, as s
-// says, or has no GitHub release, the release kept, where it's whole: what
-// the tap would be told once github-release uploads it.
-func (u uploader) keptToTell(s standing) (job.Published, error) {
+// toUpload is, for a dry run of a release whose tag isn't made, as s says,
+// or has no GitHub release, what the tap would be told once github-release
+// uploads it: the release kept, where it's whole; once the tag is made,
+// where it fits the tag, else the build publishing makes again, its sums
+// unknown till it's made.
+func (u uploader) toUpload(ctx context.Context, s standing) (job.Published, error) {
+	j := u.j
 	u.sayNotYet(s, "push")
+	if s == standingUntagged {
+		return u.keptWhole()
+	}
+	why, err := Fits(ctx, j)
+	switch {
+	case err != nil:
+		return job.Published{}, err
+	case why == "":
+		return Kept(u.kept)
+	}
+	if err := ensureRebuildable(j, why); err != nil {
+		return job.Published{}, err
+	}
+	j.Log.Sayf("Nothing kept fits %s, as %s: publishing builds it again, and the tap would be told that build's sums.", j.Tag, why)
+	commit, err := u.tagCommit(ctx)
+	if err != nil {
+		return job.Published{}, err
+	}
+	return toBuild(commit), nil
+}
+
+// keptWhole is the release kept, refused where it isn't whole.
+func (u uploader) keptWhole() (job.Published, error) {
 	_, why, err := keptWhole(u.j)
 	if err != nil {
 		return job.Published{}, err

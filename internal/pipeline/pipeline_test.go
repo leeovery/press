@@ -217,13 +217,14 @@ func blockNames(blocks []config.Block) []string {
 
 func TestRun_ChecksWhatTheWorkflowsToRunNeed(t *testing.T) {
 	t.Parallel()
-	project := withWorkflows(kit, "prepare = [\"build\", \"sign\", \"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\nresign = [\"sign\", \"verify\"]\npublish = [\"github-release\", \"tap\"]\n")
+	project := withWorkflows(kit, "check = [\"build\", \"sign\", \"verify\"]\nprepare = [\"build\", \"sign\", \"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\nresign = [\"sign\", \"verify\"]\npublish = [\"github-release\", \"tap\"]\n")
 	tests := []struct {
 		name     string
 		workflow string
 		want     string
 	}{
-		{name: "a workflow that builds, before the tag: every workflow's", workflow: "prepare", want: "checks of " + config.JoinBlocks(goTool)},
+		{name: "the build workflow, before the tag: every workflow's", workflow: "prepare", want: "checks of " + config.JoinBlocks(goTool)},
+		{name: "another that builds, keeping nothing: its own", workflow: "check", want: "checks of build, sign, verify"},
 		{name: "one that publishes, after it: its own", workflow: "publish", want: "checks of github-release, tap"},
 		{name: "any other: its own", workflow: "resign", want: "checks of sign, verify"},
 	}

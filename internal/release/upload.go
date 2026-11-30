@@ -106,12 +106,24 @@ func Repository(ctx context.Context, j *job.Job) (string, error) {
 	}
 	repo, ok := github.RepoOf(url)
 	if !ok {
-		return "", failure.Fail(
-			"origin is "+config.ShownURL(url)+", which names no repository on GitHub, so press can't tell which the release is in",
-			"give origin as GitHub's own URL, not an ssh host alias, as git remote set-url origin git@github.com:<owner>/<name>.git",
-		)
+		return "", notOnGitHub(url)
 	}
 	return repo, nil
+}
+
+// notOnGitHub refuses origin, url, as naming no repository on GitHub,
+// saying, where it's shaped as an ssh host alias (git@<host>: of a host but
+// GitHub's), that press reads none.
+func notOnGitHub(url string) error {
+	setURL := "git remote set-url origin git@github.com:<owner>/<name>.git"
+	host, _, found := strings.Cut(strings.TrimPrefix(url, "git@"), ":")
+	if strings.HasPrefix(url, "git@") && found && host != "github.com" && !strings.Contains(host, "/") {
+		return failure.Fail(
+			"origin is "+config.ShownURL(url)+", which names no repository on GitHub, so press can't tell which the release is in",
+			"give origin as GitHub's own URL, not an ssh host alias, as "+setURL,
+		)
+	}
+	return failure.Fail("press publishes to GitHub; origin is "+config.ShownURL(url), "point origin at the project's GitHub repository, as "+setURL)
 }
 
 // CheckGitHub is the check item that origin names the GitHub repository
@@ -153,7 +165,7 @@ func (u uploader) buildAgain(ctx context.Context, why string, listed map[string]
 		return u.stopped("reading what's built again of "+j.Tag, err)
 	}
 	if again != "" {
-		return failure.Fail(fmt.Sprintf("what press built again of %s doesn't fit it either, as %s", j.Tag, again), "")
+		return failure.Fail(fmt.Sprintf("what press built again of %s doesn't fit it either, as %s", j.Tag, again), j.TagMoved())
 	}
 	if err := u.upload(ctx, nil); err != nil {
 		return err
@@ -283,7 +295,14 @@ func (u uploader) sayBuildAgain(why string) {
 	for _, name := range u.files() {
 		j.Log.Say("  " + name)
 	}
-	j.Published = &job.Published{Commit: j.Commit, Sum: func(string) (string, error) { return missingSum, nil }}
+	published := toBuild(j.Commit)
+	j.Published = &published
+}
+
+// toBuild is a release of commit not built yet, for a dry run: its sums
+// unknown.
+func toBuild(commit string) job.Published {
+	return job.Published{Commit: commit, Sum: func(string) (string, error) { return missingSum, nil }}
 }
 
 // sayFiles says what would go up, each file kept with its size, but those

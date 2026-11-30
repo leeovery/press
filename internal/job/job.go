@@ -160,6 +160,13 @@ func (j *Job) BuildWorkflow() (process.Workflow, error) {
 	return w, nil
 }
 
+// TagMoved is the fix where j's tag, built again from the commit it named,
+// doesn't fit what was built: the tag may have moved as it was built.
+func (j *Job) TagMoved() string {
+	return "check " + j.Tag + " still names the commit to release (git show -s " + j.Tag + "), as it may have moved while press built it; " +
+		"then " + j.Said(j.Version) + ", run again, builds it again"
+}
+
 // line is press's command line of words.
 func line(words ...[]string) string { return "press " + strings.Join(slices.Concat(words...), " ") }
 

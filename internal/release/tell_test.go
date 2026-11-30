@@ -810,30 +810,30 @@ func TestTap_AloneRefusesAReleaseNotServingEveryFile(t *testing.T) {
 		checksums = "kit_1.2.3_checksums.txt"
 		arm       = "kit_1.2.3_darwin_arm64.tar.gz"
 		amd       = "kit_1.2.3_darwin_amd64.tar.gz"
+		uploads   = "press run publish 1.2.3 uploads the release and tells the tap"
 	)
+	pointless := ", so the tap isn't told: the formula would point at files GitHub doesn't have"
 	tests := []struct {
 		name string
-		// serve puts what the release serves.
-		serve   func(t *testing.T, m *fakemac.Mac, j *job.Job)
-		missing string
+		// leaveOut are the files the release doesn't serve; unfinished the
+		// one it lists as an upload never finished, "" for none.
+		leaveOut          []string
+		unfinished        string
+		wantWhat, wantFix string
 	}{
-		{name: "an empty release", serve: func(*testing.T, *fakemac.Mac, *job.Job) {}, missing: checksums + ", " + arm + ", " + amd},
 		{
-			name: "one archive left out",
-			serve: func(t *testing.T, m *fakemac.Mac, j *job.Job) {
-				t.Helper()
-				publish(t, m, j, "built", amd)
-			},
-			missing: amd,
+			name: "an empty release", leaveOut: []string{checksums, arm, amd},
+			wantWhat: "v1.2.3 doesn't serve " + checksums + ", " + arm + ", " + amd + pointless, wantFix: uploads,
+		},
+		{name: "an archive left out", leaveOut: []string{amd}, wantWhat: "v1.2.3 doesn't serve " + amd + pointless, wantFix: uploads},
+		{
+			name: "the checksums alone left out", leaveOut: []string{checksums},
+			wantWhat: "v1.2.3 doesn't serve " + checksums + ", so its upload is unfinished, and the tap isn't told", wantFix: uploads,
 		},
 		{
-			name: "an upload never finished",
-			serve: func(t *testing.T, m *fakemac.Mac, j *job.Job) {
-				t.Helper()
-				publish(t, m, j, "built")
-				m.Releases.Unfinished = map[string]map[string]bool{"v1.2.3": {arm: true}}
-			},
-			missing: arm,
+			name: "an upload never finished", unfinished: arm,
+			wantWhat: "v1.2.3 lists " + arm + " as open, an upload never finished",
+			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + " -R example/example, then " + uploads,
 		},
 	}
 	for _, tt := range tests {
@@ -844,23 +844,45 @@ func TestTap_AloneRefusesAReleaseNotServingEveryFile(t *testing.T) {
 			j.Command = "tap"
 			keepRelease(t, j, fakemac.Commit, "built")
 			m.Releases.Make("v1.2.3")
-			tt.serve(t, m, j)
+			publish(t, m, j, "built", tt.leaveOut...)
+			if tt.unfinished != "" {
+				m.Releases.Unfinished = map[string]map[string]bool{"v1.2.3": {tt.unfinished: true}}
+			}
 			tip := m.Tap.Tip()
 
 			err := release.Tap(t.Context(), j)
 
-			checkFailure(t, err, failure.KindFailed,
-				"v1.2.3 doesn't serve "+tt.missing+", so the tap isn't told: the formula would point at files GitHub doesn't have",
-				"press run publish 1.2.3 uploads the release and tells the tap")
+			checkFailure(t, err, failure.KindFailed, tt.wantWhat, tt.wantFix)
 			if got := m.Tap.Tip(); got.ID != tip.ID || len(pushes(m)) != 0 {
-				t.Errorf("Tap() of a release not serving %s moved the tap to %q", tt.missing, got.Message)
+				t.Errorf("Tap() of %s moved the tap to %q", tt.name, got.Message)
 			}
 			for _, argv := range m.Argvs("gh") {
 				if argv[1] == "release" && argv[2] == "download" {
-					t.Errorf("Tap() of a release not serving %s ran %q, want nothing downloaded", tt.missing, argv)
+					t.Errorf("Tap() of %s ran %q, want nothing downloaded", tt.name, argv)
 				}
 			}
 		})
+	}
+}
+
+func TestTap_AloneRefusesAReleaseWhoseArchivesArentWhatItsChecksumsList(t *testing.T) {
+	t.Parallel()
+	const arm = "kit_1.2.3_darwin_arm64.tar.gz"
+	m := fakemac.New(t, t.TempDir())
+	j, _ := published(t, m)
+	j.Command = "tap"
+	m.Releases.Make("v1.2.3")
+	publish(t, m, j, "built")
+	m.Releases.Put("v1.2.3", arm, []byte("another build "+arm+"\n"))
+	tip := m.Tap.Tip()
+
+	err := release.Tap(t.Context(), j)
+
+	checkFailure(t, err, failure.KindFailed,
+		"v1.2.3 serves "+arm+", and it isn't what its kit_1.2.3_checksums.txt lists: one of them is cut short, or of another build",
+		"where it's to go, gh release delete-asset v1.2.3 "+arm+" -R example/example, then press run publish 1.2.3 uploads the release and tells the tap")
+	if got := m.Tap.Tip(); got.ID != tip.ID || len(pushes(m)) != 0 {
+		t.Errorf("Tap() of a release whose archives disagree with its checksums moved the tap to %q", got.Message)
 	}
 }
 
@@ -969,5 +991,29 @@ func TestTap_ADryRunBeforeTheReleaseTakesWhatsKept(t *testing.T) {
 	}
 	if len(m.Tap.Commits) != commits || len(pushes(m)) != 0 {
 		t.Errorf("Tap() under --dry-run pushed %d times, want nothing pushed", len(pushes(m)))
+	}
+}
+
+func TestTap_ADryRunBeforeTheReleaseOfATagNothingKeptFitsSaysPublishingBuildsItAgain(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	j, said := published(t, m)
+	j.Command, j.DryRun = "tap", true
+	elsewhere := m.Repo.Child(fakemac.Commit, strings.Repeat("c", 40), map[string]string{})
+	keepRelease(t, j, elsewhere, "built")
+
+	if err := release.Tap(t.Context(), j); err != nil {
+		t.Fatalf("Tap() error = %v", err)
+	}
+
+	want := []string{
+		"v1.2.3 has no GitHub release, so this says only what press would push once it is.",
+		"Nothing kept fits v1.2.3, as " + elsewhere + ", the commit built, isn't under v1.2.3: publishing builds it again, and the tap would be told that build's sums.",
+	}
+	if got := lines(said); !slices.Equal(got[:2], want) || !slices.Contains(got, `    +    sha256 "<sha256>"`) {
+		t.Errorf("Tap() under --dry-run said\n%s\nwant first\n%s\nthen the formula, its sums unknown", strings.Join(got, "\n"), strings.Join(want, "\n"))
+	}
+	if len(pushes(m)) != 0 {
+		t.Errorf("Tap() under --dry-run pushed %d times, want none", len(pushes(m)))
 	}
 }

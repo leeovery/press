@@ -81,7 +81,7 @@ func buildAgain(ctx context.Context, j *job.Job, why string, rebuild job.StepFun
 		return false, err
 	}
 	if again != "" {
-		return false, failure.Fail(fmt.Sprintf("what press built again of %s doesn't fit it either, as %s", j.Tag, again), "")
+		return false, failure.Fail(fmt.Sprintf("what press built again of %s doesn't fit it either, as %s", j.Tag, again), j.TagMoved())
 	}
 	return true, nil
 }

@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/leeovery/press/internal/archive"
@@ -129,20 +130,19 @@ func (u uploader) published(ctx context.Context, s served) error {
 
 // served is the release the tag's GitHub release serves, as the tap is
 // told of it, read as published reads it: refused, before anything's
-// downloaded, where it doesn't serve every file github-release uploads,
-// whole.
+// downloaded, where an upload never finished, or it doesn't serve every
+// file github-release uploads.
 func (u uploader) served(ctx context.Context) (job.Published, error) {
 	j := u.j
 	listed, err := u.gh.Assets(ctx, j.Tag)
 	if err != nil {
 		return job.Published{}, err
 	}
+	if err := u.ensureFinished(listed); err != nil {
+		return job.Published{}, err
+	}
 	if missing := u.unserved(listed); len(missing) > 0 {
-		out := j.Project.Outputs.Tap()
-		return job.Published{}, failure.Fail(
-			fmt.Sprintf("%s doesn't serve %s, so the tap isn't told: the %s would point at files GitHub doesn't have", j.Tag, strings.Join(missing, ", "), out.Kind),
-			publishing(j),
-		)
+		return job.Published{}, u.notServed(missing)
 	}
 	s, err := u.read(ctx, listed)
 	if err != nil {
@@ -160,15 +160,28 @@ func (u uploader) served(ctx context.Context) (job.Published, error) {
 }
 
 // unserved are the files github-release uploads that listed, what the
-// release lists, doesn't hold uploaded.
+// release lists, doesn't hold.
 func (u uploader) unserved(listed map[string]github.Asset) []string {
 	var missing []string
 	for _, name := range u.files() {
-		if a, on := listed[name]; !on || !a.Uploaded() {
+		if _, on := listed[name]; !on {
 			missing = append(missing, name)
 		}
 	}
 	return missing
+}
+
+// notServed refuses a release missing files github-release uploads: an
+// archive, which the formula or cask would point at, or the checksums
+// alone, which leave the upload unfinished.
+func (u uploader) notServed(missing []string) error {
+	j := u.j
+	archives := archiveNames(j)
+	what := fmt.Sprintf("%s doesn't serve %s, so its upload is unfinished, and the tap isn't told", j.Tag, strings.Join(missing, ", "))
+	if slices.ContainsFunc(missing, func(name string) bool { return slices.Contains(archives, name) }) {
+		what = fmt.Sprintf("%s doesn't serve %s, so the tap isn't told: the %s would point at files GitHub doesn't have", j.Tag, strings.Join(missing, ", "), j.Project.Outputs.Tap().Kind)
+	}
+	return failure.Fail(what, publishing(j))
 }
 
 // checkServed refuses s, what the release serves of every file, where its

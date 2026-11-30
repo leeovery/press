@@ -39,8 +39,8 @@ func realTables() tables { return tables{steps: Steps, checks: Checks} }
 func Check(ctx context.Context, j *job.Job) error { return realTables().check(ctx, j) }
 
 // Run runs the workflow name of the project's process, its blocks in order,
-// checking quietly first what they need: for a workflow that builds, which
-// runs before the tag, what every workflow of the process needs, so what
+// checking quietly first what they need: for the build workflow, the last
+// command before the tag, what every workflow of the process needs, so what
 // publishes after the tag is checked before it too; for any other, what its
 // own blocks need.
 func Run(ctx context.Context, j *job.Job, name string) error { return realTables().run(ctx, j, name) }
@@ -128,7 +128,7 @@ func (t tables) run(ctx context.Context, j *job.Job, name string) error {
 		return err
 	}
 	if w.Builds() {
-		return t.building(ctx, j, w.Blocks, j.Process.Blocks(j.Project.Route()))
+		return t.building(ctx, j, w.Blocks, checkedBefore(j.Process, w, j.Project.Route()))
 	}
 	if err := runChecks(ctx, j, t.checks(ScopeOf(j.Project, w.Blocks)), quiet); err != nil {
 		return err
@@ -144,6 +144,18 @@ func (t tables) run(ctx context.Context, j *job.Job, name string) error {
 		}
 	}
 	return nil
+}
+
+// checkedBefore are the blocks whose needs are checked before w, a workflow
+// of proc that builds, runs: every workflow's, where w is the build
+// workflow, which runs before the tag, and the release's publishing after
+// it; else w's own, as a workflow that builds and keeps nothing releases
+// nothing.
+func checkedBefore(proc process.Process, w process.Workflow, route config.Route) []config.Block {
+	if bw, ok := proc.BuildWorkflow(); ok && bw.Name == w.Name {
+		return proc.Blocks(route)
+	}
+	return w.Blocks
 }
 
 // runnable readies j to run the workflow name of its project's process:

@@ -376,7 +376,8 @@ func TestUpload_ARebuildThatDoesntFitTheTagIsRefusedUploadingNothing(t *testing.
 
 	err := release.Upload(t.Context(), j, rb.rebuild)
 
-	refused(t, err, "what press built again of v1.2.3 doesn't fit it either, as "+elsewhere+", the commit built, isn't under v1.2.3", "")
+	refused(t, err, "what press built again of v1.2.3 doesn't fit it either, as "+elsewhere+", the commit built, isn't under v1.2.3",
+		"check v1.2.3 still names the commit to release (git show -s v1.2.3), as it may have moved while press built it; then press run publish 1.2.3, run again, builds it again")
 	if rb.ran != 1 || len(uploaded(m)) != 0 {
 		t.Errorf("Upload() built again %d times, then uploaded %q; want once, then nothing", rb.ran, uploaded(m))
 	}
@@ -558,7 +559,13 @@ func TestGitHubRelease_RefusesARemoteNotOnGitHub(t *testing.T) {
 		{
 			name:   "another host",
 			origin: "https://token@gitlab.example.com/example/kit.git",
-			what:   "origin is https://gitlab.example.com/example/kit.git, which names no repository on GitHub, so press can't tell which the release is in",
+			what:   "press publishes to GitHub; origin is https://gitlab.example.com/example/kit.git",
+			fix:    "point origin at the project's GitHub repository, as git remote set-url origin git@github.com:<owner>/<name>.git",
+		},
+		{
+			name:   "an ssh host alias",
+			origin: "git@github-work:example/kit.git",
+			what:   "origin is git@github-work:example/kit.git, which names no repository on GitHub, so press can't tell which the release is in",
 			fix:    "give origin as GitHub's own URL, not an ssh host alias, as git remote set-url origin git@github.com:<owner>/<name>.git",
 		},
 		{

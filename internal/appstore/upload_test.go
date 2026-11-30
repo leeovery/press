@@ -940,6 +940,28 @@ func TestUpload_AV2TagThatDoesntFitIsBuiltAgainInAWorktree(t *testing.T) {
 	})
 }
 
+func TestUpload_ABuildMadeAgainThatDoesntFitIsRefusedSendingNothing(t *testing.T) {
+	t.Parallel()
+	m, s := newMac(t, ferry)
+	m.Repo.Tags["v1.2.3"] = fakemac.Commit
+	j, _ := newJob(t, m, s, nil)
+	use(t, j, ferry)
+	j.Version, j.Tag, j.Command = "1.2.3", "v1.2.3", "run publish"
+	built := 0
+
+	err := appstore.Upload(t.Context(), j, func(context.Context, *job.Job) error {
+		built++
+		return nil
+	})
+
+	refusedWith(t, err,
+		"what press built again of v1.2.3 doesn't fit it either, as "+j.Work.Kept("1.2.3")+" has no Ferry.xcarchive",
+		"check v1.2.3 still names the commit to release (git show -s v1.2.3), as it may have moved while press built it; then press run publish 1.2.3, run again, builds it again")
+	if built != 1 || len(m.Xcode.Uploads) != 0 || len(s.Paths()) != 0 {
+		t.Errorf("Upload() built again %d times, then uploaded %+v, asking %q; want once, then nothing sent or asked", built, m.Xcode.Uploads, s.Paths())
+	}
+}
+
 func TestToken_NeverReachesTheLog(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
