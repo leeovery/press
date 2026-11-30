@@ -7,7 +7,7 @@ no other tool to set up.
 
 ## Try it
 
-In App Store Connect, open Users and Access, then Integrations, and make a team key with Admin
+In App Store Connect, open Users and Access, then Integrations. Make a team key there with Admin
 access. Download its `.p8` file, and note the key ID and the issuer ID the page shows.
 
 ```bash
@@ -37,7 +37,8 @@ Then check the key signs in:
 press check
 ```
 
-Outside a project, or in a Developer ID project, `press check` prints this line among others:
+Outside a project, or in a Developer ID project that notarises, `press check` prints this line
+among others:
 
 ```text
 the Mac
@@ -51,7 +52,7 @@ In an App Store project, it prints `App Store key` and
 
 - press reads the key from `~/.appstoreconnect/private_keys/AuthKey_ABC123DEFG.p8`, named by the key ID, unless `key` names another file.
 - `press notarise` hands notarytool the key file, the key ID and the issuer, so you never run `notarytool store-credentials`.
-- In an App Store project, Xcode archives, exports and uploads with the same key. Xcode uses it to update the provisioning profile and to sign in the cloud.
+- In an App Store project, Xcode signs in with the same key to update the provisioning profile, sign in the cloud and upload.
 - press asks App Store Connect itself to find the app by bundle ID, and to follow Apple's processing of each upload.
 - press makes a new sign-in token from the key whenever it needs one, so there's nothing to log in to or refresh.
 - `press check` proves the key signs in before a release needs it: through notarytool, or in an App Store project through App Store Connect.
@@ -69,7 +70,7 @@ In an App Store project, it prints `App Store key` and
 |---|---|
 | `key_id` | The key ID: 10 capital letters and digits |
 | `issuer` | The issuer ID: a lower-case UUID |
-| `key` | The `.p8` file, if it's not in the usual place |
+| `key` | The `.p8` file elsewhere: absolute, or from `~/` |
 
 - [`account.toml`](reference/account-toml.md): every key
 - [`press notarise`](commands/notarise.md) and [`press testflight`](commands/testflight.md): what each sends
