@@ -21,7 +21,8 @@ press check
 | `APPLE_SIGNING_PASSWORD` | The signing keychain password |
 | `HOME` | Your home folder, which `~/` in a config path stands for |
 | `PATH` | Where press finds the tools it runs |
-| `TMPDIR` | Where press makes its scratch folders |
+| `TMPDIR` | Where press makes some scratch folders |
+| `HTTPS_PROXY`, `HTTP_PROXY`, `NO_PROXY` | The proxy for App Store Connect |
 
 `PRESS_CONFIG_DIR` may start with `~/`. press reads `account.toml`, `machine.toml` and
 `processes.toml` from that folder.
@@ -30,8 +31,13 @@ press check
 [`machine.toml`](machine-toml.md) names another. press tries the variable first, then the
 password file. It keeps the variable out of every command it runs.
 
+`TMPDIR` holds the scratch folders of `press check`, the Gatekeeper check and the TestFlight
+upload. A build uses the work folder instead. press talks to the App Store Connect API itself,
+through the proxy those variables name, in upper or lower case.
+
 press reads no other variable. The version comes only from the command line, and press reads
-no variable a release tool sets.
+no variable a release tool sets. `github-release` runs `gh`, which uses its own login, or
+`GH_TOKEN` from the environment press passes on.
 
 ## Variables press sets
 
@@ -44,11 +50,13 @@ changes of their own:
 | A `kind = "go"` build | Also sets `GOOS`, `GOARCH` and `CGO_ENABLED` |
 | xcodebuild | Puts `/usr/bin`, `/bin`, `/usr/sbin` and `/sbin` first on `PATH` |
 | git | Sets `LC_ALL=C`, so press reads git's words in English |
-| git, on the tap clone | Keeps out `GIT_*`, but those that reach the remote |
+| git, on the tap clone | Keeps out `GIT_*`, except those that reach the remote |
+| tar | Sets `COPYFILE_DISABLE=1`, so no `._` files reach an archive |
 | The binary, run for its version | Only `PATH=/usr/bin:/bin` and a scratch `HOME` |
 
 A go build also empties `GOEXPERIMENT`, `GOAMD64`, `GOARM64` and `GOFIPS140`, so the Mac's own Go
-settings don't shape the release. press refuses to build if `go env -w` set `GOFLAGS` or any of these.
+settings don't shape the release. press refuses to build if `go env -w` set `GOFLAGS`, or any of
+these to other than its default.
 
 On the tap clone, git still inherits the variables that shape how it reaches the remote. These
 include `GIT_SSH_COMMAND` and `GIT_ASKPASS`, and those that start `GIT_CONFIG_`, `GIT_SSL_` or

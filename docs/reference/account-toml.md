@@ -46,8 +46,9 @@ the key. A string, when given, can't be empty. A path is absolute, or starts wit
 archives for it.
 
 `developer_id` and `development` each name a kind of identity. The kind is the text before the
-`:` in the identity name, as in `Developer ID Application: Acme Ltd (A1B2C3D4E5)`. The signing keychain must hold exactly
-one valid identity of each kind press signs with, and it must be of `team`.
+`:` in the identity name, as in `Developer ID Application: Acme Ltd (A1B2C3D4E5)`. The signing
+keychain must hold exactly one valid identity of each kind press signs with, and it must be of
+`team`.
 
 ## App Store Connect keys
 
@@ -80,13 +81,13 @@ this key.
 - an absolute path
 
 The last part of the URL, less `.git`, names the clone press keeps of the tap in the cache. That
-part takes only letters, digits, `.`, `_` and `-`. press pushes as this Mac's git user, with the keys git
-already uses. A user and password in an `https` URL never show in what press prints.
+part takes only letters, digits, `.`, `_` and `-`. press pushes as this Mac's git user, with
+the keys git already uses. A user and password in an `https` URL never show in what press prints.
 
 `formula` and `cask` are paths inside the tap, with no `..` or glob. Each holds `{token}` once,
 where the project's token goes, and the two can't name one file. A project with
-`[output.formula]` or `[output.cask]` needs `[tap]`. Without it, `press check` and the tap block
-refuse the project.
+`[output.formula]` or `[output.cask]` needs `[tap]`. Without it, press refuses the project at
+`press check`, at `press run prepare`, and when the tap block runs.
 
 ## Related
 

@@ -43,7 +43,7 @@ names the key. A string, when given, can't be empty.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `schema` | integer | required | `2` |
+| `schema` | integer | none: schema 1 | `2` |
 | `name` | string | required | Names the project |
 | `process` | string | none | A process in `processes.toml` |
 | `[workflows]` | table | none | The project's own process |
@@ -52,7 +52,8 @@ names the key. A string, when given, can't be empty.
 | `worktree_include` | list of strings | none | Untracked files the build needs |
 
 `name` takes letters, digits, `.`, `_` and `-`, starting with a letter or digit. It can't be
-`taps`, the folder in the cache that holds press's clones of the taps. The name names:
+`taps`, in any case, because that folder in the cache holds press's clones of the taps. The name
+names:
 
 - the project's folder in the cache, and the project's logs;
 - the binary the project builds;
@@ -92,15 +93,16 @@ A tag may change a whole path freely since the build. It may change a line only 
 release's version. Other rules for the list:
 
 - Each path is inside the repository and listed once, with no `..`, glob or backslash.
-- A folder may end in `/`, and then counts with all it holds. A line names a file, never a folder.
+- A folder counts with all it holds, written with or without a `/` at the end. A line names a
+  file, never a folder.
 - A file with a line can't sit inside a folder listed whole.
 - `.press.toml` can't be listed, because a change to it changes what's built.
 
 ## Apps and their parts
 
 ```toml
-# In .press.toml, with schema, name and
-# [package], left out here
+# In .press.toml: schema, name and
+# [package] are left out here
 [[app]]
 path = "Widget.app"
 identifier = "com.acme.widget"
@@ -131,7 +133,8 @@ An app with `embed` ships only inside the binary. press signs it as it builds it
 into the worktree at the `embed` path before the binary builds. `embed` is a path in the
 repository.
 
-Each `[[app.inside]]` is a part of the app, signed in the order listed, deepest first:
+Each `[[app.inside]]` is a part of the app. press signs the parts in the order listed and doesn't
+sort them, so list the deepest first:
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
@@ -158,12 +161,12 @@ Each `[[app.inside]]` is a part of the app, signed in the order listed, deepest 
 each once. press signs and notarises only the `darwin` binaries. The build writes the binary at
 `{out}`, a file named after `name`.
 
-`version` may hold `{version}`. press runs the binary built for this Mac's chip with
-`version_flags`, which it splits as a shell splits words. The binary must print `version`, filled
-with the release's version.
+`version` may hold `{version}`. If a target is `darwin` on the chip of this Mac, press runs that
+binary with `version_flags`. It splits the flags into words as a shell would, with nothing
+expanded. The binary must print `version`, filled with the release's version.
 
 `tags` lists exactly the build tags the binary's build info must show. `tags` and `cgo` are for
-`kind = "go"` only, and press refuses either with `kind = "other"`.
+`kind = "go"` only: with `kind = "other"`, press refuses `tags`, or `cgo = true`.
 
 ## Build placeholders
 
@@ -178,7 +181,8 @@ press fills these in a build command, each quoted as one shell word:
 | `{team}` | The team ID in `account.toml` | `build` of both |
 | `{os}`, `{arch}` | The target, such as `darwin` and `arm64` | `[binary] build` |
 
-press refuses any other `{name}` in a build command. Each command runs with `sh -c` in the
+press refuses any other text in braces in a build command, including a shell's `${VAR}`: write
+`$VAR`. Each command runs with `sh -c` in the
 worktree. [Environment](environment.md) lists the variables press sets for it.
 
 ## Package keys
@@ -208,8 +212,10 @@ archive gets a `.sha256` file of its own, which press keeps but never uploads.
 | `template` | string | `packaging/homebrew/<token>.rb` | The file press fills |
 
 A token takes lower-case letters, digits and `-`, starting with a letter or digit. If `name`
-holds a capital, such as `Widget`, give `token`. `template` is a path in the repository, read
-from the commit built.
+holds a capital, a `.` or a `_`, such as `Widget`, give `token`.
+
+`template` is a path in the repository. The file must be in the commit built, holding the
+placeholders press fills. [Homebrew](../homebrew.md) shows one.
 
 | Output | Needs |
 |---|---|
@@ -252,7 +258,7 @@ internal_only = true
 Each of `[xcode]` and `[output.testflight]` needs the other. press refuses
 `[output.mac_app_store]`: the Mac App Store isn't supported yet.
 
-## One route a project
+## Developer ID or App Store
 
 A project is a Developer ID project or an App Store project, never both:
 
@@ -285,11 +291,20 @@ still reads it, so an old tag builds again:
 - An App Store project writes `[appstore]`, which holds `project`, `scheme` and
   `internal_only`. press archives it in your checkout rather than a worktree.
 
-To move a project to schema 2, add `schema = 2` and a process, and rewrite those tables as this
-page shows.
+To move a project to schema 2:
+
+- Add `schema = 2` at the top.
+- Add `kind = "go"` to `[binary]`, where schema 2 requires it.
+- Turn `[tap]` into `[output.formula]` or `[output.cask]`. Commit its template at
+  `packaging/homebrew/<token>.rb`, because schema 2 fills a template rather than the tap's file.
+- Make each `entitlements` and `embed` a path in the repository.
+- Turn `[appstore]` into `[xcode]` and `[output.testflight]`.
+- To use `press run`, add `process` or `[workflows]`. Without either, each block still runs
+  alone.
 
 ## Related
 
 - [Configuration](../configuration.md)
 - [`processes.toml`](processes-toml.md)
 - [`account.toml`](account-toml.md)
+- [Homebrew: your tap updated on every release](../homebrew.md)

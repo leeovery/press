@@ -18,7 +18,7 @@ cache = "~/Library/Caches/press"
 logs = "~/Library/Logs/press"
 
 [fixes]
-signing = "Run kc-setup from the team wiki."
+signing = "Ask IT to reissue the signing keychain."
 ```
 
 Every value here but `password_file` and `[fixes]` is the default.
@@ -68,8 +68,11 @@ Each run writes a log beside what it says on screen:
 
 | Run | Log |
 |---|---|
-| A release | `widget-1.4.0.log`, shared by every command of that release |
+| Given a version | `widget-1.4.0.log`, shared by every command given `1.4.0` |
 | Any other | `widget-sign-20261130-143205.log`, the command and its start time |
+
+A command given a version, `press check 1.4.0` among them, writes the log named for that
+version. Outside a project, the name starts `press-` in place of the project name.
 
 press prunes a log, and a kept release, once it's over 30 days old.
 

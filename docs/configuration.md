@@ -59,8 +59,9 @@ The refusal names the file and the key:
 press: /Users/someone/widget/.press.toml: unknown key binary.target
 ```
 
-Each file must say `schema = 2` at its top. A `.press.toml` with no `schema` is schema 1, the
-older layout, which [`.press.toml`](reference/press-toml.md) covers in a short section.
+`account.toml`, `machine.toml` and `processes.toml` must say `schema = 2` at the top. A
+`.press.toml` says it too. One with no `schema` is schema 1, the older layout, which
+[`.press.toml`](reference/press-toml.md) covers in a short section.
 
 ## Reference
 
