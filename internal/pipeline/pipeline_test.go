@@ -349,7 +349,7 @@ func TestPrepare_BuildsTheCommitWhoseConfigItRead(t *testing.T) {
 
 	err := pipeline.WithTables(inTree, moveHead).Prepare(t.Context(), j)
 
-	refusedWith(t, err, "HEAD moved from "+fakemac.Commit+", the commit this release builds, to "+moved+", which mint would tag unbuilt", "release again")
+	refusedWith(t, err, "HEAD moved from "+fakemac.Commit+", the commit this release builds, to "+moved+", so the tag would name a commit press didn't build", "release again")
 	if j.Commit != fakemac.Commit || j.Project.Name != "kit" || len(r.ran) != 0 {
 		t.Errorf("Prepare() with HEAD moved = commit %s, config %s, ran %q, want the commit whose config it read, %s, refused unbuilt", j.Commit, j.Project.Name, r.ran, fakemac.Commit)
 	}

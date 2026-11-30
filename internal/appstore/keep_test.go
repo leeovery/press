@@ -102,13 +102,13 @@ func TestKeep_AHeadBuildIsKeptOnlyWhileHEADIsWhatItBuilt(t *testing.T) {
 			change: func(m *fakemac.Mac) {
 				m.Repo.Head = m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), m.Repo.Commits[fakemac.Commit])
 			},
-			wantWhat: "HEAD moved from " + fakemac.Commit + ", the commit this release builds, to " + strings.Repeat("b", 40) + ", which mint would tag unbuilt",
+			wantWhat: "HEAD moved from " + fakemac.Commit + ", the commit this release builds, to " + strings.Repeat("b", 40) + ", so the tag would name a commit press didn't build",
 			wantFix:  "release again",
 		},
 		{
 			name:     "the checkout changed",
 			change:   func(m *fakemac.Mac) { m.Repo.Dirty = true },
-			wantWhat: "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt",
+			wantWhat: "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build",
 			wantFix:  "undo, remove or commit them, or have git ignore them, then release again",
 		},
 	}

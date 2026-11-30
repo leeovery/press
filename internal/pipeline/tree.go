@@ -26,9 +26,9 @@ import (
 // inTree is build run on a fresh work folder holding j.Commit, the commit
 // whose config j has: a worktree of it, given the checkout's
 // worktree_include files, or, for a schema 1 App Store project, the
-// checkout itself. A build of HEAD refuses a checkout mint wouldn't tag as
-// built, before and after: an include git doesn't ignore is said as such
-// first, as it's an untracked file too.
+// checkout itself. A build of HEAD refuses a checkout whose tag wouldn't be
+// what's built, before and after: an include git doesn't ignore is said as
+// such first, as it's an untracked file too.
 func inTree(build job.StepFunc) job.StepFunc {
 	return func(ctx context.Context, j *job.Job) error {
 		if err := refuseTree(ctx, j); err != nil {
@@ -56,7 +56,7 @@ func (e beforeSetUpError) Unwrap() error { return e.error }
 
 // refuseTree refuses a build of j before anything of its own is in the work
 // folder: an App Store project's of a ref, an include the build can't have,
-// or, for a build of HEAD, a checkout mint wouldn't tag as built.
+// or, for a build of HEAD, a checkout whose tag wouldn't be what's built.
 func refuseTree(ctx context.Context, j *job.Job) error {
 	p, head := j.Project, j.Ref == ""
 	if p.BuildInCheckout && !head {
@@ -110,9 +110,10 @@ func setUp(ctx context.Context, j *job.Job) error {
 	return w.Save(state)
 }
 
-// checkCheckout refuses a checkout whose HEAD isn't what mint is to tag: one
-// with changes, or whose tag is made already. An App Store project's tag
-// made at HEAD is a release built again. It says how the checkout stands.
+// checkCheckout refuses a checkout whose HEAD isn't what the release tool is
+// to tag: one with changes beyond the bookkeeping, or whose tag is made
+// already. An App Store project's tag made at HEAD is a release built
+// again. It says how the checkout stands.
 func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 	clean, err := j.Repo.Clean(ctx)
 	if err != nil {

@@ -576,7 +576,7 @@ func TestTree_HeadMovingDuringTheBuildFails(t *testing.T) {
 		return nil
 	})(t.Context(), j)
 
-	refusedWith(t, err, "HEAD moved from "+fakemac.Commit+", the commit this release builds, to "+moved+", which mint would tag unbuilt", "release again")
+	refusedWith(t, err, "HEAD moved from "+fakemac.Commit+", the commit this release builds, to "+moved+", so the tag would name a commit press didn't build", "release again")
 }
 
 func TestTree_TheCheckoutChangingDuringTheBuildFails(t *testing.T) {
@@ -600,7 +600,7 @@ func TestTree_TheCheckoutChangingDuringTheBuildFails(t *testing.T) {
 				return nil
 			})(t.Context(), j)
 
-			refusedWith(t, err, "the checkout changed during the release of aaaaaaa: mint would commit those changes into the tag unbuilt", "undo, remove or commit them, or have git ignore them, then release again")
+			refusedWith(t, err, "the checkout changed during the release of aaaaaaa: the tag would hold changes press didn't build", "undo, remove or commit them, or have git ignore them, then release again")
 		})
 	}
 }

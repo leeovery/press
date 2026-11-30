@@ -181,7 +181,8 @@ func tagList(tags []string) string {
 }
 
 // checkStamp refuses a go binary go didn't stamp as built from commit with
-// nothing changed beside it, which mint would tag as what was built.
+// nothing changed beside it, which the release tool would tag as what was
+// built.
 func checkStamp(path string, info gobuild.Info, commit string) error {
 	switch {
 	case info.Revision == "":
