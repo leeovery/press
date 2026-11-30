@@ -467,5 +467,5 @@ func TestUpload_ACommitGoneOnceUploadedSaysTheReleaseIsUploaded(t *testing.T) {
 	err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
 	kept := j.Work.Kept("1.2.3")
-	refused(t, err, "the release is uploaded, but the tap isn't told: read the commit kept with the release: open "+kept+"/commit: no such file or directory", "run press tap 1.2.3")
+	refused(t, err, "the release is uploaded, but the tap isn't told: read the commit kept with the release: open "+kept+"/commit: no such file or directory", "press tap 1.2.3, run again, tells the tap")
 }

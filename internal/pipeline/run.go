@@ -130,16 +130,51 @@ func (t tables) run(ctx context.Context, j *job.Job, name string) error {
 	if w.Builds() {
 		return t.building(ctx, j, w.Blocks, checkedBefore(j.Process, w, j.Project.Route()))
 	}
+	return t.notBuilding(ctx, j, w)
+}
+
+// notBuilding runs w, a workflow that doesn't build, having checked quietly
+// what its blocks need: those on what's built first, holding the work
+// folder across them; then the publishing ones, on the tag's config,
+// holding none.
+func (t tables) notBuilding(ctx context.Context, j *job.Job, w process.Workflow) error {
 	if err := runChecks(ctx, j, t.checks(ScopeOf(j.Project, w.Blocks)), quiet); err != nil {
 		return err
 	}
-	for i, b := range w.Blocks {
-		if i > 0 && process.Publishes(b) && !process.Publishes(w.Blocks[i-1]) {
-			if err := useTagConfig(ctx, j, "the build's"); err != nil {
-				return err
-			}
+	at := slices.IndexFunc(w.Blocks, process.Publishes)
+	if at < 0 {
+		return t.holding(ctx, j, w.Blocks)
+	}
+	if at > 0 {
+		if err := t.holding(ctx, j, w.Blocks[:at]); err != nil {
+			return err
 		}
+		if err := useTagConfigFor(ctx, j, w, "the build's"); err != nil {
+			return err
+		}
+	}
+	for _, b := range w.Blocks[at:] {
 		if err := t.step(ctx, j, b); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// holding runs blocks, which work on what's built, holding the work folder
+// across them, so no other press takes it between one and the next.
+func (t tables) holding(ctx context.Context, j *job.Job, blocks []config.Block) error {
+	release, err := j.Work.Take(j.Holds, j.PID, j.Alive, j.Log.Say)
+	if err != nil {
+		return err
+	}
+	defer release()
+	for _, b := range blocks {
+		s, err := t.stepOf(b)
+		if err == nil {
+			err = s.Run(ctx, j)
+		}
+		if err != nil {
 			return err
 		}
 	}
@@ -195,7 +230,7 @@ func runnable(ctx context.Context, j *job.Job, name string) (process.Workflow, e
 	case w.Builds():
 		j.Commit = commit
 	case w.PublishesAlone():
-		err = useTagConfig(ctx, j, "HEAD's")
+		err = useTagConfigFor(ctx, j, w, "HEAD's")
 	default:
 		err = builtVersion(j)
 	}
@@ -209,9 +244,14 @@ func runnable(ctx context.Context, j *job.Job, name string) (process.Workflow, e
 // schema 1, or schema 2 naming no process and writing no workflows.
 func processOf(p config.Project, ps config.Processes) (process.Process, error) {
 	if p.Schema == 1 {
+		first := config.BlockBuild
+		if p.Route() == config.RouteAppStore {
+			first = config.BlockArchive
+		}
 		return process.Process{}, &failure.Error{
 			Kind: failure.KindConfig,
 			What: p.Source + " is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)",
+			Fix:  fmt.Sprintf("move it to schema 2, naming a process or writing [workflows]; or run its blocks alone, from press %s <version>", first),
 		}
 	}
 	proc, err := process.Resolve(p, ps)
@@ -405,7 +445,11 @@ func ensureOnRoute(p config.Project, b config.Block) error {
 	if b == config.BlockArchive {
 		return failure.Fail(isFor, "press build builds a Developer ID project")
 	}
-	return failure.Fail(isFor, "press github-release and press tap ship a Developer ID project")
+	said := commands(publishedBy(p))
+	if len(said) == 1 {
+		return failure.Fail(isFor, said[0]+" publishes "+p.Name)
+	}
+	return failure.Fail(isFor, strings.Join(said, " and ")+" publish "+p.Name)
 }
 
 // notOnAppStore is the refusal of b on an App Store project, saying the App
@@ -585,6 +629,56 @@ func useTagConfig(ctx context.Context, j *job.Job, whose string) error {
 	return nil
 }
 
+// useTagConfigFor has j use the config of j.Tag, as useTagConfig does,
+// to run w's publishing blocks, refused where that config doesn't take w as
+// the one whose names did: as a tag's that ships no formula or cask, where w
+// holds tap. Nothing is published then: the publishing blocks its outputs
+// use, alone, publish it.
+func useTagConfigFor(ctx context.Context, j *job.Job, w process.Workflow, whose string) error {
+	if err := useTagConfig(ctx, j, whose); err != nil {
+		return err
+	}
+	if err := j.Process.Check(w, j.Project); err != nil {
+		return failure.Fail(
+			fmt.Sprintf("press can't publish %s with %s, as %s's .press.toml doesn't take it: %s", j.Tag, w.Name, j.Tag, err),
+			publishesAlone(j.Project, j.Version),
+		)
+	}
+	return nil
+}
+
+// publishedBy are the publishing blocks p's outputs use, in their order:
+// testflight, for an App Store project; github-release, then tap where it
+// ships a formula or cask, for any other.
+func publishedBy(p config.Project) []config.Block {
+	switch {
+	case p.Route() == config.RouteAppStore:
+		return []config.Block{config.BlockTestFlight}
+	case p.Outputs.Tap() == nil:
+		return []config.Block{config.BlockGitHubRelease}
+	}
+	return []config.Block{config.BlockGitHubRelease, config.BlockTap}
+}
+
+// commands are blocks, each as press runs it, given args.
+func commands(blocks []config.Block, args ...string) []string {
+	said := make([]string, len(blocks))
+	for i, b := range blocks {
+		said[i] = strings.Join(append([]string{"press", string(b)}, args...), " ")
+	}
+	return said
+}
+
+// publishesAlone is the fix that publishes p's release of v with the
+// publishing blocks its outputs use, each alone, in turn.
+func publishesAlone(p config.Project, v string) string {
+	said := commands(publishedBy(p), v)
+	if len(said) == 1 {
+		return said[0] + " publishes it"
+	}
+	return strings.Join(said, ", then ") + ", publish it"
+}
+
 // tagConfig is the commit j.Tag names, resolved once, and the .press.toml
 // it holds: no commit where there's no tag, or it holds none.
 func tagConfig(ctx context.Context, j *job.Job) (commit, text string, err error) {
@@ -605,10 +699,9 @@ func tagConfig(ctx context.Context, j *job.Job) (commit, text string, err error)
 // rebuild builds j's tag again, from j.Commit, the tag's commit whose
 // config j has, with the build workflow of j's process: the process says
 // how this Mac releases now, the tag what the release is. With no commit
-// it's refused, saying why: the release has no tag, the tag isn't made, or
-// it holds no .press.toml, as the Python press refused it, as HEAD's config
-// isn't the one the release was built with. A project with no build
-// workflow is refused too.
+// it's refused, saying why: the tag isn't made, or it holds no .press.toml,
+// as the Python press refused it, as HEAD's config isn't the one the
+// release was built with. A project with no build workflow is refused too.
 func (t tables) rebuild(ctx context.Context, j *job.Job) error {
 	if j.Commit == "" {
 		return cantRebuild(ctx, j)
@@ -629,10 +722,8 @@ func cantRebuild(ctx context.Context, j *job.Job) error {
 	switch {
 	case err != nil:
 		return err
-	case j.Tag == "":
-		return failure.Fail("the release has no tag, so press can't build it again", "name the release, as "+j.Said("<version>")+", so press knows its tag")
 	case !tagged:
-		return failure.Fail("there's no tag "+j.Tag+", so press can't build the release again", "name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag")
+		return j.Untagged()
 	}
 	return failure.Fail(j.Tag+" has no .press.toml, so press can't build it again: HEAD's isn't the config it was released with", "")
 }

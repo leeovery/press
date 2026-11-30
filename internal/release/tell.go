@@ -89,7 +89,7 @@ func toTell(ctx context.Context, j *job.Job) (job.Published, error) {
 	case j.DryRun:
 		return u.toUpload(ctx, s)
 	case s == standingUntagged:
-		return job.Published{}, failure.Fail("no tag "+j.Tag+": the tap is told of a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged")
+		return job.Published{}, j.Untagged()
 	}
 	return job.Published{}, u.ensureReleased(s)
 }
@@ -172,7 +172,7 @@ func tellOnce(ctx context.Context, j *job.Job, out config.TapOutput, r job.Publi
 // finishes the release, but where err's fix says how. An interrupt stays
 // one.
 func untold(j *job.Job, err error) error {
-	kind, what, fix := failure.KindFailed, err.Error(), uploadAgain(j)
+	kind, what, fix := failure.KindFailed, err.Error(), tellAgain(j)
 	if e, ok := errors.AsType[*failure.Error](err); ok {
 		kind = e.Kind
 		switch {
@@ -192,9 +192,10 @@ func untold(j *job.Job, err error) error {
 // are, meets again: its fix says how to finish the release.
 var errFinishedByHand = errors.New("the release is finished by hand")
 
-// uploadAgain is the fix that finishes the release of j: the tap, holding
-// the file already, is left as it is.
-func uploadAgain(j *job.Job) string { return "run press tap " + j.Version }
+// tellAgain is the fix that finishes the release of j: press tap, run
+// alone, reads the sums the release serves, and a tap holding the file
+// already is left as it is.
+func tellAgain(j *job.Job) string { return "press tap " + j.Version + ", run again, tells the tap" }
 
 // teller tells the tap of one release.
 type teller struct {

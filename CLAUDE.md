@@ -87,10 +87,10 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
 - `internal/archive`: making the tar.gz and zip archives, reproducibly, and unpacking them.
 - `internal/release`: the `github-release` block (`Upload`): fits, rebuild, upload to the
   repository `origin` names, never replacing a published file, handing what it published on in
-  the job; and the `tap` block (`Tap`): the sums `github-release` published, else the kept
-  release's that fits the tag, its formula or cask pushed through `internal/taprepo`, never
-  dispatched; the version the tap's file holds, never GitHub's latest release, keeps it from
-  going back.
+  the job; and the `tap` block (`Tap`): the sums `github-release` published, else, alone,
+  those of what the tag's GitHub release serves, its formula or cask pushed through
+  `internal/taprepo`, never dispatched; the version the tap's file holds, never GitHub's latest
+  release, keeps it from going back.
 - `internal/tap`: rendering templates, patching schema 1 tap files, the checks Homebrew needs of
   a tap's file, and the version one holds.
 - `internal/github`: gh: the project's releases and their assets, on the repository `origin`

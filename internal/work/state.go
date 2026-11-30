@@ -22,7 +22,7 @@ type State struct {
 	// Version is the version built.
 	Version string
 	// Commit is the commit built; Ref the ref it was given as, HEAD where none
-	// was; Head whether it was HEAD, which mint then tags.
+	// was; Head whether it was HEAD, which a release tool then tags.
 	Commit, Ref string
 	Head        bool
 	// Notarised is the submission Apple accepted of what's built as it's now

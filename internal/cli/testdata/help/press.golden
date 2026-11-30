@@ -5,7 +5,7 @@ Usage:
                                    in a project, that it's ready to release
   press run <workflow> <version> [<ref>] [--dry-run]
                                    run a workflow of the project's process
-  press build [<version> [<ref>]]  build HEAD, or the ref, in a worktree
+  press build <version> [<ref>]    build HEAD, or the ref, in a worktree
   press sign [--dev] [<folder>]    sign what was built, or what's in a folder
   press notarise                   send it to Apple and wait for its verdict
   press staple                     staple the ticket to each app that ships

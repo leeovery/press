@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -50,7 +51,7 @@ func NewRootCommand(verbs Verbs, out io.Writer) *cobra.Command {
 	root.AddCommand(
 		newVersionArgCommand("check", checkHelp, verbs.Check),
 		newRunCommand(verbs.Run),
-		newVersionRefCommand("build", buildHelp, verbs.Build),
+		newVersionRefCommand("build <version> [<ref>]", buildHelp, verbs.Build),
 		newFolderCommand("sign", signHelp, verbs.Sign),
 		newStepCommand("notarise", notariseHelp, verbs.Notarise),
 		newStepCommand("staple", stapleHelp, verbs.Staple),
@@ -58,7 +59,7 @@ func NewRootCommand(verbs Verbs, out io.Writer) *cobra.Command {
 		newStepCommand("package", packageHelp, verbs.Package),
 		newStepCommand("sum", sumHelp, verbs.Sum),
 		newStepCommand("keep", keepHelp, verbs.Keep),
-		newVersionRefCommand("archive", archiveHelp, verbs.Archive),
+		newVersionRefCommand("archive [<version> [<ref>]]", archiveHelp, verbs.Archive),
 		newPublishCommand("github-release", githubReleaseHelp, verbs.GitHubRelease),
 		newPublishCommand("tap", tapHelp, verbs.Tap),
 		newPublishCommand("testflight", testflightHelp, verbs.TestFlight),
@@ -82,11 +83,13 @@ func newVersionArgCommand(name, help string, do verbFunc) *cobra.Command {
 	}
 }
 
-// newVersionRefCommand is a verb taking an optional version, then an
-// optional ref.
-func newVersionRefCommand(name, help string, do verbFunc) *cobra.Command {
+// newVersionRefCommand is a verb taking a version, then an optional ref, as
+// use, its usage, says: the version is the pipeline's to require, so its
+// refusal names the verb.
+func newVersionRefCommand(use, help string, do verbFunc) *cobra.Command {
+	name, _, _ := strings.Cut(use, " ")
 	return &cobra.Command{
-		Use:  name + " [<version> [<ref>]]",
+		Use:  use,
 		Long: help,
 		Args: atMost(2, "press "+name+" takes a version and a ref at most"),
 		RunE: func(cmd *cobra.Command, args []string) error {

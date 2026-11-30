@@ -111,9 +111,17 @@ func (proc Process) runFrom(chain []config.Block, i int) []Workflow {
 
 // Check refuses w, a workflow of proc, where it breaks an order rule for
 // the project p: as HEAD's build workflow may, for a tag's config that asks
-// more of it than HEAD's.
+// more of it than HEAD's, or HEAD's publishing workflow, holding tap, for a
+// tag's config that ships no formula or cask.
 func (proc Process) Check(w Workflow, p config.Project) error {
-	return checker{proc: proc, p: p}.checkWorkflow(w)
+	c := checker{proc: proc, p: p}
+	if err := c.checkWorkflow(w); err != nil {
+		return err
+	}
+	if slices.Contains(w.Blocks, config.BlockTap) && p.Outputs.Tap() == nil {
+		return c.tapWithoutOutput(w)
+	}
+	return nil
 }
 
 // IsZero reports whether proc is no process: the project's config names
@@ -318,13 +326,7 @@ func (c checker) checkTap() error {
 	out := c.p.Outputs.Tap()
 	switch {
 	case i >= 0 && out == nil:
-		key := c.proc.key(c.proc.Workflows[i])
-		give := "give " + c.p.Name + " an [output.formula] or [output.cask]"
-		fix := give + ", or take tap out of " + key
-		if c.proc.Name != "" {
-			fix = c.fix("take tap out of "+key) + "; or " + give
-		}
-		return refuse(fmt.Sprintf("%s: %s holds tap, and %s has no formula or cask for it to push", c.proc.Source, key, c.p.Name), fix)
+		return c.tapWithoutOutput(c.proc.Workflows[i])
 	case i < 0 && out != nil:
 		where := "its own [workflows]"
 		if c.proc.Name != "" {
@@ -339,6 +341,18 @@ func (c checker) checkTap() error {
 		return refuse(fmt.Sprintf("%s ships a %s, and no workflow of %s holds tap to push it", c.p.Source, out.Kind, where), fix)
 	}
 	return nil
+}
+
+// tapWithoutOutput refuses w for holding tap where the project ships no
+// formula or cask for it to push.
+func (c checker) tapWithoutOutput(w Workflow) error {
+	key := c.proc.key(w)
+	give := "give " + c.p.Name + " an [output.formula] or [output.cask]"
+	fix := give + ", or take tap out of " + key
+	if c.proc.Name != "" {
+		fix = c.fix("take tap out of "+key) + "; or " + give
+	}
+	return refuse(fmt.Sprintf("%s: %s holds tap, and %s has no formula or cask for it to push", c.proc.Source, key, c.p.Name), fix)
 }
 
 // fix is edit, a change to the process, as a fix: the project's own lists

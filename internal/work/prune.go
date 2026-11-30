@@ -17,9 +17,8 @@ import (
 const keepFor = 30 * 24 * time.Hour
 
 // PruneKept settles what a keep cut short left aside, then removes the
-// releases kept in home more than 30 days before now, but keep's, and the
-// tap's dispatches kept for releases published elsewhere, saying each
-// through say. A release left aside is put back where nothing else of its
+// releases kept in home more than 30 days before now, but keep's, saying
+// each through say. A release left aside is put back where nothing else of its
 // version is kept, and removed where something is. Only a folder named as a
 // release that names its commit is a kept release: nothing else in home
 // goes.
@@ -58,14 +57,9 @@ func PruneKept(home, keep string, now time.Time, say func(string)) error {
 }
 
 // prunable reports whether the folder at path is one prune removes once
-// it's old: a kept release, or a dispatch kept for a release published
-// elsewhere.
+// it's old: a kept release.
 func prunable(path string) bool {
-	name := filepath.Base(path)
-	if v, served := strings.CutSuffix(name, servedSuffix); served {
-		return version.IsRelease(v)
-	}
-	return version.IsRelease(name) && namesACommit(path)
+	return version.IsRelease(filepath.Base(path)) && namesACommit(path)
 }
 
 // settleAside puts back each release a keep cut short left aside in home,

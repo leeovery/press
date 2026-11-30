@@ -17,7 +17,7 @@ func TestCheck_Versions(t *testing.T) {
 			if err := version.Check(v); err != nil {
 				t.Errorf("Check(%q) = %v, want nil", v, err)
 			}
-			if err := version.Required("prepare", v); err != nil {
+			if err := version.Required("run prepare", v); err != nil {
 				t.Errorf("Required(prepare, %q) = %v, want nil", v, err)
 			}
 		})
@@ -33,8 +33,8 @@ func TestRequired_RefusesNoneOrWhatIsntAVersion(t *testing.T) {
 		wantWhat string
 		wantFix  string
 	}{
-		{name: "none, to prepare", verb: "prepare", in: "", wantWhat: "no version", wantFix: "give it, as press prepare 1.2.3"},
-		{name: "none, to upload", verb: "upload", in: "", wantWhat: "no version", wantFix: "give it, as press upload 1.2.3"},
+		{name: "none, to a workflow", verb: "run prepare", in: "", wantWhat: "no version", wantFix: "give it, as press run prepare 1.2.3"},
+		{name: "none, to a block", verb: "tap", in: "", wantWhat: "no version", wantFix: "give it, as press tap 1.2.3"},
 		{name: "two numbers", verb: "build", in: "1.2", wantWhat: "1.2 isn't a version, as 1.2.3 or 1.2.3-check"},
 		{name: "a tag", verb: "build", in: "v1.2.3", wantWhat: "v1.2.3 isn't a version, as 1.2.3 or 1.2.3-check"},
 		{name: "an empty suffix", verb: "build", in: "1.2.3-", wantWhat: "1.2.3- isn't a version, as 1.2.3 or 1.2.3-check"},
@@ -47,8 +47,8 @@ func TestRequired_RefusesNoneOrWhatIsntAVersion(t *testing.T) {
 			err := version.Required(tt.verb, tt.in)
 
 			e, ok := errors.AsType[*failure.Error](err)
-			if !ok || e.Kind != failure.KindFailed {
-				t.Fatalf("Required(%q, %q) = %v, want a failure", tt.verb, tt.in, err)
+			if !ok || e.Kind != failure.KindUsage {
+				t.Fatalf("Required(%q, %q) = %v, want a usage failure: the version is given on the command line", tt.verb, tt.in, err)
 			}
 			if e.What != tt.wantWhat || e.Fix != tt.wantFix {
 				t.Errorf("Required(%q, %q) = %q, fix %q, want %q, fix %q", tt.verb, tt.in, e.What, e.Fix, tt.wantWhat, tt.wantFix)

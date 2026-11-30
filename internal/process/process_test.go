@@ -404,6 +404,23 @@ func TestCheck_HoldsAWorkflowToTheOrderRulesOfAnotherConfig(t *testing.T) {
 	refused(t, err, source+": workflows.prepare builds, so verify needs staple before it, as viewer ships an app", "add staple to workflows.prepare, before verify")
 }
 
+func TestCheck_HoldsAPublishingWorkflowToTheOutputsOfAnotherConfig(t *testing.T) {
+	t.Parallel()
+	proc, err := process.Resolve(own(tool(), workflow("prepare", prepare...), workflow("publish", publish...)), config.Processes{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := proc.Find("publish")
+
+	if err := proc.Check(w, tool()); err != nil {
+		t.Errorf("Check() of publish against the config it was resolved for = %v, want it passed", err)
+	}
+	err = proc.Check(w, withoutTap(tool()))
+
+	refused(t, err, source+": workflows.publish holds tap, and tool has no formula or cask for it to push",
+		"give tool an [output.formula] or [output.cask], or take tap out of workflows.publish")
+}
+
 func TestBuildWorkflow_NoneWhereNoWorkflowBuildsAndKeeps(t *testing.T) {
 	t.Parallel()
 	proc, err := process.Resolve(withoutTap(own(tool(), workflow("check", "build", "sign", "verify"))), config.Processes{})

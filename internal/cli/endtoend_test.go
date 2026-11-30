@@ -32,8 +32,8 @@ var update = flag.Bool("update", false, "rewrite the golden files in testdata")
 // build's number is 0001010000, and every wait passes at once.
 
 const (
-	// tagCommit is the commit mint tags v1.2.3 at: its bookkeeping, on the
-	// commit press built.
+	// tagCommit is the commit the release tool tags v1.2.3 at: its
+	// bookkeeping, on the commit press built.
 	tagCommit = "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
 	// buildNumber is an App Store build's number in a bubble.
 	buildNumber = "0001010000"
@@ -171,8 +171,8 @@ func indexOf(argvs [][]string, argv ...string) int {
 }
 
 // The goldens in testdata/release are every command a schema 2 release
-// runs: press run prepare 1.2.3, then, once mint tags it, press run publish
-// 1.2.3.
+// runs: press run prepare 1.2.3, then, once the release tool tags it, press
+// run publish 1.2.3.
 
 func TestRun_EachProjectEndToEnd(t *testing.T) {
 	t.Parallel()
@@ -262,6 +262,94 @@ func keptSums(t *testing.T, kept string) func(placeholder string) string {
 	}
 }
 
+func TestRun_ATagPatternHoldingASlashEndToEnd(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		p := projectNamed(t, "kit", 2)
+		p.on(t, b)
+		b.m.Repo.Track(".press.toml", strings.Replace(p.config(t), "name = \"kit\"\n", "name = \"kit\"\ntag = \"release/{version}\"\n", 1))
+		before := b.m.Tap.Tip()
+
+		ran("run prepare 1.2.3")(t, b)
+		b.taggedAs(t, "release/1.2.3")
+		ran("run publish 1.2.3", "tap 1.2.3")(t, b)
+
+		kept := filepath.Join(b.cache(), "kit", "1.2.3")
+		names := []string{"kit_1.2.3_checksums.txt", "kit_1.2.3_darwin_arm64.tar.gz", "kit_1.2.3_darwin_amd64.tar.gz"}
+		if got, want := b.m.Releases.Made["release/1.2.3"], sizes(t, kept, names); !maps.Equal(got, want) {
+			t.Errorf("the GitHub release release/1.2.3 holds %v, want %v", got, want)
+		}
+		if got, _ := b.m.Tap.File("Formula/kit.rb"); got != formula("Kit", "kit", keptSums(t, kept)) {
+			t.Errorf("the tap's Formula/kit.rb holds\n%s\nwant\n%s", got, formula("Kit", "kit", keptSums(t, kept)))
+		}
+		if tip := b.m.Tap.Tip(); tip.Message != "Update kit formula to 1.2.3" || tip.Parent != before.ID {
+			t.Errorf("the tap's tip is %q on %s, want kit's formula pushed onto %s, once", tip.Message, tip.Parent, before.ID)
+		}
+		argvs := b.argvs()
+		for _, line := range []string{
+			"git rev-parse -q --verify refs/tags/release/1.2.3",
+			"gh release view -R example/example release/1.2.3",
+			"gh api repos/example/example/releases/tags/release%2F1.2.3",
+			"gh release upload -R example/example release/1.2.3 ~/cache/kit/1.2.3/kit_1.2.3_checksums.txt ~/cache/kit/1.2.3/kit_1.2.3_darwin_arm64.tar.gz ~/cache/kit/1.2.3/kit_1.2.3_darwin_amd64.tar.gz",
+			"gh release download -R example/example release/1.2.3 --pattern kit_1.2.3_darwin_arm64.tar.gz --output ~/cache/kit/work/temp/press-served-*/kit_1.2.3_darwin_arm64.tar.gz",
+			"git push --porcelain origin HEAD:refs/heads/main",
+		} {
+			if !slices.Contains(argvs, line) {
+				t.Errorf("releasing kit as release/1.2.3 ran no %q", line)
+			}
+		}
+		checkGolden(t, filepath.Join("release", "kit-tagged-release-slash"), strings.Join(argvs, "\n")+"\n")
+	})
+}
+
+func TestPublish_AnAppStoreTagNothingKeptFitsIsArchivedAgainInAWorktreeOfIt(t *testing.T) {
+	t.Parallel()
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		p := projectNamed(t, "ferry", 2)
+		p.on(t, b)
+		b.tagged(t)
+		b.s.Process(ferryBuild(), processedOnASecondLook()...)
+
+		code, _, stderr := b.press(t.Context(), "testflight", "1.2.3")
+
+		if code != 0 {
+			t.Fatalf("press testflight 1.2.3, nothing kept = %d, saying\n%s", code, stderr)
+		}
+		tree := filepath.Join(b.cache(), "Ferry", "work", "tree")
+		var archived []runner.Command
+		for _, c := range b.m.Commands() {
+			if c.Name == "xcodebuild" && slices.Contains(c.Args, "archive") {
+				archived = append(archived, c)
+			}
+		}
+		if len(archived) != 1 || archived[0].Dir != tree {
+			t.Errorf("press testflight 1.2.3 archived %v, want once, in the worktree %s", archived, tree)
+		}
+		argvs := b.argvs()
+		for _, line := range []string{
+			"git ls-tree " + tagCommit + " -- Config/Local.xcconfig",
+			"git worktree add --quiet --detach ~/cache/Ferry/work/tree " + tagCommit,
+		} {
+			if !slices.Contains(argvs, line) {
+				t.Errorf("press testflight 1.2.3 ran no %q: the tag is built again in a worktree of its own, its worktree files checked against it", line)
+			}
+		}
+		if got, want := readFile(t, filepath.Join(b.cache(), "Ferry", "1.2.3", "commit")), tagCommit+"\n"; got != want {
+			t.Errorf("the build made again is kept as of %q, want the tag's commit, %q", got, want)
+		}
+		if got := b.kept(t, "Ferry", "1.2.3"); !slices.Equal(got, p.kept) {
+			t.Errorf("press testflight 1.2.3 kept %q, want %q", got, p.kept)
+		}
+		want := []fakemac.Upload{{BundleID: "com.example.ferry", Version: "1.2.3", Build: buildNumber, InternalOnly: true}}
+		if !slices.Equal(b.m.Xcode.Uploads, want) {
+			t.Errorf("press testflight 1.2.3 uploaded %+v, want %+v, the build made again", b.m.Xcode.Uploads, want)
+		}
+		checkGolden(t, filepath.Join("release", "ferry-built-again"), strings.Join(argvs, "\n")+"\n")
+	})
+}
+
 func TestPublish_EndToEndToTheTap(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
@@ -334,7 +422,7 @@ func TestPublish_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 			wantCode: 1,
 			wantShown: []string{
 				"press: the release is uploaded, but the tap isn't told: the tap, git@github.com:example/homebrew-tap.git, moved on each of the 5 times press pushed Formula/kit.rb to it",
-				"fix: run press tap 1.2.3",
+				"fix: press tap 1.2.3, run again, tells the tap",
 			},
 		},
 		{
@@ -343,7 +431,7 @@ func TestPublish_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 			wantCode:  130,
 			wantShown: []string{
 				"press: the release is uploaded, but the tap isn't told: press was interrupted",
-				"fix: run press tap 1.2.3",
+				"fix: press tap 1.2.3, run again, tells the tap",
 			},
 		},
 	}
@@ -393,7 +481,7 @@ func TestPublish_GitsOwnWordsEndWhatPressShows(t *testing.T) {
 			"press: the release is uploaded, but the tap isn't told: git can't push to the tap, git@github.com:example/homebrew-tap.git: To git@github.com:example/homebrew-tap.git",
 			"!\tHEAD:refs/heads/main\t[remote rejected] (pre-receive hook declined)",
 			"error: failed to push some refs to 'git@github.com:example/homebrew-tap.git'",
-			"fix: run press tap 1.2.3",
+			"fix: press tap 1.2.3, run again, tells the tap",
 		}, "\n")
 		if got := shown(stderr); code != 1 || got != want {
 			t.Errorf("press run publish 1.2.3, its push refused = %d, showing\n%s\nwant 1, showing\n%s", code, got, want)
@@ -651,8 +739,10 @@ func TestRun_TheVersionIsRequired(t *testing.T) {
 	}{
 		{args: []string{"run", "prepare"}, want: "press: no version\nfix: give it, as press run prepare 1.2.3"},
 		{args: []string{"run", "publish"}, want: "press: no version\nfix: give it, as press run publish 1.2.3"},
+		{args: []string{"build"}, want: "press: no version\nfix: give it, as press build 1.2.3"},
 		{args: []string{"github-release"}, want: "press: no version\nfix: give it, as press github-release 1.2.3"},
 		{args: []string{"tap"}, want: "press: no version\nfix: give it, as press tap 1.2.3"},
+		{args: []string{"run", "prepare", "latest"}, want: "press: latest isn't a version, as 1.2.3 or 1.2.3-check"},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -664,8 +754,9 @@ func TestRun_TheVersionIsRequired(t *testing.T) {
 
 				code, _, stderr := b.press(t.Context(), tt.args...)
 
-				if got := shown(stderr); code != 1 || got != tt.want || len(b.m.Argvs("go")) != 0 {
-					t.Errorf("press %q under mint = %d, showing\n%s\nwant 1, nothing built, showing\n%s", tt.args, code, got, tt.want)
+				want := tt.want + "\n\n" + verbHelp(t, tt.args[0])
+				if got := shown(stderr) + "\n"; code != 2 || got != want || len(b.m.Argvs("go")) != 0 {
+					t.Errorf("press %q, a release tool's version variable set, = %d, showing\n%s\nwant 2, nothing built, showing\n%s", tt.args, code, got, want)
 				}
 			})
 		})
@@ -697,7 +788,8 @@ func TestRun_ASchema1ProjectHasNoProcess(t *testing.T) {
 
 		code, _, stderr := b.press(t.Context(), "run", "prepare", "1.2.3")
 
-		want := "press: HEAD:.press.toml is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)"
+		want := "press: HEAD:.press.toml is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)\n" +
+			"fix: move it to schema 2, naming a process or writing [workflows]; or run its blocks alone, from press build <version>"
 		if got := shown(stderr); code != 3 || got != want {
 			t.Errorf("press run prepare 1.2.3 of a schema 1 project = %d, showing\n%s\nwant 3, showing\n%s", code, got, want)
 		}
@@ -761,16 +853,22 @@ func keptFiles(t *testing.T, b *bench, name string) map[string]string {
 	return files
 }
 
-// tagged has mint tag 1.2.3 as it does once pre_tag has passed: its
-// bookkeeping committed on the commit press built, HEAD moved to it and
-// tagged v1.2.3, and its GitHub release published.
+// tagged has the release tool tag 1.2.3 v1.2.3, as taggedAs does.
 func (b *bench) tagged(t *testing.T) {
+	t.Helper()
+	b.taggedAs(t, "v1.2.3")
+}
+
+// taggedAs has the release tool tag 1.2.3 as tag, as it does once press run
+// prepare has passed: its bookkeeping committed on the commit press built,
+// HEAD moved to it and tagged, and its GitHub release published.
+func (b *bench) taggedAs(t *testing.T, tag string) {
 	t.Helper()
 	r := b.m.Repo
 	r.Head = r.Child(fakemac.Commit, tagCommit, maps.Clone(r.Commits[fakemac.Commit]))
 	r.Track("CHANGELOG.md", "## 1.2.3\n")
-	r.Tags["v1.2.3"] = tagCommit
-	b.m.Releases.Make("v1.2.3")
+	r.Tags[tag] = tagCommit
+	b.m.Releases.Make(tag)
 }
 
 // checkGolden compares got with testdata/<name>.golden, rewriting the file

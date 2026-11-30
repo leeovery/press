@@ -84,6 +84,12 @@ func Failf(format string, args ...any) error {
 	return newf(KindFailed, format, args...)
 }
 
+// Usage is a command line press can't read, saying what's wrong with it,
+// and the fix.
+func Usage(what, fix string) error {
+	return &Error{Kind: KindUsage, What: what, Fix: fix}
+}
+
 // Usagef is a command line press can't read, worded as fmt.Errorf words it.
 func Usagef(format string, args ...any) error {
 	return newf(KindUsage, format, args...)

@@ -365,7 +365,7 @@ func TestTap_TheTokenInTheOtherFolderIsRefused(t *testing.T) {
 
 	checkFailure(t, err, failure.KindFailed,
 		untold+"the tap's Casks/kit.rb is in the way: the tap holds kit as a cask, so it can't take it as a formula too",
-		"remove Casks/kit.rb from the tap, if kit is no longer a cask; then run press tap 1.2.3")
+		"remove Casks/kit.rb from the tap, if kit is no longer a cask; then press tap 1.2.3, run again, tells the tap")
 	if _, found := r.m.Tap.File("Formula/kit.rb"); found {
 		t.Error("Tap() pushed kit's formula beside its cask")
 	}
@@ -437,7 +437,7 @@ func TestTap_APushRedoneAfterARejectionPatchesTheFreshFile(t *testing.T) {
 func TestTap_AFailureSaysTheReleaseIsUploadedAndHowToFinish(t *testing.T) {
 	t.Parallel()
 	const (
-		again   = "run press tap 1.2.3"
+		again   = "press tap 1.2.3, run again, tells the tap"
 		schema2 = "or ship the next version on schema 2, with a template (docs/phase-2-plan.md §2.4, §2.6)"
 	)
 	tests := []struct {
@@ -511,7 +511,7 @@ func TestTap_AnotherReleaseHoldingTheCloneSaysHowToFinish(t *testing.T) {
 
 	checkFailure(t, err, failure.KindFailed,
 		untold+"another press run, process 77, holds "+r.clone(),
-		"run again once it ends; then run press tap 1.2.3")
+		"run again once it ends; then press tap 1.2.3, run again, tells the tap")
 	for _, c := range r.m.Commands() {
 		if c.Dir == r.clone() || slices.Contains(c.Args, "clone") {
 			t.Errorf("Tap() with the clone held ran %s in %s, want the clone untouched", c, c.Dir)
@@ -531,7 +531,7 @@ func TestTap_AnInterruptSaysTheReleaseIsUploaded(t *testing.T) {
 
 	err := r.tell(ctx, t)
 
-	checkFailure(t, err, failure.KindInterrupted, untold+"press was interrupted", "run press tap 1.2.3")
+	checkFailure(t, err, failure.KindInterrupted, untold+"press was interrupted", "press tap 1.2.3, run again, tells the tap")
 	if code := failure.ExitCode(err); code != 130 {
 		t.Errorf("ExitCode(Tap()) = %d, want 130", code)
 	}
@@ -901,8 +901,8 @@ func TestTap_AloneRefusesAReleaseNotOnGitHub(t *testing.T) {
 		},
 		{
 			name:     "untagged",
-			wantWhat: "no tag v1.2.3: the tap is told of a tagged release",
-			wantFix:  "fetch the tags (git fetch --tags), or name a version that's tagged",
+			wantWhat: "no tag v1.2.3: press publishes a tagged release",
+			wantFix:  "fetch the tags (git fetch --tags), or name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag",
 		},
 	}
 	for _, tt := range tests {

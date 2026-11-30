@@ -15,8 +15,8 @@ import (
 // press quotes after its own, never first.
 const rawWords = "the tool's own words"
 
-// releasing is a release of p run end to end: its prepare, then mint's
-// tag, then its publish. It stops at the first run that fails, and is that
+// releasing is a release of p run end to end: its prepare, then the
+// release tool's tag, then its publish. It stops at the first run that fails, and is that
 // run's code and what it said.
 func releasing(t *testing.T, b *bench, p project) (code int, stderr string) {
 	t.Helper()

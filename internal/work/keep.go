@@ -5,23 +5,10 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
-	"path/filepath"
 )
 
-// The suffixes of the folders beside a kept release: one a keep set aside,
-// and one holding the tap's dispatch for a release published elsewhere.
-const (
-	asideSuffix  = ".replaced"
-	servedSuffix = ".served"
-)
-
-// Served is where the tap's dispatch for the release of version is kept
-// where nothing of it is kept here, as of a release another Mac published:
-// beside the kept releases, never in a folder named as one, and pruned as
-// they are.
-func (f Folder) Served(version string) string {
-	return filepath.Join(f.Home, version+servedSuffix)
-}
+// asideSuffix is the suffix of a kept release a keep set aside.
+const asideSuffix = ".replaced"
 
 // Keep makes what's built in dist the release kept for version, in place of
 // any kept before, and gives the kept folder. The one before is moved aside

@@ -160,6 +160,15 @@ func (j *Job) BuildWorkflow() (process.Workflow, error) {
 	return w, nil
 }
 
+// Untagged is the refusal of j's release where its tag isn't made: one
+// wording wherever a publishing block meets it.
+func (j *Job) Untagged() error {
+	return failure.Fail(
+		"no tag "+j.Tag+": press publishes a tagged release",
+		"fetch the tags (git fetch --tags), or name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag",
+	)
+}
+
 // TagMoved is the fix where j's tag, built again from the commit it named,
 // doesn't fit what was built: the tag may have moved as it was built.
 func (j *Job) TagMoved() string {

@@ -455,7 +455,7 @@ func TestUpload_RefusesAnUntaggedReleaseBeforeBuildingAgain(t *testing.T) {
 
 	err := release.Upload(t.Context(), j, rb.rebuild)
 
-	refused(t, err, "no tag v1.2.3: github-release uploads to a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag")
+	refused(t, err, "no tag v1.2.3: press publishes a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag")
 	if rb.ran != 0 {
 		t.Errorf("Upload() of an untagged release built it again")
 	}

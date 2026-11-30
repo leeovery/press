@@ -1,4 +1,4 @@
-Usage: press build [<version> [<ref>]]
+Usage: press build <version> [<ref>]
 
 The build block alone: builds a Developer ID project's HEAD, or the ref, in
-a worktree of its own. A ref comes only after a version.
+a worktree of its own. The version is required; a ref comes after it.

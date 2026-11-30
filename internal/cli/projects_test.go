@@ -326,10 +326,10 @@ func (p project) publishes(t *testing.T) []string {
 	return []string{"github-release 1.2.3", "tap 1.2.3"}
 }
 
-// tag has mint tag p's 1.2.3 once it's prepared: on its bookkeeping, for
-// schema 2; at the commit built, for schema 1, whose tag lists no
-// bookkeeping, so what's kept fits only a tag that changes nothing since,
-// and which has no process to build it again with.
+// tag has the release tool tag p's 1.2.3 once it's prepared: on its
+// bookkeeping, for schema 2; at the commit built, for schema 1, whose tag
+// lists no bookkeeping, so what's kept fits only a tag that changes
+// nothing since, and which has no process to build it again with.
 func (p project) tag(t *testing.T, b *bench) {
 	t.Helper()
 	if p.schema == 2 {

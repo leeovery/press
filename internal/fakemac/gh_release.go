@@ -59,7 +59,8 @@ func (r *Releases) served(tag string) map[string][]byte {
 	return r.Served[tag]
 }
 
-// Make makes tag's release, with no assets, as mint's publish does.
+// Make makes tag's release, with no assets, as a release tool's publish
+// does.
 func (r *Releases) Make(tag string) {
 	r.Made[tag] = map[string]int64{}
 }

@@ -1,0 +1,201 @@
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:.press.toml
+security unlock-keychain ~/Library/Keychains/signing.keychain-db
+security list-keychains -d user
+security find-identity -v -p codesigning ~/Library/Keychains/signing.keychain-db
+security find-certificate -a -Z -p -c 'Developer ID Application: Example Ltd (ABCDE12345)' ~/Library/Keychains/signing.keychain-db
+codesign --force --timestamp=none --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 $TMPDIR/press-check-*/true
+xcrun notarytool history --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000
+go env GOFLAGS GOEXPERIMENT GOAMD64 GOARM64 GOFIPS140
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/release/1.2.3
+git remote get-url origin
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/kit.rb
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/kit.rb
+git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+git rev-parse HEAD
+git rev-parse -q --verify refs/tags/release/1.2.3
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+git worktree remove -f -f ~/cache/kit/work/tree
+git rev-parse --path-format=absolute --git-common-dir
+git worktree add --quiet --detach ~/cache/kit/work/tree aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+sh -c 'go run ./cmd/kitapp ~/cache/kit/work/out/apps/kit.app 1.2.3 ABCDE12345'
+sh -c 'swiftc -O -target arm64-apple-macos12 -o ~/cache/kit/work/temp/kit-arm64 internal/macapp/kit.swift'
+sh -c 'swiftc -O -target x86_64-apple-macos12 -o ~/cache/kit/work/temp/kit-x86_64 internal/macapp/kit.swift'
+sh -c 'lipo -create -output ~/cache/kit/work/out/apps/kit.app/Contents/MacOS/kit ~/cache/kit/work/temp/kit-arm64 ~/cache/kit/work/temp/kit-x86_64'
+plutil -extract CFBundleShortVersionString raw -o - ~/cache/kit/work/out/apps/kit.app/Contents/Info.plist
+plutil -extract CFBundleIdentifier raw -o - ~/cache/kit/work/out/apps/kit.app/Contents/Info.plist
+sh -c 'go build -trimpath -ldflags "-s -w -X main.version=1.2.3" -o ~/cache/kit/work/out/darwin_arm64/kit ./cmd/kit'
+go version -m ~/cache/kit/work/out/darwin_arm64/kit
+lipo -archs ~/cache/kit/work/out/darwin_arm64/kit
+sh -c 'go build -trimpath -ldflags "-s -w -X main.version=1.2.3" -o ~/cache/kit/work/out/darwin_amd64/kit ./cmd/kit'
+go version -m ~/cache/kit/work/out/darwin_amd64/kit
+lipo -archs ~/cache/kit/work/out/darwin_amd64/kit
+sysctl -in hw.optional.arm64
+arch -arm64 ~/cache/kit/work/out/darwin_arm64/kit --version
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+codesign --verify --strict --deep ~/cache/kit/work/out/apps/kit.app
+codesign --verify --strict --deep ~/cache/kit/work/out/apps/kit.app
+plutil -extract CFBundleIdentifier raw -o - ~/cache/kit/work/out/apps/kit.app/Contents/Info.plist
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 ~/cache/kit/work/out/apps/kit.app
+codesign --verify --strict --deep ~/cache/kit/work/out/apps/kit.app
+codesign -dvv ~/cache/kit/work/out/apps/kit.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/out/apps/kit.app
+codesign -d --entitlements - --xml ~/cache/kit/work/out/apps/kit.app
+codesign --verify --strict ~/cache/kit/work/out/darwin_arm64/kit
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.kit.cli ~/cache/kit/work/out/darwin_arm64/kit
+codesign --verify --strict ~/cache/kit/work/out/darwin_arm64/kit
+codesign -dvv ~/cache/kit/work/out/darwin_arm64/kit
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/out/darwin_arm64/kit
+codesign -d --entitlements - --xml ~/cache/kit/work/out/darwin_arm64/kit
+codesign --verify --strict ~/cache/kit/work/out/darwin_amd64/kit
+codesign --force --options runtime --timestamp --keychain ~/Library/Keychains/signing.keychain-db --sign 592CE2BFDEEA7CA335E428B61C3519DACD8B4712 --identifier com.example.kit.cli ~/cache/kit/work/out/darwin_amd64/kit
+codesign --verify --strict ~/cache/kit/work/out/darwin_amd64/kit
+codesign -dvv ~/cache/kit/work/out/darwin_amd64/kit
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/out/darwin_amd64/kit
+codesign -d --entitlements - --xml ~/cache/kit/work/out/darwin_amd64/kit
+ditto ~/cache/kit/work/out/apps/kit.app ~/cache/kit/work/submit/kit.app
+ditto ~/cache/kit/work/out/darwin_arm64/kit ~/cache/kit/work/submit/darwin_arm64/kit
+ditto ~/cache/kit/work/out/darwin_amd64/kit ~/cache/kit/work/submit/darwin_amd64/kit
+ditto -c -k --norsrc --noextattr --noqtn --noacl --keepParent ~/cache/kit/work/submit ~/cache/kit/work/notarise.zip
+xcrun notarytool submit ~/cache/kit/work/notarise.zip --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000 --no-wait --output-format json
+xcrun notarytool wait 11111111-2222-3333-4444-000000000001 --key ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 --key-id KEY1234567 --issuer 00000000-0000-0000-0000-000000000000 --timeout 900 --output-format json
+xcrun stapler staple ~/cache/kit/work/out/apps/kit.app
+codesign --verify --strict --deep ~/cache/kit/work/out/apps/kit.app
+codesign -dvv ~/cache/kit/work/out/apps/kit.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/out/apps/kit.app
+codesign -d --entitlements - --xml ~/cache/kit/work/out/apps/kit.app
+plutil -extract CFBundleShortVersionString raw -o - ~/cache/kit/work/out/apps/kit.app/Contents/Info.plist
+plutil -extract CFBundleIdentifier raw -o - ~/cache/kit/work/out/apps/kit.app/Contents/Info.plist
+xcrun stapler validate ~/cache/kit/work/out/apps/kit.app
+ditto ~/cache/kit/work/out/apps/kit.app $TMPDIR/press-gatekeeper-*/kit.app
+xattr -w com.apple.quarantine '0081;386d4380;Safari;' $TMPDIR/press-gatekeeper-*/kit.app
+spctl -a -vvv -t exec $TMPDIR/press-gatekeeper-*/kit.app
+codesign --verify --strict ~/cache/kit/work/out/darwin_arm64/kit
+codesign -dvv ~/cache/kit/work/out/darwin_arm64/kit
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/out/darwin_arm64/kit
+codesign -d --entitlements - --xml ~/cache/kit/work/out/darwin_arm64/kit
+go version -m ~/cache/kit/work/out/darwin_arm64/kit
+lipo -archs ~/cache/kit/work/out/darwin_arm64/kit
+arch -arm64 ~/cache/kit/work/out/darwin_arm64/kit --version
+codesign --verify --strict ~/cache/kit/work/out/darwin_amd64/kit
+codesign -dvv ~/cache/kit/work/out/darwin_amd64/kit
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/out/darwin_amd64/kit
+codesign -d --entitlements - --xml ~/cache/kit/work/out/darwin_amd64/kit
+go version -m ~/cache/kit/work/out/darwin_amd64/kit
+lipo -archs ~/cache/kit/work/out/darwin_amd64/kit
+ditto ~/cache/kit/work/out/apps/kit.app ~/cache/kit/work/stage/kit.app
+tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/kit/work/dist/kit_1.2.3_darwin_arm64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/kit/work/stage kit kit.app
+tar -xzf ~/cache/kit/work/dist/kit_1.2.3_darwin_arm64.tar.gz -C ~/cache/kit/work/unpacked
+codesign --verify --strict --deep ~/cache/kit/work/unpacked/kit.app
+codesign -dvv ~/cache/kit/work/unpacked/kit.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/unpacked/kit.app
+codesign -d --entitlements - --xml ~/cache/kit/work/unpacked/kit.app
+plutil -extract CFBundleShortVersionString raw -o - ~/cache/kit/work/unpacked/kit.app/Contents/Info.plist
+plutil -extract CFBundleIdentifier raw -o - ~/cache/kit/work/unpacked/kit.app/Contents/Info.plist
+xcrun stapler validate ~/cache/kit/work/unpacked/kit.app
+ditto ~/cache/kit/work/unpacked/kit.app $TMPDIR/press-gatekeeper-*/kit.app
+xattr -w com.apple.quarantine '0081;386d4380;Safari;' $TMPDIR/press-gatekeeper-*/kit.app
+spctl -a -vvv -t exec $TMPDIR/press-gatekeeper-*/kit.app
+codesign --verify --strict ~/cache/kit/work/unpacked/kit
+codesign -dvv ~/cache/kit/work/unpacked/kit
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/unpacked/kit
+codesign -d --entitlements - --xml ~/cache/kit/work/unpacked/kit
+go version -m ~/cache/kit/work/unpacked/kit
+lipo -archs ~/cache/kit/work/unpacked/kit
+arch -arm64 ~/cache/kit/work/unpacked/kit --version
+ditto ~/cache/kit/work/out/apps/kit.app ~/cache/kit/work/stage/kit.app
+tar --create --gzip --options 'gzip:!timestamp' --file ~/cache/kit/work/dist/kit_1.2.3_darwin_amd64.tar.gz --format ustar --no-mac-metadata --no-xattrs --no-acls --no-fflags --uid 0 --gid 0 --uname root --gname wheel --directory ~/cache/kit/work/stage kit kit.app
+tar -xzf ~/cache/kit/work/dist/kit_1.2.3_darwin_amd64.tar.gz -C ~/cache/kit/work/unpacked
+codesign --verify --strict --deep ~/cache/kit/work/unpacked/kit.app
+codesign -dvv ~/cache/kit/work/unpacked/kit.app
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/unpacked/kit.app
+codesign -d --entitlements - --xml ~/cache/kit/work/unpacked/kit.app
+plutil -extract CFBundleShortVersionString raw -o - ~/cache/kit/work/unpacked/kit.app/Contents/Info.plist
+plutil -extract CFBundleIdentifier raw -o - ~/cache/kit/work/unpacked/kit.app/Contents/Info.plist
+xcrun stapler validate ~/cache/kit/work/unpacked/kit.app
+ditto ~/cache/kit/work/unpacked/kit.app $TMPDIR/press-gatekeeper-*/kit.app
+xattr -w com.apple.quarantine '0081;386d4380;Safari;' $TMPDIR/press-gatekeeper-*/kit.app
+spctl -a -vvv -t exec $TMPDIR/press-gatekeeper-*/kit.app
+codesign --verify --strict ~/cache/kit/work/unpacked/kit
+codesign -dvv ~/cache/kit/work/unpacked/kit
+codesign -d --extract-certificates=$TMPDIR/certificates-*/cert ~/cache/kit/work/unpacked/kit
+codesign -d --entitlements - --xml ~/cache/kit/work/unpacked/kit
+go version -m ~/cache/kit/work/unpacked/kit
+lipo -archs ~/cache/kit/work/unpacked/kit
+git rev-parse HEAD
+git status --porcelain --untracked-files=normal --ignore-submodules=none -- ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+git worktree remove -f -f ~/cache/kit/work/tree
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git rev-parse -q --verify refs/tags/release/1.2.3
+git rev-parse -q --verify 'release/1.2.3^{commit}'
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git remote get-url origin
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:packaging/homebrew/kit.rb
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:packaging/homebrew/kit.rb
+git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
+git remote get-url origin
+git rev-parse -q --verify refs/tags/release/1.2.3
+gh release view -R example/example release/1.2.3
+gh api repos/example/example/releases/tags/release%2F1.2.3
+git merge-base --is-ancestor aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa release/1.2.3
+git diff --name-only -z --ignore-submodules=none aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa release/1.2.3 -- . ':(top,literal,exclude)CHANGELOG.md' ':(top,literal,exclude).mint.toml'
+gh release upload -R example/example release/1.2.3 ~/cache/kit/1.2.3/kit_1.2.3_checksums.txt ~/cache/kit/1.2.3/kit_1.2.3_darwin_arm64.tar.gz ~/cache/kit/1.2.3/kit_1.2.3_darwin_amd64.tar.gz
+gh api repos/example/example/releases/tags/release%2F1.2.3
+git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
+git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/kit.rb
+git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/kit.rb
+git clone --origin origin git@github.com:example/homebrew-tap.git ~/cache/taps/homebrew-tap
+git fetch --prune origin
+git ls-remote --symref origin HEAD
+git checkout --force -B main refs/remotes/origin/main
+git reset --hard refs/remotes/origin/main
+git clean -ffdx
+git add -- Formula/kit.rb
+git diff --cached --quiet
+git commit -m 'Update kit formula to 1.2.3'
+git push --porcelain origin HEAD:refs/heads/main
+git rev-parse --show-toplevel
+git rev-parse -q --verify 'HEAD^{commit}'
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git rev-parse -q --verify refs/tags/release/1.2.3
+git rev-parse -q --verify 'release/1.2.3^{commit}'
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:.press.toml
+git remote get-url origin
+git rev-parse -q --verify refs/tags/release/1.2.3
+gh release view -R example/example release/1.2.3
+gh api repos/example/example/releases/tags/release%2F1.2.3
+gh release download -R example/example release/1.2.3 --pattern kit_1.2.3_checksums.txt --output ~/cache/kit/work/temp/press-served-*/kit_1.2.3_checksums.txt
+gh release download -R example/example release/1.2.3 --pattern kit_1.2.3_darwin_arm64.tar.gz --output ~/cache/kit/work/temp/press-served-*/kit_1.2.3_darwin_arm64.tar.gz
+gh release download -R example/example release/1.2.3 --pattern kit_1.2.3_darwin_amd64.tar.gz --output ~/cache/kit/work/temp/press-served-*/kit_1.2.3_darwin_amd64.tar.gz
+git rev-parse -q --verify 'bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb^{commit}'
+git rev-parse -q --verify bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:packaging/homebrew/kit.rb
+git show bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb:packaging/homebrew/kit.rb
+git rev-parse --show-toplevel
+git config --get remote.origin.url
+git fetch --prune origin
+git ls-remote --symref origin HEAD
+git checkout --force -B main refs/remotes/origin/main
+git reset --hard refs/remotes/origin/main
+git clean -ffdx
+git add -- Formula/kit.rb
+git diff --cached --quiet

@@ -455,7 +455,7 @@ func TestInclude_GivesEachFolderTheCheckoutsMode(t *testing.T) {
 	}
 }
 
-func TestTree_RefusesACheckoutMintWouldntTagAsBuilt(t *testing.T) {
+func TestTree_RefusesACheckoutTheReleaseToolWouldntTagAsBuilt(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name     string

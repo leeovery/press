@@ -9,7 +9,7 @@ Usage:
                                    in a project, that it's ready to release
   press run <workflow> <version> [<ref>] [--dry-run]
                                    run a workflow of the project's process
-  press build [<version> [<ref>]]  build HEAD, or the ref, in a worktree
+  press build <version> [<ref>]    build HEAD, or the ref, in a worktree
   press sign [--dev] [<folder>]    sign what was built, or what's in a folder
   press notarise                   send it to Apple and wait for its verdict
   press staple                     staple the ticket to each app that ships
@@ -47,9 +47,7 @@ Checks this Mac can sign and notarise. In a project, it says the process and
 where it came from, and checks the config, the checkout and what each block
 of the process needs: the files the worktree needs, the GitHub repository,
 the tap and, for App Store projects, Xcode and App Store Connect. It changes
-nothing.
-
-mint runs it in preflight.
+nothing, so a release tool's hook can run it before anything else.
 `
 
 const runHelp = `Usage: press run <workflow> <version> [<ref>] [--dry-run]
@@ -71,14 +69,14 @@ Flags:
   --dry-run   for a workflow of github-release, tap and testflight alone: say
               what each would send, and send nothing
 
-mint's hooks run press run prepare "$MINT_NEW_VERSION" in pre_tag, and press
-run publish "$MINT_NEW_VERSION" in post_release.
+A release tool's hooks run press run prepare "$VERSION" before its tag, and
+press run publish "$VERSION" after it.
 `
 
-const buildHelp = `Usage: press build [<version> [<ref>]]
+const buildHelp = `Usage: press build <version> [<ref>]
 
 The build block alone: builds a Developer ID project's HEAD, or the ref, in
-a worktree of its own. A ref comes only after a version.
+a worktree of its own. The version is required; a ref comes after it.
 `
 
 const signHelp = `Usage: press sign [--dev] [<folder>]
@@ -148,8 +146,10 @@ Flags:
 const tapHelp = `Usage: press tap <version> [--dry-run]
 
 The tap block alone: fills the project's formula or cask with the sums of
-the kept release that fits the tag, and pushes it to the tap. In a workflow,
-it takes the sums github-release published. A pre-release leaves the tap.
+what the tag's GitHub release serves, and pushes it to the tap; a release
+that doesn't serve every file github-release uploads is refused. In a
+workflow, it takes the sums github-release published. A pre-release leaves
+the tap.
 
 Flags:
   --dry-run   say what would change in the tap, and push nothing

@@ -1,6 +1,7 @@
 package pipeline_test
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
@@ -65,6 +66,8 @@ func TestAlone_ABlockOffTheProjectsRouteSaysWhatDoesItsJob(t *testing.T) {
 	t.Parallel()
 	const signs = "Xcode signs the app as it archives it, and App Store Connect checks it once it's uploaded"
 	tests := []struct {
+		// name is the row's, where it isn't the block's.
+		name     string
 		project  string
 		block    config.Block
 		wantWhat string
@@ -80,10 +83,14 @@ func TestAlone_ABlockOffTheProjectsRouteSaysWhatDoesItsJob(t *testing.T) {
 		{project: ferry, block: config.BlockGitHubRelease, wantWhat: "press github-release doesn't apply to an App Store project: it ships to TestFlight", wantFix: "press testflight sends it"},
 		{project: ferry, block: config.BlockTap, wantWhat: "press tap doesn't apply to an App Store project: it ships to TestFlight", wantFix: "press testflight sends it"},
 		{project: kit, block: config.BlockArchive, wantWhat: "press archive is for App Store projects", wantFix: "press build builds a Developer ID project"},
-		{project: kit, block: config.BlockTestFlight, wantWhat: "press testflight is for App Store projects", wantFix: "press github-release and press tap ship a Developer ID project"},
+		{project: kit, block: config.BlockTestFlight, wantWhat: "press testflight is for App Store projects", wantFix: "press github-release and press tap publish kit"},
+		{
+			name: "testflight, no formula or cask", project: strings.TrimSuffix(kit, "[output.formula]\n"), block: config.BlockTestFlight,
+			wantWhat: "press testflight is for App Store projects", wantFix: "press github-release publishes kit",
+		},
 	}
 	for _, tt := range tests {
-		t.Run(string(tt.block), func(t *testing.T) {
+		t.Run(cmp.Or(tt.name, string(tt.block)), func(t *testing.T) {
 			t.Parallel()
 			m := fakemac.New(t, t.TempDir())
 			j, _ := newJob(t, m, tt.project, nil)
@@ -331,6 +338,97 @@ func TestRun_AWorkflowOnWhatsBuiltRefusesATagWhoseConfigTagsTheVersionOtherwise(
 	}
 }
 
+func TestRun_AWorkflowOnWhatsBuiltHoldsTheWorkFolderAcrossItsBlocks(t *testing.T) {
+	t.Parallel()
+	project := withWorkflows(kit, "prepare = [\"build\", \"sign\", \"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\nfinish = [\"sign\", \"verify\", \"github-release\"]\npublish = [\"tap\"]\n")
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, project, nil)
+	w := work.New(j.Machine.Cache, "kit")
+	write(t, filepath.Join(w.Tree, ".press.toml"), project)
+	if err := w.Save(work.State{Version: "1.2.3", Commit: fakemac.Commit, Ref: "HEAD", Head: true}); err != nil {
+		t.Fatal(err)
+	}
+	m.Repo.Tags["v1.2.3"] = m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": project})
+	j.Version = "1.2.3"
+	// lock is the work folder's lock file as each block ran, nil where none
+	// was held.
+	lock := map[config.Block]os.FileInfo{}
+	var mu sync.Mutex
+	noting := func(b config.Block) job.StepFunc {
+		return func(_ context.Context, j *job.Job) error {
+			info, _ := os.Stat(j.Work.Lock)
+			mu.Lock()
+			defer mu.Unlock()
+			lock[b] = info
+			return nil
+		}
+	}
+	r := &recorder{}
+	runs := map[config.Block]job.StepFunc{config.BlockSign: noting(config.BlockSign), config.BlockVerify: noting(config.BlockVerify), config.BlockGitHubRelease: noting(config.BlockGitHubRelease)}
+
+	if err := r.tables(runs, nil).Run(t.Context(), j, "finish"); err != nil {
+		t.Fatalf("Run(finish) error = %v", err)
+	}
+
+	signed, verified := lock[config.BlockSign], lock[config.BlockVerify]
+	if signed == nil || verified == nil || !os.SameFile(signed, verified) {
+		t.Errorf("Run(finish) held the work folder's lock as it signed: %v, as it verified: %v; want one lock held across both, never let go between", signed, verified)
+	}
+	if lock[config.BlockGitHubRelease] != nil || exists(j.Work.Lock) {
+		t.Errorf("Run(finish) held the work folder as github-release ran: %v, or after: %v; want it let go before publishing", lock[config.BlockGitHubRelease] != nil, exists(j.Work.Lock))
+	}
+}
+
+func TestRun_APublishingWorkflowTheTagsConfigDoesntTakeIsRefusedPublishingNothing(t *testing.T) {
+	t.Parallel()
+	unformulaed := func(text string) string { return strings.Replace(text, "[output.formula]\n", "", 1) }
+	mixed := withWorkflows(kit, "prepare = [\"build\", \"sign\", \"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\npublish = [\"verify\", \"github-release\", \"tap\"]\n")
+	tests := []struct {
+		name     string
+		project  string
+		wantWhat func(m *fakemac.Mac) string
+		wantRan  []string
+	}{
+		{
+			name: "of publishing blocks alone, on HEAD's process", project: kit,
+			wantWhat: func(m *fakemac.Mac) string {
+				return filepath.Join(m.Home, ".config", "press", "processes.toml") + ": go-tool.publish holds tap, and kit has no formula or cask for it to push"
+			},
+		},
+		{
+			name: "working on what's built first", project: mixed,
+			wantWhat: func(*fakemac.Mac) string {
+				return "HEAD:.press.toml: workflows.publish holds tap, and kit has no formula or cask for it to push"
+			},
+			wantRan: []string{"checks of verify, github-release, tap", "verify"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m := fakemac.New(t, t.TempDir())
+			j, _ := newJob(t, m, tt.project, nil)
+			w := work.New(j.Machine.Cache, "kit")
+			write(t, filepath.Join(w.Tree, ".press.toml"), tt.project)
+			if err := w.Save(work.State{Version: "1.2.3", Commit: fakemac.Commit, Ref: "HEAD", Head: true}); err != nil {
+				t.Fatal(err)
+			}
+			m.Repo.Tags["v1.2.3"] = m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": unformulaed(tt.project)})
+			j.Version = "1.2.3"
+			r := &recorder{}
+
+			err := r.tables(nil, nil).Run(t.Context(), j, "publish")
+
+			refusedWith(t, err,
+				"press can't publish v1.2.3 with publish, as v1.2.3's .press.toml doesn't take it: "+tt.wantWhat(m),
+				"press github-release 1.2.3 publishes it")
+			if !slices.Equal(r.ran, tt.wantRan) {
+				t.Errorf("Run(publish) ran %q, want %q, then nothing published", r.ran, tt.wantRan)
+			}
+		})
+	}
+}
+
 func TestRun_WhatsBuiltOfAnotherVersionIsRefused(t *testing.T) {
 	t.Parallel()
 	project := withWorkflows(strings.TrimSuffix(kit, "[output.formula]\n"), "prepare = [\"build\", \"sign\"]\nfinish = [\"notarise\", \"staple\", \"verify\", \"package\", \"sum\", \"keep\"]\n")
@@ -370,6 +468,7 @@ func TestRun_Refusals(t *testing.T) {
 		{
 			name: "schema 1", project: stitchV1, workflow: "prepare", version: "1.2.3", wantCode: 3,
 			wantWhat: "HEAD:.press.toml is schema 1, which has no process: press run needs schema 2 (docs/phase-2-plan.md §9.2)",
+			wantFix:  "move it to schema 2, naming a process or writing [workflows]; or run its blocks alone, from press build <version>",
 		},
 		{
 			name: "no process", project: processless(kit), workflow: "prepare", version: "1.2.3", wantCode: 3,
@@ -388,9 +487,9 @@ func TestRun_Refusals(t *testing.T) {
 			name: "--dry-run for a workflow that doesn't only publish", project: kit, workflow: "prepare", version: "1.2.3", dryRun: true, wantCode: 2,
 			wantWhat: "--dry-run is for a workflow of publishing blocks alone, and prepare holds build",
 		},
-		{name: "no version", project: kit, workflow: "prepare", wantCode: 1, wantWhat: "no version", wantFix: "give it, as press run prepare 1.2.3"},
-		{name: "no version, mint's given", project: kit, env: mints, workflow: "publish", wantCode: 1, wantWhat: "no version", wantFix: "give it, as press run publish 1.2.3"},
-		{name: "not a version", project: kit, workflow: "prepare", version: "latest", wantCode: 1, wantWhat: "latest isn't a version, as 1.2.3 or 1.2.3-check"},
+		{name: "no version", project: kit, workflow: "prepare", wantCode: 2, wantWhat: "no version", wantFix: "give it, as press run prepare 1.2.3"},
+		{name: "no version, mint's given", project: kit, env: mints, workflow: "publish", wantCode: 2, wantWhat: "no version", wantFix: "give it, as press run publish 1.2.3"},
+		{name: "not a version", project: kit, workflow: "prepare", version: "latest", wantCode: 2, wantWhat: "latest isn't a version, as 1.2.3 or 1.2.3-check"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -616,15 +715,10 @@ func TestRebuild_WithNoTagsCommitSaysWhy(t *testing.T) {
 		wantFix  string
 	}{
 		{
-			name:     "no tag",
-			wantWhat: "the release has no tag, so press can't build it again",
-			wantFix:  "name the release, as press github-release <version>, so press knows its tag",
-		},
-		{
 			name:     "a tag that isn't made",
 			tag:      "v9.9.9",
-			wantWhat: "there's no tag v9.9.9, so press can't build the release again",
-			wantFix:  "name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag",
+			wantWhat: "no tag v9.9.9: press publishes a tagged release",
+			wantFix:  "fetch the tags (git fetch --tags), or name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag",
 		},
 		{name: "a tag holding no config", tag: "v1.0.0", wantWhat: "v1.0.0 has no .press.toml, so press can't build it again: HEAD's isn't the config it was released with"},
 	}
@@ -1273,7 +1367,7 @@ func TestCheck_ASchema1ConfigIsCheckedByItsRouteButTheTap(t *testing.T) {
 
 	for _, want := range []string{
 		"  config            schema 1 from HEAD, aaaaaaa: stitch for darwin/arm64, darwin/amd64",
-		"  config            schema 1: press reads it as before; schema 2 is in docs/phase-2-plan.md §2.4",
+		"  config            schema 1: its blocks run alone, as before; press run needs schema 2 (docs/phase-2-plan.md §9.2)",
 		"  checkout          clean at aaaaaaa",
 		"  github            example/example, from origin",
 		"  notarytool        signs in with App Store Connect key KEY1234567",

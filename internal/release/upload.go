@@ -234,12 +234,12 @@ func (u uploader) standing(ctx context.Context) (standing, error) {
 }
 
 // ensureReleased refuses a release whose tag isn't made, or has no GitHub
-// release, as when mint's publish fails.
+// release, as when a release tool's publish fails.
 func (u uploader) ensureReleased(s standing) error {
 	j := u.j
 	switch s {
 	case standingUntagged:
-		return failure.Fail("no tag "+j.Tag+": github-release uploads to a tagged release", "fetch the tags (git fetch --tags), or name a version that's tagged; a release tagged before .press.toml's tag pattern changed publishes from a checkout of its tag")
+		return j.Untagged()
 	case standingTagged:
 		return failure.Fail(
 			"gh finds no GitHub release "+j.Tag+", which the release tool makes as it tags",

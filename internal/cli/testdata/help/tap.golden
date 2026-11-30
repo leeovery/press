@@ -1,8 +1,10 @@
 Usage: press tap <version> [--dry-run]
 
 The tap block alone: fills the project's formula or cask with the sums of
-the kept release that fits the tag, and pushes it to the tap. In a workflow,
-it takes the sums github-release published. A pre-release leaves the tap.
+what the tag's GitHub release serves, and pushes it to the tap; a release
+that doesn't serve every file github-release uploads is refused. In a
+workflow, it takes the sums github-release published. A pre-release leaves
+the tap.
 
 Flags:
   --dry-run   say what would change in the tap, and push nothing

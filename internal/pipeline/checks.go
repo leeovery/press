@@ -213,7 +213,7 @@ func checkConfig(_ context.Context, j *job.Job) ([]job.Finding, error) {
 	p := j.Project
 	found := []job.Finding{{Label: "config", Text: fmt.Sprintf("schema %d from %s, %s: %s", p.Schema, cmp.Or(j.Ref, "HEAD"), gitrepo.Short(j.Commit), p.Describe())}}
 	if p.Schema == 1 {
-		return append(found, job.Finding{Label: "config", Text: "schema 1: press reads it as before; schema 2 is in docs/phase-2-plan.md §2.4"}), nil
+		return append(found, job.Finding{Label: "config", Text: "schema 1: its blocks run alone, as before; press run needs schema 2 (docs/phase-2-plan.md §9.2)"}), nil
 	}
 	found = append(found, processFindings(j)...)
 	found = append(found, job.Finding{Label: "tag", Text: cmp.Or(j.Tag, p.Tag)})

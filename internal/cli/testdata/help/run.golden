@@ -17,5 +17,5 @@ Flags:
   --dry-run   for a workflow of github-release, tap and testflight alone: say
               what each would send, and send nothing
 
-mint's hooks run press run prepare "$MINT_NEW_VERSION" in pre_tag, and press
-run publish "$MINT_NEW_VERSION" in post_release.
+A release tool's hooks run press run prepare "$VERSION" before its tag, and
+press run publish "$VERSION" after it.

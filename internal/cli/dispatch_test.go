@@ -140,7 +140,7 @@ func ran(lines ...string) func(t *testing.T, b *bench) {
 	}
 }
 
-// preparedAndTagged has press run prepare 1.2.3, then mint tag it.
+// preparedAndTagged has press run prepare 1.2.3, then the release tool tag it.
 func preparedAndTagged(t *testing.T, b *bench) {
 	t.Helper()
 	ran("run prepare 1.2.3")(t, b)
