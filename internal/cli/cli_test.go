@@ -18,7 +18,10 @@ import (
 )
 
 // verbs are press's verbs, each with arguments it takes.
-var verbs = []string{"check", "build", "sign", "notarise", "staple", "verify", "package", "sum", "keep", "prepare", "upload", "version"}
+var verbs = []string{
+	"check", "run", "build", "sign", "notarise", "staple", "verify", "package", "sum", "keep",
+	"archive", "github-release", "tap", "testflight", "version",
+}
 
 func TestRun_HelpGoesToStdoutAndExits0(t *testing.T) {
 	t.Parallel()
@@ -86,7 +89,10 @@ func TestRun_AVerbsUsageErrorIsFollowedByItsHelp(t *testing.T) {
 		want string
 	}{
 		{name: "an unknown flag", args: []string{"sign", "--force"}, want: "press: unknown flag: --force\n\n" + verbHelp(t, "sign")},
-		{name: "a flag of another verb", args: []string{"upload", "--dev"}, want: "press: unknown flag: --dev\n\n" + verbHelp(t, "upload")},
+		{name: "a flag of another verb", args: []string{"tap", "--dev"}, want: "press: unknown flag: --dev\n\n" + verbHelp(t, "tap")},
+		{name: "run with no workflow", args: []string{"run"}, want: "press: press run takes a workflow to run, as press run prepare 1.2.3\n\n" + verbHelp(t, "run")},
+		{name: "run with too much", args: []string{"run", "prepare", "1.2.3", "v1.2.3", "extra"}, want: "press: press run takes a workflow, a version and a ref at most\n\n" + verbHelp(t, "run")},
+		{name: "a publishing block given a ref", args: []string{"testflight", "1.2.3", "v1.2.3"}, want: "press: press testflight takes a version at most\n\n" + verbHelp(t, "testflight")},
 		{name: "too many arguments", args: []string{"build", "1.2.3", "v1.2.3", "extra"}, want: "press: press build takes a version and a ref at most\n\n" + verbHelp(t, "build")},
 		{name: "an argument to a step", args: []string{"notarise", "1.2.3"}, want: "press: press notarise takes no arguments\n\n" + verbHelp(t, "notarise")},
 		{name: "an unknown flag of press's", args: []string{"--force"}, want: "press: unknown flag: --force\n\n" + rootHelp(t)},
@@ -111,15 +117,15 @@ func TestRun_AVerbsUsageErrorIsFollowedByItsHelp(t *testing.T) {
 
 func TestRun_ARefComesAfterAVersion(t *testing.T) {
 	t.Parallel()
-	for _, verb := range []string{"build", "prepare"} {
-		t.Run(verb, func(t *testing.T) {
+	for _, args := range [][]string{{"build", "", "main"}, {"archive", "", "main"}, {"run", "prepare", "", "main"}} {
+		t.Run(args[0], func(t *testing.T) {
 			t.Parallel()
 
-			code, stdout, stderr := run(t.Context(), t, verb, "", "main")
+			code, stdout, stderr := run(t.Context(), t, args...)
 
-			want := "press: a ref comes after a version\n\n" + verbHelp(t, verb)
+			want := "press: a ref comes after a version\n\n" + verbHelp(t, args[0])
 			if code != 2 || stdout != "" || stderr != want {
-				t.Errorf("press %s '' main = %d, stdout %q, stderr\n%s\nwant 2, stderr\n%s", verb, code, stdout, stderr, want)
+				t.Errorf("press %q = %d, stdout %q, stderr\n%s\nwant 2, stderr\n%s", args, code, stdout, stderr, want)
 			}
 		})
 	}
@@ -163,13 +169,17 @@ func TestRun_EachVerbNeedsTheAccountsConfig(t *testing.T) {
 		t.Run(verb, func(t *testing.T) {
 			t.Parallel()
 			home := t.TempDir()
+			args := []string{verb}
+			if verb == "run" {
+				args = append(args, "prepare")
+			}
 
-			code, stdout, stderr := runIn(t.Context(), t, home, verb)
+			code, stdout, stderr := runIn(t.Context(), t, home, args...)
 
 			want := "press: press has no account config at " + filepath.Join(home, ".config", "press", "account.toml") + "\n" +
 				"fix: write one with schema = 2, [apple] team, and [app_store_connect] key_id and issuer (docs/phase-2-plan.md §2.2); PRESS_CONFIG_DIR names another folder\n"
 			if code != 3 || stdout != "" || stderr != want {
-				t.Errorf("press %s = %d, stdout %q, stderr %q, want 3, %q", verb, code, stdout, stderr, want)
+				t.Errorf("press %q = %d, stdout %q, stderr %q, want 3, %q", args, code, stdout, stderr, want)
 			}
 		})
 	}
@@ -194,9 +204,15 @@ func TestExecute_EachVerbIsCalledWithWhatItsCommandLineSays(t *testing.T) {
 		{args: []string{"package"}, want: called{"package", cli.Call{}}},
 		{args: []string{"sum"}, want: called{"sum", cli.Call{}}},
 		{args: []string{"keep"}, want: called{"keep", cli.Call{}}},
-		{args: []string{"prepare", "1.2.3", "main"}, want: called{"prepare", cli.Call{Version: "1.2.3", Ref: "main"}}},
-		{args: []string{"upload", "--dry-run"}, want: called{"upload", cli.Call{DryRun: true}}},
-		{args: []string{"upload", "1.2.3"}, want: called{"upload", cli.Call{Version: "1.2.3"}}},
+		{args: []string{"run", "prepare", "1.2.3", "main"}, want: called{"run", cli.Call{Workflow: "prepare", Version: "1.2.3", Ref: "main"}}},
+		{args: []string{"run", "publish", "1.2.3", "--dry-run"}, want: called{"run", cli.Call{Workflow: "publish", Version: "1.2.3", DryRun: true}}},
+		{args: []string{"run", "publish"}, want: called{"run", cli.Call{Workflow: "publish"}}},
+		{args: []string{"archive"}, want: called{"archive", cli.Call{}}},
+		{args: []string{"archive", "1.2.3", "v1.2.3"}, want: called{"archive", cli.Call{Version: "1.2.3", Ref: "v1.2.3"}}},
+		{args: []string{"github-release", "1.2.3"}, want: called{"github-release", cli.Call{Version: "1.2.3"}}},
+		{args: []string{"tap", "--dry-run"}, want: called{"tap", cli.Call{DryRun: true}}},
+		{args: []string{"tap", "1.2.3", "--dry-run"}, want: called{"tap", cli.Call{Version: "1.2.3", DryRun: true}}},
+		{args: []string{"testflight", "1.2.3"}, want: called{"testflight", cli.Call{Version: "1.2.3"}}},
 	}
 	for _, tt := range tests {
 		t.Run(strings.Join(tt.args, " "), func(t *testing.T) {
@@ -241,11 +257,11 @@ func TestExecute_AnInterruptThatSaysWhatItLeftKeepsItsWords(t *testing.T) {
 	root := cli.NewRootCommand(v, &bytes.Buffer{})
 	var log sayings
 
-	code := cli.Execute(ctx, root, []string{"upload", "1.2.3"}, cli.Show(&log, &bytes.Buffer{}))
+	code := cli.Execute(ctx, root, []string{"tap", "1.2.3"}, cli.Show(&log, &bytes.Buffer{}))
 
 	want := []string{"press: interrupted sending the dispatch, which may or may not have gone", "fix: look for its run before sending it again"}
 	if code != 130 || !slices.Equal(log, want) {
-		t.Errorf("press upload, interrupted, = %d, saying %q, want 130, saying %q", code, log, want)
+		t.Errorf("press tap, interrupted, = %d, saying %q, want 130, saying %q", code, log, want)
 	}
 }
 
@@ -360,6 +376,7 @@ func (v *recordingVerbs) do(verb string, call cli.Call) error {
 }
 
 func (v *recordingVerbs) Check(_ context.Context, c cli.Call) error    { return v.do("check", c) }
+func (v *recordingVerbs) Run(_ context.Context, c cli.Call) error      { return v.do("run", c) }
 func (v *recordingVerbs) Build(_ context.Context, c cli.Call) error    { return v.do("build", c) }
 func (v *recordingVerbs) Sign(_ context.Context, c cli.Call) error     { return v.do("sign", c) }
 func (v *recordingVerbs) Notarise(_ context.Context, c cli.Call) error { return v.do("notarise", c) }
@@ -368,5 +385,11 @@ func (v *recordingVerbs) Verify(_ context.Context, c cli.Call) error   { return 
 func (v *recordingVerbs) Package(_ context.Context, c cli.Call) error  { return v.do("package", c) }
 func (v *recordingVerbs) Sum(_ context.Context, c cli.Call) error      { return v.do("sum", c) }
 func (v *recordingVerbs) Keep(_ context.Context, c cli.Call) error     { return v.do("keep", c) }
-func (v *recordingVerbs) Prepare(_ context.Context, c cli.Call) error  { return v.do("prepare", c) }
-func (v *recordingVerbs) Upload(_ context.Context, c cli.Call) error   { return v.do("upload", c) }
+func (v *recordingVerbs) Archive(_ context.Context, c cli.Call) error  { return v.do("archive", c) }
+func (v *recordingVerbs) GitHubRelease(_ context.Context, c cli.Call) error {
+	return v.do("github-release", c)
+}
+func (v *recordingVerbs) Tap(_ context.Context, c cli.Call) error { return v.do("tap", c) }
+func (v *recordingVerbs) TestFlight(_ context.Context, c cli.Call) error {
+	return v.do("testflight", c)
+}

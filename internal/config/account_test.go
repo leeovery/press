@@ -319,6 +319,25 @@ func TestDir_IsPressConfigDirsElseTheConfigFolder(t *testing.T) {
 	}
 }
 
+func TestShownPath_IsFromHomeWhereItsUnderIt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, path, want string
+	}{
+		{name: "under the home folder", path: "/Users/someone/home/.config/press/processes.toml", want: "~/.config/press/processes.toml"},
+		{name: "elsewhere", path: "/tmp/press-config/processes.toml", want: "/tmp/press-config/processes.toml"},
+		{name: "a folder whose name begins as the home's", path: "/Users/someone/homework/processes.toml", want: "/Users/someone/homework/processes.toml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := config.ShownPath(tt.path, "/Users/someone/home"); got != tt.want {
+				t.Errorf("ShownPath(%s) = %s, want %s", tt.path, got, tt.want)
+			}
+		})
+	}
+}
+
 // configRefusal checks err is a config error saying what, then fix.
 func configRefusal(t *testing.T, err error, what, fix string) {
 	t.Helper()

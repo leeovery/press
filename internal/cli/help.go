@@ -7,6 +7,8 @@ const rootHelp = `press builds, signs, notarises and ships a project's release o
 Usage:
   press check [<version>]          check the Mac can sign and notarise, and,
                                    in a project, that it's ready to release
+  press run <workflow> <version> [<ref>] [--dry-run]
+                                   run a workflow of the project's process
   press build [<version> [<ref>]]  build HEAD, or the ref, in a worktree
   press sign [--dev] [<folder>]    sign what was built, or what's in a folder
   press notarise                   send it to Apple and wait for its verdict
@@ -15,37 +17,65 @@ Usage:
   press package                    make the archives, and check them unpacked
   press sum                        write the SHA-256 sums
   press keep                       keep the release, pruning old ones
-  press prepare [<version> [<ref>]]
-                                   all of the above, in order: pre_tag's
-  press upload [<version>] [--dry-run]
-                                   upload the kept release, tell the tap
+  press archive [<version> [<ref>]]
+                                   archive an App Store app in a worktree
+  press github-release <version> [--dry-run]
+                                   upload the kept release to GitHub
+  press tap <version> [--dry-run]  push the formula or cask to the tap
+  press testflight <version> [--dry-run]
+                                   upload the kept build to TestFlight
   press version                    print press's version
   press help [<verb>]              this help, or a verb's
 
+The commands build to testflight are the blocks. A project's process is its
+workflows, each a list of blocks that press run runs in order: the process
+.press.toml names in processes.toml, or its own [workflows].
+
 The version is the one given on the command line, its tag the project's tag
 pattern filled with it: v<version> where it names none. A project says what
-press builds in .press.toml. account.toml and machine.toml, in ~/.config/press
-or the folder PRESS_CONFIG_DIR names, say whose accounts press releases for
-and how this Mac signs.
+press builds in .press.toml. account.toml, machine.toml and processes.toml,
+in ~/.config/press or the folder PRESS_CONFIG_DIR names, say whose accounts
+press releases for, how this Mac signs, and the processes projects take.
 
-An App Store project archives with Xcode and exports an .ipa: prepare builds
-and keeps it, and upload sends it to TestFlight. sign, notarise, staple,
-verify, package and sum don't apply to it.
+An App Store project's blocks are archive, keep and testflight; the rest are
+a Developer ID project's, keep among them.
 `
 
 const checkHelp = `Usage: press check [<version>]
 
-Checks this Mac can sign and notarise. In a project, it also checks the
-config, the checkout, the files the worktree needs, the tap template and,
-for App Store projects, Xcode and App Store Connect. It changes nothing.
+Checks this Mac can sign and notarise. In a project, it says the process and
+where it came from, and checks the config, the checkout and what each block
+of the process needs: the files the worktree needs, the GitHub repository,
+the tap and, for App Store projects, Xcode and App Store Connect. It changes
+nothing.
 
 mint runs it in preflight.
 `
 
+const runHelp = `Usage: press run <workflow> <version> [<ref>] [--dry-run]
+
+Runs a workflow of the project's process, its blocks in order, each block's
+checks quietly first. The process is the one .press.toml names in
+processes.toml, or its own [workflows]; a schema 1 .press.toml has none.
+
+The version is required. A ref, after it, is for a workflow that builds,
+which builds the ref with the ref's config. A workflow that builds holds the
+work folder throughout, and a failure once the build began removes what it
+built. One that doesn't works on what's built, or what's kept, as each of
+its blocks does alone.
+
+Flags:
+  --dry-run   for a workflow of github-release, tap and testflight alone: say
+              what each would send, and send nothing
+
+mint's hooks run press run prepare "$MINT_NEW_VERSION" in pre_tag, and press
+run publish "$MINT_NEW_VERSION" in post_release.
+`
+
 const buildHelp = `Usage: press build [<version> [<ref>]]
 
-Builds HEAD, or the ref, in a worktree of its own. App Store projects
-archive and export an .ipa. A ref comes only after a version.
+The build block alone: builds a Developer ID project's HEAD, or the ref, in
+a worktree of its own. A ref comes only after a version.
 `
 
 const signHelp = `Usage: press sign [--dev] [<folder>]
@@ -93,25 +123,43 @@ Keeps the release with its commit, and prunes kept releases over 30 days
 old.
 `
 
-const prepareHelp = `Usage: press prepare [<version> [<ref>]]
+const archiveHelp = `Usage: press archive [<version> [<ref>]]
 
-Runs check, quietly, then build, then every step of the project's pipeline,
-then keep. A ref comes only after a version.
-
-mint runs it in pre_tag, before the tag.
+The archive block alone: archives an App Store project's HEAD, or the ref,
+with Xcode in a worktree of its own, and exports an .ipa. With no version,
+it's a test build of the project's own MARKETING_VERSION, with no tag. A ref
+comes only after a version.
 `
 
-const uploadHelp = `Usage: press upload [<version>] [--dry-run]
+const githubReleaseHelp = `Usage: press github-release <version> [--dry-run]
 
-Uploads the kept release, building the tag again if what's kept doesn't fit
-it. Developer ID projects then tell the tap. App Store projects upload to
-TestFlight and wait on Apple's processing.
+The github-release block alone: uploads the kept release's archives and sums
+to its tag's GitHub release, in the repository the git remote origin names,
+building the tag again where what's kept doesn't fit it. It never replaces a
+file the release has.
 
 Flags:
-  --dry-run   say what would go up, be built again or be sent to the tap,
-              and send nothing
+  --dry-run   say what would go up or be built again, and send nothing
+`
 
-mint runs it in post_release, after the tag.
+const tapHelp = `Usage: press tap <version> [--dry-run]
+
+The tap block alone: fills the project's formula or cask with the sums of
+the kept release that fits the tag, and pushes it to the tap. In a workflow,
+it takes the sums github-release published. A pre-release leaves the tap.
+
+Flags:
+  --dry-run   say what would change in the tap, and push nothing
+`
+
+const testflightHelp = `Usage: press testflight <version> [--dry-run]
+
+The testflight block alone: uploads the kept build to App Store Connect, for
+TestFlight, building the tag again where what's kept doesn't fit it, then
+waits on Apple's processing.
+
+Flags:
+  --dry-run   say what would be uploaded or built again, and send nothing
 `
 
 const versionHelp = `Usage: press version

@@ -14,6 +14,7 @@ import (
 	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/logs"
+	"github.com/leeovery/press/internal/process"
 	"github.com/leeovery/press/internal/work"
 )
 
@@ -73,9 +74,20 @@ func uploadJob(t *testing.T, m *fakemac.Mac, project string) (*job.Job, *bytes.B
 		Tag:     "v1.2.3",
 		Commit:  tagCommit,
 		Temp:    t.TempDir(),
+		Command: "run publish",
+		Process: goTool(),
 	}
 	t.Cleanup(func() { _ = j.Log.Close() })
 	return j, said
+}
+
+// goTool is the process the projects here take: built and kept by
+// prepare, then published by publish.
+func goTool() process.Process {
+	return process.Process{Name: "go-tool", Workflows: []process.Workflow{
+		{Name: "prepare", Blocks: []config.Block{config.BlockBuild, config.BlockSign, config.BlockNotarise, config.BlockStaple, config.BlockVerify, config.BlockPackage, config.BlockSum, config.BlockKeep}},
+		{Name: "publish", Blocks: []config.Block{config.BlockGitHubRelease, config.BlockTap}},
+	}}
 }
 
 // accountTap is the account's tap: the fake Mac m's, its files' paths the

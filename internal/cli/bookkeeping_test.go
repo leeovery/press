@@ -84,7 +84,7 @@ func TestCheck_TheCheckoutLeavesTheBookkeepingOut(t *testing.T) {
 
 				code, _, stderr := b.press(t.Context(), "check", "1.2.3")
 
-				if want := "  checkout          clean at aaaaaaa; v1.2.3 is free"; code != 0 || !slices.Contains(strings.Split(stderr, "\n"), want) {
+				if want := "  checkout          clean at aaaaaaa, but for the bookkeeping; v1.2.3 is free"; code != 0 || !slices.Contains(strings.Split(stderr, "\n"), want) {
 					t.Errorf("press check 1.2.3 with %s = %d, saying\n%s\nwant 0, saying %q", tt.name, code, stderr, want)
 				}
 			})
@@ -185,10 +185,10 @@ func TestPrepare_TheBookkeepingMayAppearDuringTheBuild(t *testing.T) {
 					return b.m.Simulate(c)
 				})
 
-				code, _, stderr := b.press(t.Context(), "prepare", "1.2.3")
+				code, _, stderr := b.press(t.Context(), "run", "prepare", "1.2.3")
 
 				if code != tt.wantCode || !strings.Contains(stderr, tt.wantSaid) {
-					t.Errorf("press prepare 1.2.3 with NEXT_RELEASE.md %s, written as it notarises = %d, saying\n%s\nwant %d, saying %q", tt.name, code, stderr, tt.wantCode, tt.wantSaid)
+					t.Errorf("press run prepare 1.2.3 with NEXT_RELEASE.md %s, written as it notarises = %d, saying\n%s\nwant %d, saying %q", tt.name, code, stderr, tt.wantCode, tt.wantSaid)
 				}
 			})
 		})
@@ -200,7 +200,7 @@ func TestPrepare_TheBookkeepingMayAppearDuringTheBuild(t *testing.T) {
 func taggedWithVersion(t *testing.T, b *bench, atTag string) {
 	t.Helper()
 	b.m.Repo.Track("VERSION", "x\nVERSION = 1.2.2\n")
-	ran("prepare 1.2.3")(t, b)
+	ran("run prepare 1.2.3")(t, b)
 	b.tagged(t)
 	b.m.Repo.Track("VERSION", atTag)
 }
@@ -217,7 +217,7 @@ func buildsSince(b *bench, from int) int {
 	return n
 }
 
-func TestUpload_ATagChangingOnlyBookkeepingPublishesWhatsKept(t *testing.T) {
+func TestPublish_ATagChangingOnlyBookkeepingPublishesWhatsKept(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name        string
@@ -246,13 +246,13 @@ func TestUpload_ATagChangingOnlyBookkeepingPublishesWhatsKept(t *testing.T) {
 				want := sizes(t, kept, names)
 				from := len(b.m.Commands())
 
-				code, _, stderr := b.press(t.Context(), "upload", "1.2.3")
+				code, _, stderr := b.press(t.Context(), "run", "publish", "1.2.3")
 
 				if code != 0 {
-					t.Fatalf("press upload 1.2.3 = %d, saying\n%s", code, stderr)
+					t.Fatalf("press run publish 1.2.3 = %d, saying\n%s", code, stderr)
 				}
 				if n := buildsSince(b, from); n != 0 {
-					t.Errorf("press upload 1.2.3 of a tag changing %s ran go build %d times, want what's kept published, nothing built", tt.name, n)
+					t.Errorf("press run publish 1.2.3 of a tag changing %s ran go build %d times, want what's kept published, nothing built", tt.name, n)
 				}
 				if got := b.m.Releases.Made["v1.2.3"]; !maps.Equal(got, want) {
 					t.Errorf("the GitHub release v1.2.3 holds %v, want what's kept, %v", got, want)
@@ -262,7 +262,7 @@ func TestUpload_ATagChangingOnlyBookkeepingPublishesWhatsKept(t *testing.T) {
 	}
 }
 
-func TestUpload_ATagChangingMoreBuildsItAgain(t *testing.T) {
+func TestPublish_ATagChangingMoreBuildsItAgain(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name        string
@@ -311,14 +311,14 @@ func TestUpload_ATagChangingMoreBuildsItAgain(t *testing.T) {
 				tt.set(t, b)
 				from := len(b.m.Commands())
 
-				code, _, stderr := b.press(t.Context(), "upload", "1.2.3")
+				code, _, stderr := b.press(t.Context(), "run", "publish", "1.2.3")
 
 				said := "Building v1.2.3 again, as v1.2.3, since " + fakemac.Commit + ", the commit built, " + tt.want + "."
 				if code != 0 || !strings.Contains(stderr, said) {
-					t.Fatalf("press upload 1.2.3 of a tag changing %s = %d, saying\n%s\nwant 0, saying %q", tt.name, code, stderr, said)
+					t.Fatalf("press run publish 1.2.3 of a tag changing %s = %d, saying\n%s\nwant 0, saying %q", tt.name, code, stderr, said)
 				}
 				if buildsSince(b, from) == 0 {
-					t.Errorf("press upload 1.2.3 of a tag changing %s ran no go build, want the tag built again", tt.name)
+					t.Errorf("press run publish 1.2.3 of a tag changing %s ran no go build, want the tag built again", tt.name)
 				}
 			})
 		})

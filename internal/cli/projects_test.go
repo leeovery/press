@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/fakemac"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/version"
@@ -314,6 +315,58 @@ func projectNamed(t *testing.T, name string, schema int) project {
 		t.Fatalf("no project %s in schema %d", name, schema)
 	}
 	return projects()[i]
+}
+
+// prepares are the commands, each press's arguments, that build and keep
+// p's 1.2.3: its process's prepare workflow, or, in schema 1, which has no
+// process, each block of its route alone.
+func (p project) prepares(t *testing.T) []string {
+	t.Helper()
+	switch {
+	case p.schema == 2:
+		return []string{"run prepare 1.2.3"}
+	case p.route(t) == config.RouteAppStore:
+		return []string{"archive 1.2.3", "keep"}
+	}
+	return []string{"build 1.2.3", "sign", "notarise", "staple", "verify", "package", "sum", "keep"}
+}
+
+// publishes are the commands that publish p's 1.2.3 once it's tagged: its
+// process's publish workflow, or, in schema 1, each publishing block of its
+// route alone.
+func (p project) publishes(t *testing.T) []string {
+	t.Helper()
+	switch {
+	case p.schema == 2:
+		return []string{"run publish 1.2.3"}
+	case p.route(t) == config.RouteAppStore:
+		return []string{"testflight 1.2.3"}
+	}
+	return []string{"github-release 1.2.3", "tap 1.2.3"}
+}
+
+// tag has mint tag p's 1.2.3 once it's prepared: on its bookkeeping, for
+// schema 2; at the commit built, for schema 1, whose tag lists no
+// bookkeeping, so what's kept fits only a tag that changes nothing since,
+// and which has no process to build it again with.
+func (p project) tag(t *testing.T, b *bench) {
+	t.Helper()
+	if p.schema == 2 {
+		b.tagged(t)
+		return
+	}
+	b.m.Repo.Tags["v1.2.3"] = fakemac.Commit
+	b.m.Releases.Make("v1.2.3")
+}
+
+// route is the route p ships by.
+func (p project) route(t *testing.T) config.Route {
+	t.Helper()
+	loaded, err := config.LoadProject(".press.toml", []byte(p.config(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loaded.Route()
 }
 
 // String names p as its row does: its name and its schema.

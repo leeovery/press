@@ -1,6 +1,7 @@
 package appstore_test
 
 import (
+	"context"
 	"os"
 	"path/filepath"
 	"slices"
@@ -8,6 +9,7 @@ import (
 	"testing"
 
 	"github.com/leeovery/press/internal/appstore"
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/fakemac"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/pipeline"
@@ -16,12 +18,12 @@ import (
 	"github.com/leeovery/press/internal/xcode"
 )
 
-// build runs press build of version, as the pipeline runs it alone: the
+// build runs press archive of version, as the pipeline runs it alone: its
 // check items first, in a worktree of HEAD given its declared files.
 func build(t *testing.T, j *job.Job, version string) error {
 	t.Helper()
 	j.Version = version
-	return pipeline.Alone(t.Context(), j, pipeline.VerbBuild)
+	return pipeline.Alone(t.Context(), j, config.BlockArchive)
 }
 
 // archived is what the archive the build of j made says it holds.
@@ -286,14 +288,21 @@ func TestBuild_TheBuildNumberIsTheStatesElseOneStampedAndSaved(t *testing.T) {
 	}
 }
 
-func TestPrepare_ReadsTheSettingsOnceAFolderAndTheAppOnce(t *testing.T) {
+func TestArchive_ReadsTheSettingsOnceAFolderAndTheAppOnce(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name    string
 		version string
+		run     func(context.Context, *job.Job) error
 	}{
-		{name: "a release", version: "1.2.3"},
-		{name: "a test build, of the project's own version"},
+		{
+			name: "the build workflow of a release", version: "1.2.3",
+			run: func(ctx context.Context, j *job.Job) error { return pipeline.Run(ctx, j, "prepare") },
+		},
+		{
+			name: "archive alone, a test build of the project's own version",
+			run:  func(ctx context.Context, j *job.Job) error { return pipeline.Alone(ctx, j, config.BlockArchive) },
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -302,8 +311,8 @@ func TestPrepare_ReadsTheSettingsOnceAFolderAndTheAppOnce(t *testing.T) {
 			j, _ := newJob(t, m, s, nil)
 			j.Version = tt.version
 
-			if err := pipeline.Prepare(t.Context(), j); err != nil {
-				t.Fatalf("Prepare() error = %v", err)
+			if err := tt.run(t.Context(), j); err != nil {
+				t.Fatalf("%s error = %v", tt.name, err)
 			}
 
 			var read []string
@@ -312,7 +321,7 @@ func TestPrepare_ReadsTheSettingsOnceAFolderAndTheAppOnce(t *testing.T) {
 			}
 			apps := slices.DeleteFunc(s.Paths(), func(p string) bool { return !strings.HasPrefix(p, "apps?") })
 			if want := []string{m.Repo.Root, j.Work.Tree}; !slices.Equal(read, want) || len(apps) != 1 {
-				t.Errorf("Prepare() read the settings in %q and asked for the app %q, want them read once in the checkout, for the check, then once in the worktree, for the build, and the app asked for once", read, apps)
+				t.Errorf("%s read the settings in %q and asked for the app %q, want them read once in the checkout, for the check, then once in the worktree, for the build, and the app asked for once", tt.name, read, apps)
 			}
 		})
 	}

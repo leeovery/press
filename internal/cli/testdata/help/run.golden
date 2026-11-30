@@ -1,0 +1,18 @@
+Usage: press run <workflow> <version> [<ref>] [--dry-run]
+
+Runs a workflow of the project's process, its blocks in order, each block's
+checks quietly first. The process is the one .press.toml names in
+processes.toml, or its own [workflows]; a schema 1 .press.toml has none.
+
+The version is required. A ref, after it, is for a workflow that builds,
+which builds the ref with the ref's config. A workflow that builds holds the
+work folder throughout, and a failure once the build began removes what it
+built. One that doesn't works on what's built, or what's kept, as each of
+its blocks does alone.
+
+Flags:
+  --dry-run   for a workflow of github-release, tap and testflight alone: say
+              what each would send, and send nothing
+
+mint's hooks run press run prepare "$MINT_NEW_VERSION" in pre_tag, and press
+run publish "$MINT_NEW_VERSION" in post_release.

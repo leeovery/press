@@ -31,6 +31,18 @@ func expand(p, home string) (string, bool) {
 	return p, filepath.IsAbs(p)
 }
 
+// ShownPath is path as press says it: from ~/ where it's under home, as a
+// config writes it.
+func ShownPath(p, home string) string {
+	if home == "" {
+		return p
+	}
+	if rest, ok := strings.CutPrefix(p, home+string(filepath.Separator)); ok {
+		return "~/" + rest
+	}
+	return p
+}
+
 // inRepo reports whether p is a path inside a repository: relative, clean,
 // and never climbing out with "..".
 func inRepo(p string) bool {

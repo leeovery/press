@@ -15,6 +15,7 @@ import (
 	"github.com/leeovery/press/internal/fakemac"
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/pipeline"
+	"github.com/leeovery/press/internal/process"
 	"github.com/leeovery/press/internal/version"
 	"github.com/leeovery/press/internal/work"
 )
@@ -23,10 +24,16 @@ import (
 // the checkout.
 var kitWithIncludes = strings.Replace(kit, `name = "kit"`, "name = \"kit\"\nworktree_include = [\"Config/Local.xcconfig\", \"secrets\"]", 1)
 
-// buildable is j ready to build 1.2.3, its tag v1.2.3, from HEAD.
+// buildable is j ready to build 1.2.3, its tag v1.2.3, from HEAD, with its
+// process.
 func buildable(t *testing.T, j *job.Job, text string) {
 	t.Helper()
 	j.Project = load(t, text)
+	proc, err := process.Resolve(j.Project, j.Processes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.Process = proc
 	j.Work = work.New(j.Machine.Cache, j.Project.Name)
 	j.Version, j.Tag, j.Commit = "1.2.3", version.Tag(j.Project.Tag, "1.2.3"), fakemac.Commit
 	j.Repo.LeaveOut(j.Project.Bookkeeping)
@@ -494,14 +501,14 @@ func TestTree_RefusesACheckoutMintWouldntTagAsBuilt(t *testing.T) {
 			text:     kit,
 			arrange:  func(r *fakemac.Repo) { r.Tags["v1.2.3"] = fakemac.Commit },
 			wantWhat: "v1.2.3 is tagged already, so HEAD isn't what's to be tagged",
-			wantFix:  "build the tag, as press prepare 1.2.3 v1.2.3",
+			wantFix:  "build the tag: press run prepare 1.2.3 v1.2.3 builds it",
 		},
 		{
 			name:     "a tag of the project's pattern made already",
 			text:     withTag(kit, "kit-{version}"),
 			arrange:  func(r *fakemac.Repo) { r.Tags["kit-1.2.3"] = fakemac.Commit },
 			wantWhat: "kit-1.2.3 is tagged already, so HEAD isn't what's to be tagged",
-			wantFix:  "build the tag, as press prepare 1.2.3 kit-1.2.3",
+			wantFix:  "build the tag: press run prepare 1.2.3 kit-1.2.3 builds it",
 		},
 		{
 			name: "an App Store project's tag at another commit",

@@ -20,6 +20,7 @@ import (
 	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/keychain"
 	"github.com/leeovery/press/internal/logs"
+	"github.com/leeovery/press/internal/process"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/work"
 )
@@ -27,6 +28,7 @@ import (
 const (
 	ferry = `schema = 2
 name = "Ferry"
+process = "ios-app"
 worktree_include = ["Config/Local.xcconfig"]
 
 [xcode]
@@ -117,31 +119,40 @@ func newJob(t *testing.T, m *fakemac.Mac, s *asctest.Server, env map[string]stri
 		t.Fatal(err)
 	}
 	out := &said{}
+	ps := config.Processes{
+		Path: filepath.Join(m.Home, ".config", "press", "processes.toml"), Found: true,
+		Named: []config.Process{{Name: "ios-app", Workflows: []config.Workflow{
+			{Name: "prepare", Blocks: []config.Block{config.BlockArchive, config.BlockKeep}},
+			{Name: "publish", Blocks: []config.Block{config.BlockTestFlight}},
+		}}},
+	}
 	j := &job.Job{
 		Account: config.Account{
 			Path: filepath.Join(m.Home, ".config", "press", "account.toml"), Team: fakemac.Team,
 			DeveloperID: "Developer ID Application", Development: "Apple Development",
 			ASC: s.Key,
 		},
-		Machine:  machine,
-		Repo:     gitrepo.New(m, m.Repo.Root),
-		Runner:   m,
-		Finder:   m,
-		Log:      logs.New(out, time.UTC),
-		Keychain: keychain.New(m, getenv, machine, trial),
-		HTTP:     s.HTTP,
-		ASCBase:  s.Base,
-		Getenv:   getenv,
-		Args:     []string{"prepare"},
-		Zone:     time.UTC,
-		Now:      func() time.Time { return now },
-		Home:     m.Home,
-		Temp:     t.TempDir(),
-		Dir:      m.Repo.Root,
-		PID:      4242,
-		Alive:    func(int) bool { return false },
-		Holds:    &work.Holds{},
-		Memo:     &job.Memo{},
+		Machine:   machine,
+		Processes: ps,
+		Repo:      gitrepo.New(m, m.Repo.Root),
+		Runner:    m,
+		Finder:    m,
+		Log:       logs.New(out, time.UTC),
+		Keychain:  keychain.New(m, getenv, machine, trial),
+		HTTP:      s.HTTP,
+		ASCBase:   s.Base,
+		Getenv:    getenv,
+		Args:      []string{"run", "publish", "1.2.3"},
+		Command:   "run publish",
+		Zone:      time.UTC,
+		Now:       func() time.Time { return now },
+		Home:      m.Home,
+		Temp:      t.TempDir(),
+		Dir:       m.Repo.Root,
+		PID:       4242,
+		Alive:     func(int) bool { return false },
+		Holds:     &work.Holds{},
+		Memo:      &job.Memo{},
 	}
 	s.Clock = func() time.Time { return j.Now() }
 	t.Cleanup(func() { _ = j.Log.Close() })
@@ -155,14 +166,22 @@ func running(j *job.Job) {
 	j.Now = func() time.Time { return now.Add(time.Since(start)) }
 }
 
-// use has j work on the project text, as the pipeline readies it.
+// use has j work on the project text, as the pipeline readies it: with its
+// process, or, with none, as the testflight block alone.
 func use(t *testing.T, j *job.Job, text string) {
 	t.Helper()
 	p, err := config.LoadProject(filepath.Join(j.Repo.Root, ".press.toml"), []byte(text))
 	if err != nil {
 		t.Fatal(err)
 	}
-	j.Project, j.Work = p, work.New(j.Machine.Cache, p.Name)
+	proc, err := process.Resolve(p, j.Processes)
+	if err != nil {
+		t.Fatal(err)
+	}
+	j.Project, j.Work, j.Process = p, work.New(j.Machine.Cache, p.Name), proc
+	if proc.IsZero() {
+		j.Command = "testflight"
+	}
 }
 
 // ferryArchive is Ferry 1.2.3, build number, as Xcode archives it, signed

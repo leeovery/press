@@ -209,7 +209,9 @@ func (m *mac) buildPress(ctx context.Context) error {
 	return err
 }
 
-// makeFixture makes the fixture's repository: its files, committed.
+// makeFixture makes the fixture's repository: its files, committed, and
+// origin a GitHub repository that github-release names, which a dry run of
+// an untagged release never asks.
 func (m *mac) makeFixture(ctx context.Context) error {
 	if err := smoke.CopyFixture("testdata/fixture", m.fixture); err != nil {
 		return err
@@ -221,7 +223,11 @@ func (m *mac) makeFixture(ctx context.Context) error {
 	if m.project, err = config.LoadProject(".press.toml", text); err != nil {
 		return err
 	}
-	return m.commitAll(ctx, m.fixture, "The smoke test's fixture", "make the fixture's repository")
+	if err := m.commitAll(ctx, m.fixture, "The smoke test's fixture", "make the fixture's repository"); err != nil {
+		return err
+	}
+	_, err = m.must(ctx, runner.Command{Name: "git", Args: []string{"remote", "add", "origin", "https://github.com/example/smoke.git"}, Dir: m.fixture}, "name the fixture's origin")
+	return err
 }
 
 // commitAll makes dir a repository, where it's none, and commits all it
@@ -364,13 +370,14 @@ func passes(t *testing.T, res runner.Result, args []string) runner.Result {
 	return res
 }
 
-// kept is the fixture's release, prepared by the checkout's press the first
-// time a test asks for it, and kept in the smoke test's cache.
+// kept is the fixture's release, prepared by the checkout's press, its
+// prepare workflow run the first time a test asks for it, and kept in the
+// smoke test's cache.
 func (m *mac) kept(t *testing.T) string {
 	t.Helper()
-	m.prepareOnce.Do(func() { m.prepared = m.pressIn(t, m.fixture, m.env, "prepare", version) })
+	m.prepareOnce.Do(func() { m.prepared = m.pressIn(t, m.fixture, m.env, "run", "prepare", version) })
 	if !m.prepared.OK() {
-		t.Fatalf("press prepare %s exited %d, so there's no release to check:\n%s", version, m.prepared.Code, m.prepared.Both())
+		t.Fatalf("press run prepare %s exited %d, so there's no release to check:\n%s", version, m.prepared.Code, m.prepared.Both())
 	}
 	return filepath.Join(m.cache, "smoke", version)
 }

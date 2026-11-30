@@ -231,6 +231,7 @@ func TestGit_AnswersFromTheRepository(t *testing.T) {
 	}{
 		{argv: []string{"rev-parse", "-q", "--verify", "v1.2.3^{commit}"}, wantStdout: fakemac.Commit + "\n"},
 		{argv: []string{"rev-parse", "-q", "--verify", "v9.9.9^{commit}"}, wantCode: 1},
+		{argv: []string{"remote", "get-url", "origin"}, wantStdout: "git@github.com:example/example.git\n"},
 		{argv: []string{"rev-parse", "-q", "--verify", "refs/tags/v1.2.3"}, wantStdout: fakemac.Commit + "\n"},
 		{argv: []string{"show", "v1.2.3:.press.toml"}, wantStdout: "name = \"kit\"\n"},
 		{argv: []string{"show", "HEAD:.mint.toml"}, wantCode: 128},
@@ -1006,5 +1007,17 @@ func write(t *testing.T, path, text string) {
 	}
 	if err := os.WriteFile(path, []byte(text), 0o644); err != nil {
 		t.Fatal(err)
+	}
+}
+
+func TestGit_ARepositoryWithNoOriginSaysSo(t *testing.T) {
+	t.Parallel()
+	m := fakemac.New(t, t.TempDir())
+	m.Repo.Origin = ""
+
+	res := m.Run(t.Context(), runner.Command{Name: "git", Args: []string{"remote", "get-url", "origin"}, Dir: m.Repo.Root})
+
+	if res.Code != 2 || res.Stderr != "error: No such remote 'origin'" {
+		t.Errorf("git remote get-url origin with no origin = %+v, want exit 2, as git says it", res)
 	}
 }

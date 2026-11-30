@@ -23,7 +23,8 @@ const ferryApp = "1234567890"
 
 // bench is a Mac press releases on, through cli.Run as main runs it: a
 // fake Mac whose repository is the project's, an App Store Connect holding
-// Ferry's app, and account.toml and machine.toml in ~/.config/press.
+// Ferry's app, and account.toml, machine.toml and internal/config's example
+// processes.toml in ~/.config/press.
 type bench struct {
 	m *fakemac.Mac
 	s *asctest.Server
@@ -52,6 +53,11 @@ func newBench(t *testing.T) *bench {
 	}
 	writeFile(t, filepath.Join(m.Home, ".appstoreconnect", "private_keys", "AuthKey_"+s.Key.KeyID+".p8"), string(key))
 	writeFile(t, filepath.Join(config, "machine.toml"), "schema = 2\n\n[folders]\ncache = \"~/cache\"\nlogs = \"~/logs\"\n")
+	processes, err := os.ReadFile(filepath.Join("..", "config", "testdata", "processes.toml"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeFile(t, filepath.Join(config, "processes.toml"), string(processes))
 	trial := filepath.Join(t.TempDir(), "true")
 	if err := fakemac.WriteBuilt(trial, fakemac.Built{Archs: []string{"arm64", "x86_64"}}); err != nil {
 		t.Fatal(err)

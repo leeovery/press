@@ -6,8 +6,9 @@ import (
 	"github.com/leeovery/press/internal/config"
 )
 
-// chain is the order route's blocks run in, any of them left out.
-func chain(route config.Route) []config.Block {
+// Chain is the order route's blocks run in, any of them left out: every
+// block a project of route runs.
+func Chain(route config.Route) []config.Block {
 	switch route {
 	case config.RouteDeveloperID:
 		return []config.Block{
@@ -20,19 +21,19 @@ func chain(route config.Route) []config.Block {
 	return nil
 }
 
-// runsOn reports whether a project of route runs b: it's in route's chain.
-func runsOn(b config.Block, route config.Route) bool {
-	return slices.Contains(chain(route), b)
+// OnRoute reports whether a project of route runs b: it's in route's chain.
+func OnRoute(b config.Block, route config.Route) bool {
+	return slices.Contains(Chain(route), b)
 }
 
-// builds reports whether b makes a build of its own, which the blocks after
+// Builds reports whether b makes a build of its own, which the blocks after
 // it in a workflow work on.
-func builds(b config.Block) bool {
+func Builds(b config.Block) bool {
 	return b == config.BlockBuild || b == config.BlockArchive
 }
 
-// publishes reports whether b sends a release out of the Mac.
-func publishes(b config.Block) bool {
+// Publishes reports whether b sends a release out of the Mac.
+func Publishes(b config.Block) bool {
 	return b == config.BlockGitHubRelease || b == config.BlockTap || b == config.BlockTestFlight
 }
 

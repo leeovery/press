@@ -53,19 +53,19 @@ func TestSmoke_TapDryRunAgainstTheRealTap(t *testing.T) {
 	}
 	kept := m.kept(t)
 	tip := m.tapTip(t, to.URL)
-	args := []string{"upload", version, "--dry-run"}
+	args := []string{"tap", version, "--dry-run"}
 
 	res := passes(t, m.pressIn(t, m.fixture, smoke.Env(m.environ, dir), args...), args)
 
 	if formula, want := shownFormula(t, res, to.URL, to.File(config.TapKindFormula, m.project.Name)), filledFormula(t, m, kept); formula != want {
-		t.Errorf("press upload --dry-run against %s shows the formula\n%s\nwant it filled from the kept sums, as\n%s", to.URL, formula, want)
+		t.Errorf("press tap --dry-run against %s shows the formula\n%s\nwant it filled from the kept sums, as\n%s", to.URL, formula, want)
 	}
 	if got := m.tapTip(t, to.URL); got != tip {
-		t.Errorf("press upload --dry-run moved %s from %s to %s, and a dry run pushes nothing", to.URL, tip, got)
+		t.Errorf("press tap --dry-run moved %s from %s to %s, and a dry run pushes nothing", to.URL, tip, got)
 	}
 }
 
-func TestSmoke_AppStoreCheckAndBuild(t *testing.T) {
+func TestSmoke_AppStoreCheckAndArchive(t *testing.T) {
 	m := realMac(t)
 	repo := m.expand(m.optIn(t, "SMOKE_APPSTORE"))
 	p := loadProject(t, filepath.Join(repo, ".press.toml"), readFile(t, filepath.Join(repo, ".press.toml")))
@@ -75,12 +75,12 @@ func TestSmoke_AppStoreCheckAndBuild(t *testing.T) {
 	m.clearsWork(t, repo, p.Name)
 
 	m.pressOK(t, repo, "check")
-	m.pressOK(t, repo, "build")
+	m.pressOK(t, repo, "archive")
 
 	dist := work.New(m.cache, p.Name).Dist
 	archived := filepath.Join(dist, p.Name+".xcarchive")
 	if _, err := os.Stat(archived); err != nil {
-		t.Fatalf("press build left no archive: %v", err)
+		t.Fatalf("press archive left no archive: %v", err)
 	}
 	one(t, filepath.Join(dist, "*.ipa"))
 	signedByTheDevelopmentIdentity(t, m, archived)
@@ -129,8 +129,9 @@ func TestSmoke_V1Sweep(t *testing.T) {
 }
 
 // buildsItsLatestRelease fails unless the checkout's press builds the
-// project in repo's latest release tag, from that tag's own config; a tag
-// from before the project had one is skipped.
+// project in repo's latest release tag, from that tag's own config, with
+// its route's block, build or archive; a tag from before the project had
+// one is skipped.
 func buildsItsLatestRelease(t *testing.T, m *mac, repo string) {
 	t.Helper()
 	tags := m.run(t, runner.Command{Name: "git", Args: []string{
@@ -147,7 +148,11 @@ func buildsItsLatestRelease(t *testing.T, m *mac, repo string) {
 	p := loadProject(t, source, m.run(t, runner.Command{Name: "git", Args: []string{"-C", repo, "show", source}}).Stdout)
 	m.clearsWork(t, repo, p.Name)
 
-	m.pressOK(t, repo, "build", strings.TrimPrefix(tag, "v"), tag)
+	block := config.BlockBuild
+	if p.Route() == config.RouteAppStore {
+		block = config.BlockArchive
+	}
+	m.pressOK(t, repo, string(block), strings.TrimPrefix(tag, "v"), tag)
 }
 
 // loadProject is the project config text, read from source, as press reads

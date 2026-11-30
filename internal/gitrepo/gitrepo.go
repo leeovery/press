@@ -196,6 +196,22 @@ func (g *Repo) Clean(ctx context.Context) (clean bool, change Change, err error)
 // the checkout.
 func (g *Repo) LeaveOut(bookkeeping []config.Bookkeeping) { g.leftOut = slices.Clone(bookkeeping) }
 
+// Origin is the URL the remote origin names, and whether there's one: git
+// exits 2 for a remote it hasn't.
+func (g *Repo) Origin(ctx context.Context) (url string, found bool, err error) {
+	why := "git can't say where origin is"
+	res, err := g.git(ctx, "remote", "get-url", "origin")
+	switch {
+	case err != nil:
+		return "", false, err
+	case res.Code == 2:
+		return "", false, nil
+	case !res.OK():
+		return "", false, failed(res, why)
+	}
+	return strings.TrimSpace(res.Stdout), true, nil
+}
+
 // Tagged reports whether tag is a tag.
 func (g *Repo) Tagged(ctx context.Context, tag string) (bool, error) {
 	return g.answer(ctx, "git can't say whether "+tag+" is a tag", "rev-parse", "-q", "--verify", "refs/tags/"+tag)

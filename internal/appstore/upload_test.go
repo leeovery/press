@@ -20,6 +20,7 @@ import (
 	"github.com/leeovery/press/internal/appstore"
 	"github.com/leeovery/press/internal/asc"
 	"github.com/leeovery/press/internal/asc/asctest"
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
 	"github.com/leeovery/press/internal/fakemac"
 	"github.com/leeovery/press/internal/job"
@@ -39,7 +40,7 @@ const (
 	ascKeyFix = "App Store Connect takes the key KEY1234567 only while it's active, and with access to the team's apps: see to it at https://appstoreconnect.apple.com/access/integrations/api. " + keyFix
 	// renumber is how press says to archive 1.2.3, its tag not yet made,
 	// again under a new build number.
-	renumber = "press prepare 1.2.3 archives it again under a new build number, then press upload 1.2.3 sends it"
+	renumber = "press run prepare 1.2.3 archives it again under a new build number, then press run publish 1.2.3 sends it"
 	// validating is an upload state Apple doesn't document.
 	validating = asc.UploadState("VALIDATING")
 )
@@ -263,28 +264,22 @@ func TestUpload_AWaitThatRunsOutIsWaitingAndSaysHowToWaitAgain(t *testing.T) {
 	tests := []struct {
 		name    string
 		answers []asctest.Answer
-		tag     string
 		last    string
-		again   string
 	}{
-		{name: "still processing", answers: []asctest.Answer{unlisted, listing(latest(processing))}, tag: "v1.2.3", again: "press upload 1.2.3"},
-		{name: "a test build", answers: []asctest.Answer{unlisted, listing(latest(processing))}, again: "press upload"},
-		{name: "unanswered at the last", answers: []asctest.Answer{unlisted, listing(latest(processing)), {Status: http.StatusServiceUnavailable}}, tag: "v1.2.3", last: unanswered, again: "press upload 1.2.3"},
+		{name: "still processing", answers: []asctest.Answer{unlisted, listing(latest(processing))}},
+		{name: "unanswered at the last", answers: []asctest.Answer{unlisted, listing(latest(processing)), {Status: http.StatusServiceUnavailable}}, last: unanswered},
+		{name: "no upload of the send listed", answers: []asctest.Answer{unlisted}, last: ": Apple lists no upload of this send yet"},
 		{
-			name: "no upload of the send listed", answers: []asctest.Answer{unlisted}, tag: "v1.2.3",
-			last: ": Apple lists no upload of this send yet", again: "press upload 1.2.3",
+			name: "only the upload listed before the send", answers: []asctest.Answer{listing(earlier(asc.UploadStateAwaitingUpload))},
+			last: ": Apple lists no upload of this send yet",
 		},
 		{
-			name: "only the upload listed before the send", answers: []asctest.Answer{listing(earlier(asc.UploadStateAwaitingUpload))}, tag: "v1.2.3",
-			last: ": Apple lists no upload of this send yet", again: "press upload 1.2.3",
+			name: "the send in a state press doesn't know", answers: []asctest.Answer{unlisted, listing(latest(processing)), listing(latest(validating))},
+			last: ": its upload's state is VALIDATING, which press doesn't know",
 		},
 		{
-			name: "the send in a state press doesn't know", answers: []asctest.Answer{unlisted, listing(latest(processing)), listing(latest(validating))}, tag: "v1.2.3",
-			last: ": its upload's state is VALIDATING, which press doesn't know", again: "press upload 1.2.3",
-		},
-		{
-			name: "the upload Apple had, no longer listed", answers: []asctest.Answer{listing(latest(processing)), unlisted}, tag: "v1.2.3",
-			last: ": Apple no longer lists the upload it had", again: "press upload 1.2.3",
+			name: "the upload Apple had, no longer listed", answers: []asctest.Answer{listing(latest(processing)), unlisted},
+			last: ": Apple no longer lists the upload it had",
 		},
 	}
 	for _, tt := range tests {
@@ -292,7 +287,6 @@ func TestUpload_AWaitThatRunsOutIsWaitingAndSaysHowToWaitAgain(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				u := newUploading(t, ferryArchive())
-				u.j.Tag = tt.tag
 				u.s.Process(ferryBuild, tt.answers...)
 				start := time.Now()
 
@@ -306,7 +300,7 @@ func TestUpload_AWaitThatRunsOutIsWaitingAndSaysHowToWaitAgain(t *testing.T) {
 				}
 				refusedWith(t, err,
 					"App Store Connect hasn't finished processing "+what+" after 30 minutes"+tt.last,
-					tt.again+" again reads what App Store Connect lists then")
+					"press run publish 1.2.3 again reads what App Store Connect lists then")
 			})
 		})
 	}
@@ -325,7 +319,7 @@ func TestUpload_AWaitAppStoreConnectNeverAnswersSaysSo(t *testing.T) {
 		}
 		refusedWith(t, err,
 			"App Store Connect didn't answer press's questions on its processing of "+what+" in 30 minutes: App Store Connect didn't answer "+uploads+": The service is unavailable.: Try again later.; no network fails the same way",
-			"press upload 1.2.3 again reads what App Store Connect lists then")
+			"press run publish 1.2.3 again reads what App Store Connect lists then")
 	})
 }
 
@@ -619,7 +613,7 @@ func TestUpload_AnUploadXcodeRecordedIsDecidedByWhatAppleLists(t *testing.T) {
 			answers:  []asctest.Answer{unlisted},
 			said:     waits,
 			wantWhat: "App Store Connect hasn't finished processing " + what + " after 30 minutes: Apple lists no upload of the send Xcode recorded yet",
-			wantFix:  "press upload 1.2.3 again reads what App Store Connect lists then; if App Store Connect still lists no upload of build " + number + ", " + renumber,
+			wantFix:  "press run publish 1.2.3 again reads what App Store Connect lists then; if App Store Connect still lists no upload of build " + number + ", " + renumber,
 		},
 	}
 	for _, tt := range tests {
@@ -718,16 +712,14 @@ func TestUpload_AnUploadAppleRefusedAloneIsntSentAgain(t *testing.T) {
 	tests := []struct {
 		name    string
 		project string
-		tag     string
 		tagged  bool
 		fix     string
 	}{
-		{name: "a release not yet tagged", project: ferry, tag: "v1.2.3", fix: renumber},
-		{name: "a test build", project: ferry, fix: "press prepare archives it again under a new build number, then press upload sends it"},
-		{name: "a release tagged", project: ferry, tag: "v1.2.3", tagged: true, fix: "press prepare 1.2.3 v1.2.3 archives it again under a new build number, then press upload 1.2.3 sends it"},
+		{name: "a release not yet tagged", project: ferry, fix: renumber},
+		{name: "a release tagged", project: ferry, tagged: true, fix: "press run prepare 1.2.3 v1.2.3 archives it again under a new build number, then press run publish 1.2.3 sends it"},
 		{
-			name: "a schema 1 release tagged", project: ferryV1, tag: "v1.2.3", tagged: true,
-			fix: "check out v1.2.3, then press prepare 1.2.3 archives it again under a new build number and press upload 1.2.3 sends it",
+			name: "a schema 1 release tagged", project: ferryV1, tagged: true,
+			fix: "check out v1.2.3, then press archive 1.2.3, then press keep, archives it again under a new build number and press testflight 1.2.3 sends it",
 		},
 	}
 	for _, tt := range tests {
@@ -736,9 +728,8 @@ func TestUpload_AnUploadAppleRefusedAloneIsntSentAgain(t *testing.T) {
 			synctest.Test(t, func(t *testing.T) {
 				u := newUploading(t, ferryArchive())
 				use(t, u.j, tt.project)
-				u.j.Tag = tt.tag
 				if tt.tagged {
-					u.m.Repo.Tags[tt.tag] = fakemac.Commit
+					u.m.Repo.Tags["v1.2.3"] = fakemac.Commit
 				}
 				u.s.Process(ferryBuild, listing(failing(earlier(asc.UploadStateFailed), itms90062)))
 
@@ -755,31 +746,19 @@ func TestUpload_AnUploadAppleRefusedAloneIsntSentAgain(t *testing.T) {
 
 func TestUpload_WhereAppleCantSayWhatItHasNothingIsSent(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		tag  string
-		fix  string
-	}{
-		{name: "a release", tag: "v1.2.3", fix: "run press upload 1.2.3 again; it asks App Store Connect before sending"},
-		{name: "a test build", fix: "run press upload again; it asks App Store Connect before sending"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				u := newUploading(t, ferryArchive())
-				u.j.Tag = tt.tag
-				u.s.Process(ferryBuild, asctest.Answer{Status: http.StatusServiceUnavailable})
+	synctest.Test(t, func(t *testing.T) {
+		u := newUploading(t, ferryArchive())
+		u.s.Process(ferryBuild, asctest.Answer{Status: http.StatusServiceUnavailable})
 
-				err := u.upload(t)
+		err := u.upload(t)
 
-				refusedWith(t, err, "press can't tell whether App Store Connect has "+what+" already, so it sends nothing: App Store Connect didn't answer "+uploads+": The service is unavailable.: Try again later.; no network fails the same way", tt.fix)
-				if exports := u.exports(); len(exports) != 0 || !errors.Is(err, asc.ErrUnanswered) {
-					t.Errorf("Upload() exported %q, erring %v, not knowing whether App Store Connect has the build, want nothing sent", exports, err)
-				}
-			})
-		})
-	}
+		refusedWith(t, err,
+			"press can't tell whether App Store Connect has "+what+" already, so it sends nothing: App Store Connect didn't answer "+uploads+": The service is unavailable.: Try again later.; no network fails the same way",
+			"run press run publish 1.2.3 again; it asks App Store Connect before sending")
+		if exports := u.exports(); len(exports) != 0 || !errors.Is(err, asc.ErrUnanswered) {
+			t.Errorf("Upload() exported %q, erring %v, not knowing whether App Store Connect has the build, want nothing sent", exports, err)
+		}
+	})
 }
 
 func TestUpload_AnAppBuiltForAPlatformAppleDoesntFileIsRefused(t *testing.T) {
@@ -824,7 +803,7 @@ func TestUpload_AFailedUploadSaysHowToFinishIt(t *testing.T) {
 
 		err := u.upload(t)
 
-		refusedWith(t, err, "uploading "+what+" failed: error: exportArchive: The network connection was lost.", "press upload 1.2.3, run again, finishes it")
+		refusedWith(t, err, "uploading "+what+" failed: error: exportArchive: The network connection was lost.", "press run publish 1.2.3, run again, finishes it")
 		if asked := u.asked(); asked != 1 {
 			t.Errorf("Upload() asked how the upload stands %d times, want once, before sending, and no wait on an upload that failed", asked)
 		}
@@ -890,26 +869,19 @@ func TestUpload_NothingKeptThatFitsIsRefused(t *testing.T) {
 	tests := []struct {
 		name     string
 		project  string
-		version  string
-		tag      string
 		tagged   bool
 		wantWhat string
 		wantFix  string
 	}{
 		{
-			name: "a release not yet tagged", project: ferry, version: "1.2.3", tag: "v1.2.3",
+			name: "a release not yet tagged", project: ferry,
 			wantWhat: "nothing kept to upload, as <kept> has no Ferry.xcarchive",
-			wantFix:  "press prepare 1.2.3 builds it",
+			wantFix:  "press run prepare 1.2.3 builds it",
 		},
 		{
-			name: "a test build", project: ferry, version: "1.2",
-			wantWhat: "nothing kept to upload, as <kept> has no Ferry.xcarchive",
-			wantFix:  "press prepare builds it",
-		},
-		{
-			name: "a schema 1 release tagged", project: ferryV1, version: "1.2.3", tag: "v1.2.3", tagged: true,
+			name: "a schema 1 release tagged", project: ferryV1, tagged: true,
 			wantWhat: "nothing kept fits v1.2.3, as <kept> has no Ferry.xcarchive: a schema 1 App Store project is archived from the checkout",
-			wantFix:  "check out v1.2.3, then press prepare 1.2.3 builds it and press upload 1.2.3 uploads it",
+			wantFix:  "check out v1.2.3, then press archive 1.2.3, then press keep, builds it and press testflight 1.2.3 uploads it",
 		},
 	}
 	for _, tt := range tests {
@@ -917,18 +889,18 @@ func TestUpload_NothingKeptThatFitsIsRefused(t *testing.T) {
 			t.Parallel()
 			m, s := newMac(t, tt.project)
 			if tt.tagged {
-				m.Repo.Tags[tt.tag] = fakemac.Commit
+				m.Repo.Tags["v1.2.3"] = fakemac.Commit
 			}
 			j, _ := newJob(t, m, s, nil)
 			use(t, j, tt.project)
-			j.Version, j.Tag = tt.version, tt.tag
+			j.Version, j.Tag = "1.2.3", "v1.2.3"
 
 			err := appstore.Upload(t.Context(), j, func(context.Context, *job.Job) error {
 				t.Error("Upload() built the release again")
 				return nil
 			})
 
-			refusedWith(t, err, strings.ReplaceAll(tt.wantWhat, "<kept>", j.Work.Kept(tt.version)), tt.wantFix)
+			refusedWith(t, err, strings.ReplaceAll(tt.wantWhat, "<kept>", j.Work.Kept("1.2.3")), tt.wantFix)
 		})
 	}
 }
@@ -941,10 +913,10 @@ func TestUpload_AV2TagThatDoesntFitIsBuiltAgainInAWorktree(t *testing.T) {
 		s.Process(ferryBuild, unlisted, processed)
 		j, out := newJob(t, m, s, nil)
 		running(j)
-		j.Args, j.Version = []string{"upload", "1.2.3"}, "1.2.3"
+		j.Args, j.Version = []string{"testflight", "1.2.3"}, "1.2.3"
 
-		if err := pipeline.Upload(t.Context(), j); err != nil {
-			t.Fatalf("Upload() error = %v", err)
+		if err := pipeline.Alone(t.Context(), j, config.BlockTestFlight); err != nil {
+			t.Fatalf("Alone(testflight) error = %v", err)
 		}
 
 		said := "Nothing kept fits v1.2.3, as " + j.Work.Kept("1.2.3") + " has no Ferry.xcarchive: building v1.2.3 again in a worktree."
@@ -987,9 +959,9 @@ func TestToken_NeverReachesTheLog(t *testing.T) {
 				s.Process(ferryBuild, tt.answers...)
 				j, out := newJob(t, m, s, nil)
 				running(j)
-				j.Args, j.Version = []string{"upload", "1.2.3"}, "1.2.3"
+				j.Args, j.Version = []string{"testflight", "1.2.3"}, "1.2.3"
 
-				err := pipeline.Upload(t.Context(), j)
+				err := pipeline.Alone(t.Context(), j, config.BlockTestFlight)
 				if err == nil {
 					t.Fatal("Upload() passed, want it to fail")
 				}

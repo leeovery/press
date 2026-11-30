@@ -65,6 +65,45 @@ func (proc Process) BuildWorkflow() (Workflow, bool) {
 	return Workflow{Name: w.Name, Blocks: slices.Clone(w.Blocks[:slices.Index(w.Blocks, config.BlockKeep)+1])}, true
 }
 
+// IsZero reports whether proc is no process: the project's config names
+// none and writes none of its own.
+func (proc Process) IsZero() bool { return proc.Workflows == nil }
+
+// Find is proc's workflow named name, and whether proc has it.
+func (proc Process) Find(name string) (Workflow, bool) {
+	i := slices.IndexFunc(proc.Workflows, func(w Workflow) bool { return w.Name == name })
+	if i < 0 {
+		return Workflow{}, false
+	}
+	return proc.Workflows[i], true
+}
+
+// Names are proc's workflows' names, in its file's order.
+func (proc Process) Names() []string {
+	names := make([]string, len(proc.Workflows))
+	for i, w := range proc.Workflows {
+		names[i] = w.Name
+	}
+	return names
+}
+
+// Holding is proc's first workflow holding b, and whether one does.
+func (proc Process) Holding(b config.Block) (Workflow, bool) {
+	i := slices.IndexFunc(proc.Workflows, func(w Workflow) bool { return slices.Contains(w.Blocks, b) })
+	if i < 0 {
+		return Workflow{}, false
+	}
+	return proc.Workflows[i], true
+}
+
+// Blocks are the blocks proc's workflows hold, each once, in the order of
+// route's chain.
+func (proc Process) Blocks(route config.Route) []config.Block {
+	return slices.DeleteFunc(Chain(route), func(b config.Block) bool {
+		return !slices.ContainsFunc(proc.Workflows, func(w Workflow) bool { return slices.Contains(w.Blocks, b) })
+	})
+}
+
 // pick is the process p takes: the one it names in ps, or its own.
 func pick(p config.Project, ps config.Processes) (Process, error) {
 	if p.Process == "" {
@@ -131,11 +170,11 @@ func (c checker) check() error {
 // block it needs.
 func (c checker) checkWorkflow(w Workflow) error {
 	route := c.p.Route()
-	order := chain(route)
+	order := Chain(route)
 	key := c.proc.key(w)
 	for i, b := range w.Blocks {
 		switch {
-		case !runsOn(b, route):
+		case !OnRoute(b, route):
 			return refuse(
 				fmt.Sprintf("%s: %s holds %s, %s block, and %s is %s project, whose blocks are %s",
 					c.proc.Source, key, b, routed(other(route)), c.p.Name, routed(route), config.JoinBlocks(order)),
@@ -150,7 +189,7 @@ func (c checker) checkWorkflow(w Workflow) error {
 			)
 		}
 	}
-	if !w.builds() {
+	if !w.Builds() {
 		return nil
 	}
 	// The blocks are in their chain's order by now, and each need comes
@@ -181,7 +220,7 @@ func (c checker) lacks(w Workflow, b config.Block, n need) error {
 // checkPublishing refuses a process that publishes without exactly one
 // workflow that builds and keeps, which press runs again to build a tag.
 func (c checker) checkPublishing() error {
-	if !slices.ContainsFunc(c.proc.Workflows, Workflow.publishes) {
+	if !slices.ContainsFunc(c.proc.Workflows, Workflow.Publishes) {
 		return nil
 	}
 	found := c.proc.buildingAndKeeping()
@@ -254,7 +293,7 @@ func (c checker) fix(edit string) string {
 func (proc Process) buildingAndKeeping() []Workflow {
 	var found []Workflow
 	for _, w := range proc.Workflows {
-		if w.builds() && slices.Contains(w.Blocks, config.BlockKeep) {
+		if w.Builds() && slices.Contains(w.Blocks, config.BlockKeep) {
 			found = append(found, w)
 		}
 	}
@@ -269,11 +308,16 @@ func (proc Process) key(w Workflow) string {
 	return proc.Name + "." + w.Name
 }
 
-// builds reports whether w holds a block that builds.
-func (w Workflow) builds() bool { return slices.ContainsFunc(w.Blocks, builds) }
+// Builds reports whether w holds a block that builds.
+func (w Workflow) Builds() bool { return slices.ContainsFunc(w.Blocks, Builds) }
 
-// publishes reports whether w holds a block that publishes.
-func (w Workflow) publishes() bool { return slices.ContainsFunc(w.Blocks, publishes) }
+// Publishes reports whether w holds a block that publishes.
+func (w Workflow) Publishes() bool { return slices.ContainsFunc(w.Blocks, Publishes) }
+
+// PublishesAlone reports whether every block of w publishes.
+func (w Workflow) PublishesAlone() bool {
+	return !slices.ContainsFunc(w.Blocks, func(b config.Block) bool { return !Publishes(b) })
+}
 
 // other is the route that isn't route.
 func other(route config.Route) config.Route {

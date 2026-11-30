@@ -9,6 +9,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/devid"
 	"github.com/leeovery/press/internal/failure"
 	"github.com/leeovery/press/internal/fakemac"
@@ -67,7 +68,7 @@ func TestSignFolder_LogsEachRunApart(t *testing.T) {
 
 	for _, at := range []time.Time{time.Date(2026, 11, 22, 10, 20, 0, 0, time.UTC), time.Date(2026, 11, 22, 10, 21, 0, 0, time.UTC)} {
 		j.Now = func() time.Time { return at }
-		if err := pipeline.Alone(t.Context(), j, pipeline.VerbSign); err != nil {
+		if err := pipeline.Alone(t.Context(), j, config.BlockSign); err != nil {
 			t.Fatalf("press sign --dev built at %v = %v", at, err)
 		}
 	}

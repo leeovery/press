@@ -52,3 +52,8 @@ name = "smoke_{version}_{os}_{arch}.tar.gz"
 checksums = "smoke_{version}_checksums.txt"
 
 [output.formula]
+
+# The fixture's own process: built and kept before the tag, published after.
+[workflows]
+prepare = ["build", "sign", "notarise", "staple", "verify", "package", "sum", "keep"]
+publish = ["github-release", "tap"]

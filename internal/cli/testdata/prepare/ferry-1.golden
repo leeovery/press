@@ -27,6 +27,7 @@ codesign -d --extract-certificates=~/cache/Ferry/work/temp/certificates-*/cert ~
 xcodebuild -exportArchive -archivePath ~/cache/Ferry/work/dist/Ferry.xcarchive -exportOptionsPlist ~/cache/Ferry/work/temp/ExportOptions-export.plist -exportPath ~/cache/Ferry/work/temp/out -allowProvisioningUpdates -authenticationKeyPath ~/.appstoreconnect/private_keys/AuthKey_KEY1234567.p8 -authenticationKeyID KEY1234567 -authenticationKeyIssuerID 00000000-0000-0000-0000-000000000000
 git rev-parse HEAD
 git status --porcelain --untracked-files=normal --ignore-submodules=none
+git rev-parse --show-toplevel
 git rev-parse HEAD
 git status --porcelain --untracked-files=normal --ignore-submodules=none
 git worktree remove -f -f ~/cache/Ferry/work/tree
