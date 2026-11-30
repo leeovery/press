@@ -229,8 +229,8 @@ scripts/personal-data-scan  # no personal data in the files or the history
 The README and `docs/` are written for developers who ship Mac software outside the App Store, or
 iPhone apps to TestFlight, from their own Mac: Mac first, iOS second. These rules are the
 readme-and-docs skill's, adapted to press where this section says so. Every page keeps them, and
-a reviewer checks them. `DESIGN.md` and the `docs/phase-*.md` records are for contributors, and
-none of this applies to them. The code wins over any page: check every claim against it.
+a reviewer checks them. The contributor records, `DESIGN.md`, `docs/phase-*.md` (with
+`docs/phase-2-plan.md`) and `docs/secrets-rename.md`, are none of this. The code wins over any page: check every claim against it.
 
 1. **One idea a sentence.** Fewer than 5% of a page's sentences run over 25 words.
 2. **One topic a paragraph,** its point first, 3 to 5 sentences. No paragraph runs over 100 words.
@@ -243,7 +243,8 @@ none of this applies to them. The code wins over any page: check every claim aga
    project"; a verb ("the project tags it") beats both. The limit is a ceiling, not a target:
    never write "the X of the Y" to dodge it. Never drop the verb from a second clause.
 7. **Plain words in their usual sense:** "if", not "where"; "only", not "alone"; "because" and
-   "for example", not "as".
+   "for example", not "as". "Runs alone", for a block run as its own command, is press's term in
+   its help and errors, and stays.
 8. **One term, one meaning.** Each term is defined once, in `docs/glossary.md`, and never used for
    anything else. Use the words press's help and errors use.
 9. **Headings that inform,** the first two words carrying it. H3 at most.
@@ -280,10 +281,14 @@ S=~/.claude/skills/readme-and-docs/scripts
 # Measure one page, with every offending line
 python3 -I $S/measure.py --root . \
   docs/processes.md --detail
+# Measure the README and docs/, records left out
+python3 -I $S/measure.py --root . \
+  --exclude 'docs/phase-*.md' \
+  --exclude docs/secrets-rename.md
 ```
 
-With no page named, it measures `README.md` and `docs/`: leave out the contributor records with
-`--exclude`. Fix what it flags in the prose, never by bending the prose to the meter.
+With no page named, the meter measures `README.md` and `docs/`, so `DESIGN.md` is never in it.
+The glob `docs/phase-*.md` covers `docs/phase-2-plan.md` too. Fix what it flags in the prose, never by bending the prose to the meter.
 
 **Nothing personal,** as the house rules say. The docs keep placeholders of their own, apart from
 the code's, the same way on every page:
@@ -304,9 +309,10 @@ pages only: `docs/release-tool.md` and `docs/reference/environment.md`.
 skill's "moment", a still or clip, is dropped: press has no screens to record, so no page has a
 logo, hero, screenshot or recording.
 
-- **Title:** the benefit, its first two words carrying it, as "Processes: your release steps,
-  named once in config".
-- **Opening:** 40 to 60 words on what it does for you and when you'd want it.
+- **Title:** the benefit, its first two words carrying it, for example "Processes: your release
+  steps, named once in config".
+- **Opening:** 40 to 60 words on what it does for you and when you'd want it. A reader who stops
+  here has the point.
 - **Try it:** two to four shell commands, or a config file and the command that reads it, before
   any rule. Each command has a comment on its own line above it.
 - **What happens:** 3 to 6 one-sentence bullets on what you'll notice, not how it's built.
@@ -315,6 +321,8 @@ logo, hero, screenshot or recording.
   troubleshooting pages.
 - **Related:** 2 or 3 links to other pages.
 
+No table of contents: the page is short enough not to need one.
+
 **Pages by purpose:**
 
 | Page | Shape |
@@ -322,8 +330,8 @@ logo, hero, screenshot or recording.
 | README | The skill's outline, its screens section a "What it ships" table |
 | Docs index | Grouped by task; each line says what the page answers |
 | Feature page | The template above |
-| Command page | "`press <verb>`: what it's for", an example, the synopsis, a flags table |
-| Reference page | One a config file: an example, then a table of key, type and meaning |
+| Command page | Title "`press <verb>`: what it's for". One line on why you'd run it. An example with its output. The synopsis, then a flags table. Details, examples, related pages |
+| Reference page | One a config file. An example first, then a table of key, type and meaning. Describe only |
 | Troubleshooting page | One an area: each symptom a heading, then the cause and the fix |
 | Glossary | Each term in bold, then one to three plain sentences; one meaning a term |
 

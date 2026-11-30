@@ -21,13 +21,18 @@ prepare = [
 publish = ["github-release", "tap"]
 ```
 
-Pick it in the project's `.press.toml`, beside what the project builds and ships:
+Pick it in the project's `.press.toml`:
 
 ```toml
 schema = 2
 name = "widget"
 process = "go-tool"
+# with [binary], [package] and
+# [output.formula], left out here
 ```
+
+This page leaves out the tables that say what the project builds and ships.
+[`.press.toml`](reference/press-toml.md) has them.
 
 Then check it, and run each workflow:
 
@@ -40,7 +45,7 @@ press run prepare 1.4.0
 press run publish 1.4.0 --dry-run
 ```
 
-Among its lines, `press check` names the process, the file it came from, and each workflow:
+Among other lines, `press check` prints these for the process:
 
 ```text
 widget
@@ -52,33 +57,13 @@ widget
 ## What happens
 
 - Each block is a command that also runs alone, so `press tap 1.4.0` runs only the tap block.
-- `press run` runs one workflow, its blocks in the order you listed them, and stops at the first that fails.
+- `press run` runs one workflow, the blocks in the order you listed them, and stops at the first block that fails.
 - Before `prepare` builds, press checks what every workflow needs, so a GitHub or tap problem stops the release before the tag.
 - `prepare` builds HEAD in a fresh worktree, or the ref you give after the version, for example `press run prepare 1.4.0 main`.
 - `publish` reads the tag's `.press.toml` and sends the kept release, building the tag again first if the kept release doesn't fit it.
 - `--dry-run` says what each publishing block would send, and sends nothing.
 
-## Order rules press holds you to
-
-A process that breaks a rule is refused with exit code 3. The error names the workflow and how to
-fix it. press checks the first and last rows as it reads the file. The rest depend on what the
-project builds, so press checks them once a project picks the process. That's at `press check`
-and `press run`, and when a publishing block runs alone.
-
-| If a workflow | The fix says |
-|---|---|
-| names a block press doesn't have, or one twice | the blocks press has |
-| runs blocks out of order, such as `sign` before `build` | the order to use |
-| holds a block of the other kind of project, such as `archive` beside `build` | to take it out |
-| builds and also publishes | to publish in a workflow of its own |
-| builds, and leaves out a block another needs, such as `sign` before `notarise` | the block to add |
-| publishes, and not exactly one workflow builds and keeps | to build and keep in one |
-| holds `tap`, and the project ships no formula or cask | to take `tap` out, or add one |
-| is written in `.press.toml` beside `process` | to keep one or the other |
-
-A project that ships a formula or cask is refused too, if no workflow holds `tap`.
-
-Blocks run in this order, and a workflow may leave out any of them:
+Blocks run in this order:
 
 ```text
 build → sign → notarise → staple → verify →
@@ -91,12 +76,15 @@ An App Store project has three blocks, in this order:
 archive → keep → testflight
 ```
 
+A workflow may leave any of them out, but one that builds holds each block the others need. For
+example, a workflow with `notarise` and `build` holds `sign` too.
+
 ## Good to know
 
-- Your release tool calls `press run prepare "$VERSION"` before its tag, and `press run publish "$VERSION"` after it. [Your release tool](release-tool.md) shows the hooks.
-- The names `prepare` and `publish` are yours: press knows no workflow by name, and has no `press prepare` command.
+- Your release tool calls `press run prepare "$VERSION"` before the tag, and `press run publish "$VERSION"` after it. The names `prepare` and `publish` are yours: press has no `press prepare` command.
+- press refuses a process that breaks the order rules, at `press check` and before anything runs. [`processes.toml`](reference/processes-toml.md) lists the rules.
 - A project that ships differently can write its own `[workflows]` in `.press.toml`, in the same shape. A change to a named process reaches every project that picks it.
-- A process holds blocks only. press has no block that runs a command of your own, so a step press doesn't have belongs in your release tool.
+- A process holds blocks only. press has no block for a step of your own, such as writing a changelog, so that step belongs in your release tool.
 
 ## Reference
 
