@@ -6,23 +6,59 @@ over SSH, or from your release tool's hooks. You set one up once on each Mac tha
 
 ## Try it
 
-Export your Developer ID identity from Keychain Access as a `.p12` file, with its private key.
-Then make the keychain where press looks for it, and set it up to stay open:
+Before you start, write `account.toml` with your team and your
+[App Store Connect key](app-store-connect-key.md): `press check` reads it first. Export your
+Developer ID identity from Keychain Access as a `.p12` file, with its private key. The password
+you give the `.p12` there is `P12_PASSWORD` below.
+
+1. Choose a password for the keychain, and write it in a password file, such as
+   `~/.config/press/signing.zsh`. press reads it whenever `APPLE_SIGNING_PASSWORD` isn't set, at
+   your desk or over SSH. The file holds one line:
+
+```zsh
+APPLE_SIGNING_PASSWORD='choose-a-password'
+```
+
+2. Make the file yours only, and name it in `~/.config/press/machine.toml`:
 
 ```bash
+# Let nobody else read the password
+chmod 600 ~/.config/press/signing.zsh
+```
+
+```toml
+schema = 2
+
+[signing]
+password_file = "~/.config/press/signing.zsh"
+```
+
+3. Load the password into this shell, and make the keychain where press looks for it:
+
+```bash
+# Set APPLE_SIGNING_PASSWORD here
+source ~/.config/press/signing.zsh
 # The keychain press signs from by default
 KC=~/Library/Keychains/signing.keychain-db
-# Make it, locked by your own password
+# Make it, locked by that password
 security create-keychain \
   -p "$APPLE_SIGNING_PASSWORD" "$KC"
 # Never lock it on a timer or when the Mac sleeps
 security set-keychain-settings "$KC"
-# Put it first on the search list, login after
+```
+
+4. Put the keychain first on the search list. The `-s` command replaces the whole list, so print
+   it first, and name every path it shows after `"$KC"`:
+
+```bash
+# Show the keychains on the list now
+security list-keychains -d user
+# Put the signing keychain first, then the rest
 security list-keychains -d user -s "$KC" \
   ~/Library/Keychains/login.keychain-db
 ```
 
-Import the identity, let codesign use its key with no dialog, and check:
+5. Import the identity, and let codesign use its key with no dialog:
 
 ```bash
 # Import the identity, with its private key
@@ -32,7 +68,12 @@ security import DeveloperID.p12 -k "$KC" \
 security set-key-partition-list \
   -S apple-tool:,apple: -s \
   -k "$APPLE_SIGNING_PASSWORD" "$KC"
-# Check this Mac signs
+```
+
+6. Check this Mac signs:
+
+```bash
+# Unlock the keychain and sign a trial copy
 press check
 ```
 
@@ -46,36 +87,24 @@ the Mac
   notarytool        signs in with App Store Connect key ABC123DEFG
 ```
 
-The last line needs the [App Store Connect key](app-store-connect-key.md).
-
-A session over SSH, or a hook, may not have `APPLE_SIGNING_PASSWORD` set. A password file in
-`machine.toml` gives press the password there:
-
-```toml
-schema = 2
-
-[signing]
-password_file = "~/.config/press/signing.zsh"
-```
-
-The file is a zsh file that sets the variable, with a line such as
-`APPLE_SIGNING_PASSWORD='…'`. Make it readable by you only, with `chmod 600`.
+For an iPhone app, import your Apple Development `.p12` the same way, in step 5. Then run
+`press check` in the App Store project, which checks that identity in place of the Developer ID.
 
 ## What happens
 
 - press unlocks the keychain before it signs, with `APPLE_SIGNING_PASSWORD` first, then with the password file if the variable is missing or doesn't open it.
 - press refuses a keychain that isn't first on the search list, because codesign finds its key there, whatever keychain press names.
-- press signs with the one Developer ID Application identity in the keychain. It refuses none, or two, or one of a team other than the team in `account.toml`.
-- An App Store project also needs one Apple Development identity of the same team, in the same keychain.
-- `press check` signs a trial copy of a small program, and fails after 30 seconds. Over SSH, a dialog asking to use the key would otherwise hang the release.
+- press signs with the one valid Developer ID Application identity of the team `account.toml` names, and refuses none or more than one.
+- An App Store project signs with one Apple Development identity of the same team instead, from the same keychain.
+- `press check` fails a trial signing after 30 seconds, so a dialog nobody sees over SSH can't hang the release.
 - No command press runs inherits the password, and the log shows the unlock command without it.
 
 ## Good to know
 
+- If `press check` finds no valid identity on a new Mac, install the Developer ID G2 intermediate certificate from Apple's certificate authority page.
 - If codesign says `errSecInternalComponent`, the key still asks before codesign may use it. Run `security set-key-partition-list` again, and again after you import a renewed identity.
-- When you renew an identity, delete the old one from the keychain. press signs with one identity of each kind, so two Developer ID identities stop every signing.
-- The password stays out of every command line press runs: `security` reads it on its input.
-- A `signing` line under `[fixes]` in `machine.toml` adds your own fix to every signing failure, such as where you keep the `.p12`.
+- When you renew an identity, delete the old one from the keychain. press counts only valid identities, so two of one kind stop signing while the old one is still valid.
+- A `signing` line under `[fixes]` in `machine.toml` adds your own fix to each failure about the keychain or its identities.
 
 ## Reference
 
