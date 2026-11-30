@@ -12,8 +12,9 @@ import (
 // indent is how press indents a file it shows whole.
 const indent = "    "
 
-// Shown is the file press showed after the line heading, each of its lines
-// indented: as a dry run of press upload shows the tap's file it would send.
+// Shown is the text press showed after the line heading, each of its lines
+// indented: as a dry run of press upload shows the diff it would push to
+// the tap.
 func Shown(said, heading string) (string, error) {
 	lines := strings.Split(said, "\n")
 	at := -1
@@ -36,6 +37,29 @@ func Shown(said, heading string) (string, error) {
 	}
 	if file.Len() == 0 {
 		return "", fmt.Errorf("press showed no file after %q", heading)
+	}
+	return file.String(), nil
+}
+
+// Added is the file diff, as git diff shows it, adds whole: each line of its
+// one hunk, without its +. A diff that keeps or removes a line changes a
+// file, rather than adding one.
+func Added(diff string) (string, error) {
+	var file strings.Builder
+	hunks := 0
+	for line := range strings.Lines(diff) {
+		switch {
+		case strings.HasPrefix(line, "@@ "):
+			hunks++
+		case hunks == 0:
+		case strings.HasPrefix(line, "+"):
+			file.WriteString(line[1:])
+		default:
+			return "", fmt.Errorf("the diff changes a file, rather than adding one: %q", strings.TrimRight(line, "\n"))
+		}
+	}
+	if hunks != 1 {
+		return "", fmt.Errorf("the diff has %d hunks, and a file added whole has one", hunks)
 	}
 	return file.String(), nil
 }

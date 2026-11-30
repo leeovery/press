@@ -27,10 +27,6 @@ func TestClient_ReadsAskWithinThirtySecondsAndWritesHaveNoDeadline(t *testing.T)
 			call: func(c github.Client) error { _, err := c.Assets(t.Context(), "v1.2.3"); return err },
 		},
 		{
-			name: "Latest", argv: []string{"gh", "release", "view", "--json", "tagName", "--jq", ".tagName"}, stdout: "v1.2.3\n", want: 30 * time.Second,
-			call: func(c github.Client) error { _, err := c.Latest(t.Context()); return err },
-		},
-		{
 			name: "Upload", argv: []string{"gh", "release", "upload", "v1.2.3", "/kept/kit.tar.gz"},
 			call: func(c github.Client) error { return c.Upload(t.Context(), "v1.2.3", []string{"/kept/kit.tar.gz"}) },
 		},
@@ -40,7 +36,7 @@ func TestClient_ReadsAskWithinThirtySecondsAndWritesHaveNoDeadline(t *testing.T)
 			t.Parallel()
 			f := runnertest.New(t, runnertest.Answer{Argv: tt.argv, Result: runner.Result{Stdout: tt.stdout}})
 
-			if err := tt.call(client(f)); err != nil {
+			if err := tt.call(github.Client{R: f, Dir: repo}); err != nil {
 				t.Fatalf("%s() error = %v", tt.name, err)
 			}
 
@@ -58,7 +54,7 @@ func TestClient_AReleaseViewThatRanOutOfTimeFails(t *testing.T) {
 		Result: runner.Result{Code: runner.CodeTimedOut, Stderr: "gh didn't finish within 30 seconds"},
 	})
 
-	_, err := client(f).ReleaseExists(t.Context(), "v1.2.3")
+	_, err := github.Client{R: f, Dir: repo}.ReleaseExists(t.Context(), "v1.2.3")
 
 	if want := "gh can't find the GitHub release v1.2.3: gh didn't finish within 30 seconds"; err == nil || err.Error() != want {
 		t.Errorf("ReleaseExists(v1.2.3) error = %v, want %q", err, want)

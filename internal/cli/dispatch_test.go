@@ -37,7 +37,7 @@ func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 		{name: "keep", arrange: ran(steps...), args: "keep", wantSaid: "  kit_1.2.3_checksums.txt  192"},
 		{name: "prepare", args: "prepare 1.2.3", wantSaid: "  kit_1.2.3_checksums.txt  192"},
 		{name: "upload a dry run", arrange: ran("prepare 1.2.3"), args: "upload 1.2.3 --dry-run", wantSaid: "v1.2.3 isn't tagged, so this says only what press would upload once it is."},
-		{name: "upload", arrange: preparedAndTagged, args: "upload 1.2.3", wantSaid: "The tap is on 1.2.3: https://github.com/example/homebrew-tools/actions/runs/7001"},
+		{name: "upload", arrange: preparedAndTagged, args: "upload 1.2.3", wantSaid: "Pushed Formula/kit.rb at 1.2.3 to the tap, git@github.com:example/homebrew-tap.git."},
 		{name: "version", args: "version", wantOut: "press version " + buildinfo.Version + "\n"},
 		{name: "help", args: "help", wantOut: readFile(t, filepath.Join("testdata", "help", "press.golden"))},
 	}

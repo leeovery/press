@@ -74,8 +74,6 @@ type Job struct {
 	Dev bool
 	// DryRun is --dry-run: say what upload would do, and send nothing.
 	DryRun bool
-	// UnderMint is a run mint started, so with MINT_NEW_VERSION set.
-	UnderMint bool
 }
 
 // Tagged reports whether j's release has a tag, and the repository has it.

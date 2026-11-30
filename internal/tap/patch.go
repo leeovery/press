@@ -9,9 +9,9 @@ import (
 	"github.com/leeovery/press/internal/failure"
 )
 
-// The lines Patch reads and changes in a schema 1 tap file.
+// The lines Patch reads and changes in a schema 1 tap file, but its version
+// line.
 var (
-	versionRule = regexp.MustCompile(`^  version "[^"]*"$`)
 	caskSumRule = regexp.MustCompile(`^  sha256 "[0-9a-f]*"$`)
 	sumRule     = regexp.MustCompile(`^(\s+)sha256 "[0-9a-f]*"$`)
 	urlRule     = regexp.MustCompile(`^\s+url `)
@@ -27,7 +27,7 @@ var formulaTargets = []config.Target{{OS: "darwin", Arch: "arm64"}, {OS: "darwin
 // Mac target's sum on the sha256 line after the one url line naming that
 // target, before the next url or the block's end; a cask takes its version
 // and its one sum. A file of any other shape is refused, saying how it
-// differs, as is one the tap's workflow would refuse.
+// differs, as is one the tap can't take.
 func Patch(o config.TapOutput, current string, values Values) (string, error) {
 	if err := CheckToken(o); err != nil {
 		return "", err

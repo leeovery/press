@@ -25,9 +25,9 @@ issuer = "00000000-0000-0000-0000-000000000000"
 key = "~/keys/AuthKey_KEY1234567.p8"
 
 [tap]
-repo = "example/homebrew-tools"
-workflow = "write-formula.yml"
-event = "write-formula"
+url = "git@github.com:example/homebrew-tap.git"
+formula = "Formula/tools/{token}.rb"
+cask = "Casks/{token}.rb"
 `
 
 func TestLoadAccount_ReadsEveryKey(t *testing.T) {
@@ -47,19 +47,116 @@ func TestLoadAccount_ReadsEveryKey(t *testing.T) {
 		Development: "Apple Development",
 		ASC:         config.ASCKey{KeyID: "KEY1234567", Issuer: "00000000-0000-0000-0000-000000000000", Path: filepath.Join(home, "keys/AuthKey_KEY1234567.p8")},
 	}
-	if got.Tap == nil || *got.Tap != (config.Tap{Repo: "example/homebrew-tools", Workflow: "write-formula.yml", Event: "write-formula"}) {
-		t.Errorf("LoadAccount() tap = %+v, want example/homebrew-tools's write-formula.yml on write-formula", got.Tap)
-	}
 	got.Tap = nil
 	if got != want {
 		t.Errorf("LoadAccount() = %+v, want %+v", got, want)
 	}
 }
 
+func TestLoadAccount_ReadsTheTap(t *testing.T) {
+	t.Parallel()
+	home, dir := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(dir, "account.toml"), account)
+
+	got, err := config.LoadAccount(dir, home)
+
+	want := config.Tap{URL: "git@github.com:example/homebrew-tap.git", Formula: "Formula/tools/{token}.rb", Cask: "Casks/{token}.rb"}
+	if err != nil || got.Tap == nil || *got.Tap != want {
+		t.Errorf("LoadAccount() tap = %+v, %v, want %+v", got.Tap, err, want)
+	}
+}
+
+func TestLoadAccount_TheTapsPathsDefault(t *testing.T) {
+	t.Parallel()
+	home, dir := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(dir, "account.toml"), strings.Replace(account, "formula = \"Formula/tools/{token}.rb\"\ncask = \"Casks/{token}.rb\"\n", "", 1))
+
+	got, err := config.LoadAccount(dir, home)
+
+	want := config.Tap{URL: "git@github.com:example/homebrew-tap.git", Formula: "Formula/{token}.rb", Cask: "Casks/{token}.rb"}
+	if err != nil || got.Tap == nil || *got.Tap != want {
+		t.Errorf("LoadAccount() tap = %+v, %v, want %+v", got.Tap, err, want)
+	}
+}
+
+func TestLoadAccount_TheTapIsOptional(t *testing.T) {
+	t.Parallel()
+	home, dir := t.TempDir(), t.TempDir()
+	write(t, filepath.Join(dir, "account.toml"), account[:strings.Index(account, "[tap]")])
+
+	got, err := config.LoadAccount(dir, home)
+
+	if err != nil || got.Tap != nil {
+		t.Errorf("LoadAccount() with no [tap] = %+v, %v, want no tap", got.Tap, err)
+	}
+}
+
+func TestLoadAccount_TakesEachURLGitClones(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ name, url string }{
+		{name: "ssh, as scp writes it", url: "git@github.com:example/homebrew-tap.git"},
+		{name: "ssh", url: "ssh://git@github.com/example/homebrew-tap.git"},
+		{name: "https", url: "https://github.com/example/homebrew-tap"},
+		{name: "an absolute path", url: "/Users/someone/smoke/homebrew-tap.git"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			home, dir := t.TempDir(), t.TempDir()
+			write(t, filepath.Join(dir, "account.toml"), strings.Replace(account, "git@github.com:example/homebrew-tap.git", tt.url, 1))
+
+			got, err := config.LoadAccount(dir, home)
+
+			if err != nil || got.Tap == nil || got.Tap.URL != tt.url {
+				t.Errorf("LoadAccount() of tap.url %s = %+v, %v, want it read", tt.url, got.Tap, err)
+			}
+		})
+	}
+}
+
+func TestTap_FileIsTheKindsPathWithTheToken(t *testing.T) {
+	t.Parallel()
+	tap := config.Tap{URL: "git@github.com:example/homebrew-tap.git", Formula: "Formula/{token}.rb", Cask: "Casks/{token}.rb"}
+	tests := []struct {
+		kind config.TapKind
+		want string
+	}{
+		{kind: config.TapKindFormula, want: "Formula/kit.rb"},
+		{kind: config.TapKindCask, want: "Casks/kit.rb"},
+	}
+	for _, tt := range tests {
+		t.Run(string(tt.kind), func(t *testing.T) {
+			t.Parallel()
+			if got := tap.File(tt.kind, "kit"); got != tt.want {
+				t.Errorf("File(%s, kit) = %s, want %s", tt.kind, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestTap_NameIsTheURLsLastPartWithoutGit(t *testing.T) {
+	t.Parallel()
+	tests := []struct{ url, want string }{
+		{url: "git@github.com:example/homebrew-tap.git", want: "homebrew-tap"},
+		{url: "git@github.com:homebrew-tap.git", want: "homebrew-tap"},
+		{url: "ssh://git@github.com/example/homebrew-tap.git", want: "homebrew-tap"},
+		{url: "https://github.com/example/homebrew-tap/", want: "homebrew-tap"},
+		{url: "/Users/someone/smoke/homebrew-smoke.git", want: "homebrew-smoke"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.url, func(t *testing.T) {
+			t.Parallel()
+			if got := (config.Tap{URL: tt.url}).Name(); got != tt.want {
+				t.Errorf("Tap{URL: %s}.Name() = %s, want %s", tt.url, got, tt.want)
+			}
+		})
+	}
+}
+
 func TestLoadAccount_DefaultsWhatItCan(t *testing.T) {
 	t.Parallel()
 	home, dir := t.TempDir(), t.TempDir()
-	write(t, filepath.Join(dir, "account.toml"), "schema = 2\n[apple]\nteam = \"ABCDE12345\"\n[app_store_connect]\nkey_id = \"KEY1234567\"\nissuer = \"00000000-0000-0000-0000-000000000000\"\n[tap]\nrepo = \"example/homebrew-tools\"\n")
+	write(t, filepath.Join(dir, "account.toml"), "schema = 2\n[apple]\nteam = \"ABCDE12345\"\n[app_store_connect]\nkey_id = \"KEY1234567\"\nissuer = \"00000000-0000-0000-0000-000000000000\"\n")
 
 	got, err := config.LoadAccount(dir, home)
 
@@ -68,9 +165,6 @@ func TestLoadAccount_DefaultsWhatItCan(t *testing.T) {
 	}
 	if got.DeveloperID != "Developer ID Application" || got.Development != "Apple Development" {
 		t.Errorf("LoadAccount() kinds = %q, %q, want Apple's", got.DeveloperID, got.Development)
-	}
-	if got.Tap == nil || got.Tap.Workflow != "write-formula.yml" || got.Tap.Event != "write-formula" {
-		t.Errorf("LoadAccount() tap = %+v, want write-formula.yml on write-formula", got.Tap)
 	}
 }
 
@@ -114,6 +208,11 @@ func TestLoadAccount_ConfigTomlAloneSaysItIsThePythonPresss(t *testing.T) {
 
 func TestLoadAccount_Refusals(t *testing.T) {
 	t.Parallel()
+	const (
+		url   = "tap.url must be a URL git clones: git@<host>:<path>, ssh://<host>/<path>, https://<host>/<path>, or an absolute path"
+		token = "put {token} where the output's token goes, as Formula/{token}.rb"
+		inTap = "give it relative, inside the tap, with no .. and no glob"
+	)
 	tests := []struct {
 		name     string
 		text     string
@@ -125,14 +224,23 @@ func TestLoadAccount_Refusals(t *testing.T) {
 		{name: "the placeholder left", text: strings.Replace(account, `"KEY1234567"`, `"NEWKEYID"`, 1), wantWhat: "app_store_connect.key_id must be an App Store Connect key ID, as KEY1234567"},
 		{name: "issuer", text: strings.Replace(account, `"00000000-0000-0000-0000-000000000000"`, `"example"`, 1), wantWhat: "app_store_connect.issuer must be the key's issuer ID, a lower-case UUID, as App Store Connect shows it"},
 		{name: "an upper-case issuer", text: strings.Replace(account, `"00000000-0000-0000-0000-000000000000"`, `"0000000A-0000-0000-0000-000000000000"`, 1), wantWhat: "app_store_connect.issuer must be the key's issuer ID, a lower-case UUID, as App Store Connect shows it"},
-		{name: "repo", text: strings.Replace(account, `"example/homebrew-tools"`, `"homebrew-tools"`, 1), wantWhat: "tap.repo must be a repository, as owner/name"},
-		{name: "a repo that climbs out of a path", text: strings.Replace(account, `"example/homebrew-tools"`, `"../.."`, 1), wantWhat: "tap.repo must be a repository, as owner/name"},
-		{name: "workflow", text: strings.Replace(account, `"write-formula.yml"`, `"write-formula"`, 1), wantWhat: "tap.workflow must name a workflow's file, ending .yml or .yaml"},
+		{name: "no tap url", text: strings.Replace(account, "url = \"git@github.com:example/homebrew-tap.git\"\n", "", 1), wantWhat: "tap.url is required"},
+		{name: "a tap url git doesn't clone", text: strings.Replace(account, `"git@github.com:example/homebrew-tap.git"`, `"example/homebrew-tap"`, 1), wantWhat: url},
+		{name: "a tap url of a relative path", text: strings.Replace(account, `"git@github.com:example/homebrew-tap.git"`, `"taps/homebrew-tap.git"`, 1), wantWhat: url},
+		{name: "a tap url naming no tap", text: strings.Replace(account, `"git@github.com:example/homebrew-tap.git"`, `"https://github.com/.git"`, 1), wantWhat: `tap.url ends in "", which can't name press's clone of the tap`, wantFix: "end it in the tap's name, as homebrew-tap.git"},
+		{name: "a tap url naming its tap ..", text: strings.Replace(account, `"git@github.com:example/homebrew-tap.git"`, `"/Users/someone/.."`, 1), wantWhat: `tap.url ends in "..", which can't name press's clone of the tap`, wantFix: "end it in the tap's name, as homebrew-tap.git"},
+		{name: "a formula's path without the token", text: strings.Replace(account, `"Formula/tools/{token}.rb"`, `"Formula/kit.rb"`, 1), wantWhat: "tap.formula must hold {token} exactly once", wantFix: token},
+		{name: "a cask's path with the token twice", text: strings.Replace(account, `"Casks/{token}.rb"`, `"Casks/{token}/{token}.rb"`, 1), wantWhat: "tap.cask must hold {token} exactly once", wantFix: token},
+		{name: "an absolute path in the tap", text: strings.Replace(account, `"Formula/tools/{token}.rb"`, `"/Formula/{token}.rb"`, 1), wantWhat: "tap.formula is /Formula/{token}.rb, which isn't a path inside the tap", wantFix: inTap},
+		{name: "a path climbing out of the tap", text: strings.Replace(account, `"Casks/{token}.rb"`, `"Casks/../../{token}.rb"`, 1), wantWhat: "tap.cask is Casks/../../{token}.rb, which isn't a path inside the tap", wantFix: inTap},
+		{name: "a glob in the tap", text: strings.Replace(account, `"Casks/{token}.rb"`, `"Casks/*/{token}.rb"`, 1), wantWhat: "tap.cask is Casks/*/{token}.rb, which isn't a path inside the tap", wantFix: inTap},
+		{name: "the tap's repo of old", text: account + "repo = \"example/homebrew-tools\"\n", wantWhat: "unknown key tap.repo"},
+		{name: "the tap's workflow of old", text: account + "workflow = \"write-formula.yml\"\n", wantWhat: "unknown key tap.workflow"},
+		{name: "the tap's event of old", text: account + "event = \"write-formula\"\n", wantWhat: "unknown key tap.event"},
 		{name: "a relative key", text: strings.Replace(account, `"~/keys/AuthKey_KEY1234567.p8"`, `"AuthKey.p8"`, 1), wantWhat: "app_store_connect.key must be an absolute path, or one from ~/"},
 		{name: "no issuer", text: strings.Replace(account, "issuer = \"00000000-0000-0000-0000-000000000000\"\n", "", 1), wantWhat: "app_store_connect.issuer is required"},
 		{name: "no team", text: strings.Replace(account, "team = \"ABCDE12345\"\n", "", 1), wantWhat: "apple.team is required"},
 		{name: "no apple", text: "schema = 2\n[app_store_connect]\nkey_id = \"KEY1234567\"\nissuer = \"00000000-0000-0000-0000-000000000000\"\n", wantWhat: "apple is required"},
-		{name: "no tap repo", text: strings.Replace(account, "repo = \"example/homebrew-tools\"\n", "", 1), wantWhat: "tap.repo is required"},
 		{name: "unknown key", text: account + "title = \"x\"\n", wantWhat: "unknown key tap.title"},
 		{name: "a key of the wrong type", text: strings.Replace(account, `key_id = "KEY1234567"`, "key_id = 3", 1), wantWhat: "app_store_connect.key_id must be a string, not empty"},
 		{name: "no schema", text: strings.Replace(account, "schema = 2\n", "", 1), wantWhat: "schema is required", wantFix: "account.toml says schema = 2 at its top"},
@@ -151,30 +259,6 @@ func TestLoadAccount_Refusals(t *testing.T) {
 			configRefusal(t, err, filepath.Join(dir, "account.toml")+": "+tt.wantWhat, tt.wantFix)
 		})
 	}
-}
-
-func TestAccount_TapForAnOutput(t *testing.T) {
-	t.Parallel()
-	a := config.Account{Path: "/Users/someone/.config/press/account.toml", Tap: &config.Tap{Repo: "example/homebrew-tools", Workflow: "write-formula.yml", Event: "write-formula"}}
-
-	if got, err := a.TapFor(config.TapOutput{Kind: config.TapKindFormula, Token: "kit"}); err != nil || got != *a.Tap {
-		t.Errorf("TapFor(kit's formula) = %+v, %v, want the account's tap", got, err)
-	}
-	got, err := a.TapFor(config.TapOutput{Kind: config.TapKindCask, Token: "kit", Repo: "example/homebrew-other"})
-	if want := (config.Tap{Repo: "example/homebrew-other", Workflow: "write-formula.yml", Event: "write-formula"}); err != nil || got != want {
-		t.Errorf("TapFor(a cask in another tap) = %+v, %v, want %+v", got, err, want)
-	}
-}
-
-func TestAccount_TapForNeedsTheAccountsTap(t *testing.T) {
-	t.Parallel()
-	a := config.Account{Path: "/Users/someone/.config/press/account.toml"}
-
-	_, err := a.TapFor(config.TapOutput{Kind: config.TapKindFormula, Token: "kit", Repo: "example/homebrew-other"})
-
-	configRefusal(t, err,
-		"/Users/someone/.config/press/account.toml has no [tap] saying how to tell a Homebrew tap, and .press.toml ships a formula",
-		`add [tap] to it, with repo = "owner/homebrew-tap"`)
 }
 
 func TestDir_IsPressConfigDirsElseTheConfigFolder(t *testing.T) {

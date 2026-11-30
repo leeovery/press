@@ -87,13 +87,3 @@ func (c Client) Assets(ctx context.Context, tag string) (map[string]Asset, error
 	}
 	return listed, nil
 }
-
-// Latest is the tag of the repository's latest release.
-func (c Client) Latest(ctx context.Context) (string, error) {
-	res, err := runner.Must(ctx, c.R, c.ask("release", "view", "--json", "tagName", "--jq", ".tagName"),
-		"gh can't find the latest release")
-	if err != nil {
-		return "", err
-	}
-	return strings.TrimSpace(res.Stdout), nil
-}

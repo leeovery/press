@@ -182,7 +182,7 @@ func TestRender_RefusesASumItLeavesUnused(t *testing.T) {
 
 func TestRender_RefusesATemplateWithoutTheVersionLine(t *testing.T) {
 	t.Parallel()
-	const lineFix = `give it the line '  version "{{version}}"', two spaces in, as the tap's workflow reads it`
+	const lineFix = `give it the line '  version "{{version}}"', two spaces in, as press reads it`
 	tests := []struct {
 		name     string
 		template string
@@ -219,7 +219,7 @@ func TestRender_RefusesATemplateWithoutTheVersionLine(t *testing.T) {
 	}
 }
 
-func TestRender_RefusesWhatTheTapsWorkflowRefuses(t *testing.T) {
+func TestRender_RefusesWhatTheTapCantTake(t *testing.T) {
 	t.Parallel()
 	const caskTemplate = "cask \"sitrep\" do\n  version \"{{version}}\"\n  sha256 \"{{sha256}}\"\nend\n"
 	caskValues := tap.Values{Version: "1.2.3", Sums: map[string]string{"sha256": zipSum}}
@@ -236,7 +236,7 @@ func TestRender_RefusesWhatTheTapsWorkflowRefuses(t *testing.T) {
 			output:   kitFormula,
 			template: strings.Replace(kitTemplate, "class Kit <", "class Kits <", 1),
 			values:   formulaValues(),
-			wantWhat: "it has no line 'class Kit < Formula', as the tap's workflow needs of the formula kit",
+			wantWhat: "it has no line 'class Kit < Formula', as Homebrew needs of the formula kit",
 			wantFix:  "give it the line 'class Kit < Formula'",
 		},
 		{
@@ -260,15 +260,15 @@ func TestRender_RefusesWhatTheTapsWorkflowRefuses(t *testing.T) {
 			output:   sitrepCask,
 			template: strings.Replace(caskTemplate, `cask "sitrep"`, `cask "sit-rep"`, 1),
 			values:   caskValues,
-			wantWhat: `it has no line 'cask "sitrep" do', as the tap's workflow needs of the cask sitrep`,
+			wantWhat: `it has no line 'cask "sitrep" do', as Homebrew needs of the cask sitrep`,
 			wantFix:  `give it the line 'cask "sitrep" do'`,
 		},
 		{
-			name:     "a token the workflow takes no file for",
+			name:     "a token the tap takes no file for",
 			output:   config.TapOutput{Kind: config.TapKindCask, Token: "SitRep"},
 			template: caskTemplate,
 			values:   caskValues,
-			wantWhat: "the tap's workflow takes no cask named SitRep: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
+			wantWhat: "the tap takes no cask named SitRep: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
 			wantFix:  "move the project to schema 2, naming its cask with output.cask.token (docs/phase-2-plan.md §2.4)",
 		},
 	}
@@ -281,22 +281,6 @@ func TestRender_RefusesWhatTheTapsWorkflowRefuses(t *testing.T) {
 			checkFailure(t, "Render", err, tt.wantWhat, tt.wantFix)
 		})
 	}
-}
-
-func TestRender_RefusesOverTheSizeLimit(t *testing.T) {
-	t.Parallel()
-	rendered, err := tap.Render(kitFormula, kitTemplate, formulaValues())
-	if err != nil {
-		t.Fatalf("Render(kit) error = %v", err)
-	}
-	padding := tap.MaxRendered - len(rendered)
-	atTheLimit := kitTemplate + strings.Repeat("#", padding-1) + "\n"
-
-	if _, err := tap.Render(kitFormula, atTheLimit, formulaValues()); err != nil {
-		t.Errorf("Render of %d bytes error = %v, want none at the limit", tap.MaxRendered, err)
-	}
-	_, err = tap.Render(kitFormula, atTheLimit+"#", formulaValues())
-	checkFailure(t, "Render", err, "it comes to 48001 bytes, over the 48000 a dispatch to the tap carries", "make it smaller")
 }
 
 // checkFailure checks err is a failure of what and fix, from call.

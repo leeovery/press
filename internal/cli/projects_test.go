@@ -97,7 +97,9 @@ func templated(b *bench, name, text string) {
 
 // tapHolds has the tap hold path as an earlier release left it, text, as
 // schema 1 patches it.
-func tapHolds(b *bench, path, text string) { b.m.Tap.Files[path] = text }
+func tapHolds(b *bench, path, text string) {
+	b.m.Tap.Commit("Update "+path+" to 1.0.0", map[string]string{path: text})
+}
 
 // entitled has the project's repository hold each entitlements file,
 // committed at HEAD, as a project's own are.

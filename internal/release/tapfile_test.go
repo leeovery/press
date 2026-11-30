@@ -1,6 +1,8 @@
 package release_test
 
 import (
+	"os"
+	"path/filepath"
 	"slices"
 	"strings"
 	"testing"
@@ -21,35 +23,49 @@ func checked(t *testing.T, project string, files map[string]string) *keptRelease
 	return r
 }
 
-func TestCheckTap_SaysTheTemplateFills(t *testing.T) {
-	t.Parallel()
-	r := checked(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
-
-	found, err := release.CheckTap(t.Context(), r.j)
-
-	want := []job.Finding{{Label: "tap", Text: "example/homebrew-tools, packaging/homebrew/kit.rb fills"}}
-	if err != nil || !slices.Equal(found, want) {
-		t.Errorf("CheckTap() = %v, %v; want %v", found, err, want)
+// checkWritesNothing fails the test where press check made a clone of the
+// tap, or left the tap other than it was.
+func checkWritesNothing(t *testing.T, r *keptRelease, tip fakemac.TapCommit) {
+	t.Helper()
+	if _, err := os.Stat(filepath.Join(r.j.Machine.Cache, "taps")); !os.IsNotExist(err) {
+		t.Errorf("CheckTap() made %s: %v; want no clone of the tap", filepath.Join(r.j.Machine.Cache, "taps"), err)
 	}
-	if gh := r.m.Argvs("gh"); len(gh) != 0 {
-		t.Errorf("CheckTap() ran %q, want no gh to fill a template", gh)
+	if got := r.m.Tap.Tip(); got.ID != tip.ID {
+		t.Errorf("CheckTap() left the tap at %s, want it at %s", got.ID, tip.ID)
 	}
 }
 
-func TestCheckTap_SaysTheTapsFilePatches(t *testing.T) {
+func TestCheckTap_ReachesTheTapAndFillsTheTemplateWritingNothing(t *testing.T) {
 	t.Parallel()
-	r := checked(t, kit1, nil)
-	r.m.Tap.Files["Formula/kit.rb"] = v1Formula
+	r := checked(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
+	tip := r.m.Tap.Tip()
 
 	found, err := release.CheckTap(t.Context(), r.j)
 
-	want := []job.Finding{{Label: "tap", Text: "example/homebrew-tools, patches Formula/kit.rb"}}
+	want := []job.Finding{{Label: "tap", Text: r.m.Tap.URL + ", Formula/kit.rb from packaging/homebrew/kit.rb"}}
 	if err != nil || !slices.Equal(found, want) {
 		t.Errorf("CheckTap() = %v, %v; want %v", found, err, want)
 	}
-	if got := r.m.Tap.Files["Formula/kit.rb"]; got != v1Formula {
-		t.Errorf("CheckTap() left the tap's Formula/kit.rb as\n%s\nwant it unchanged", got)
+	reached := []string{"git", "ls-remote", "--symref", r.m.Tap.URL, "HEAD"}
+	if got := r.m.Argvs("git"); !slices.EqualFunc(got[len(got)-1:], [][]string{reached}, slices.Equal) || len(r.m.Argvs("gh")) != 0 {
+		t.Errorf("CheckTap() ran %q, want the template read and the tap reached, as %q, last", r.m.Argvs(""), reached)
 	}
+	checkWritesNothing(t, r, tip)
+}
+
+func TestCheckTap_SaysASchema1TapsFileIsPatched(t *testing.T) {
+	t.Parallel()
+	r := checked(t, kit1, nil)
+	r.tapHolds("Formula/kit.rb", v1Formula)
+	tip := r.m.Tap.Tip()
+
+	found, err := release.CheckTap(t.Context(), r.j)
+
+	want := []job.Finding{{Label: "tap", Text: r.m.Tap.URL + ", patches Formula/kit.rb"}}
+	if err != nil || !slices.Equal(found, want) {
+		t.Errorf("CheckTap() = %v, %v; want %v", found, err, want)
+	}
+	checkWritesNothing(t, r, tip)
 }
 
 func TestCheckTap_ReadsTheTemplateFromTheCommitToBuild(t *testing.T) {
@@ -64,19 +80,18 @@ func TestCheckTap_ReadsTheTemplateFromTheCommitToBuild(t *testing.T) {
 
 func TestCheckTap_Refusals(t *testing.T) {
 	t.Parallel()
-	const patchFix = "move kit to schema 2, with the tap's file as its template (docs/phase-2-plan.md §2.4, §2.6)"
 	tests := []struct {
 		name     string
 		project  string
 		files    map[string]string
-		tapFile  string
+		lsRemote runner.Result
 		wantWhat string
 		wantFix  string
 	}{
 		{
 			name:     "no template in the commit",
 			project:  kit2,
-			wantWhat: "HEAD has no packaging/homebrew/kit.rb, the template of the formula press sends the tap",
+			wantWhat: "HEAD has no packaging/homebrew/kit.rb, the template of the formula press pushes to the tap",
 			wantFix:  "commit the tap's Formula/kit.rb there, with placeholders (docs/phase-2-plan.md §2.6)",
 		},
 		{
@@ -97,48 +112,29 @@ func TestCheckTap_Refusals(t *testing.T) {
 			name:     "a template declaring another class",
 			project:  kit2,
 			files:    map[string]string{kitTemplatePath: strings.Replace(kitTemplate, "class Kit <", "class KitTool <", 1)},
-			wantWhat: "packaging/homebrew/kit.rb doesn't fill: it has no line 'class Kit < Formula', as the tap's workflow needs of the formula kit",
+			wantWhat: "packaging/homebrew/kit.rb doesn't fill: it has no line 'class Kit < Formula', as Homebrew needs of the formula kit",
 			wantFix:  "give it the line 'class Kit < Formula'",
 		},
 		{
-			name:     "a schema 1 name the tap's workflow takes no file for",
+			name:     "a schema 1 name the tap takes no file for",
 			project:  strings.Replace(kit1, `name = "kit"`, `name = "Kit"`, 1),
-			wantWhat: "the tap's workflow takes no formula named Kit: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
+			wantWhat: "the tap takes no formula named Kit: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
 			wantFix:  "move the project to schema 2, naming its formula with output.formula.token (docs/phase-2-plan.md §2.4)",
 		},
 		{
-			name:     "a tap without the file schema 1 patches",
-			project:  kit1,
-			wantWhat: "example/homebrew-tools has no Formula/kit.rb for press to patch",
-			wantFix:  patchFix,
-		},
-		{
-			name:     "a tap gh can't read",
-			project:  kit1 + "repo = \"example/private-tap\"\n",
-			wantWhat: "gh can't read example/private-tap, so press can't patch its Formula/kit.rb: GitHub answers 404, as it does for a repository gh's token can't see",
-			wantFix:  "give gh a token that can read example/private-tap: gh auth status says whose it has",
-		},
-		{
-			name:     "a tap file of another shape",
-			project:  kit1,
-			tapFile:  strings.Replace(v1Formula, "  homepage", "  version \"1.2.1\"\n  homepage", 1),
-			wantWhat: `example/homebrew-tools's Formula/kit.rb doesn't patch: it has 2 lines '  version "…"', not one`,
-			wantFix:  patchFix,
-		},
-		{
-			name:     "a tap file whose sum lies past its target's block",
-			project:  kit1,
-			tapFile:  strings.Replace(v1Formula, `    sha256 "2222`, `    sha1 "2222`, 1),
-			wantWhat: "example/homebrew-tools's Formula/kit.rb doesn't patch: no sha256 line follows its url naming darwin_amd64 before the next url or the block's end",
-			wantFix:  patchFix,
+			name:     "a tap git can't reach",
+			project:  kit2,
+			files:    map[string]string{kitTemplatePath: kitTemplate},
+			lsRemote: runner.Result{Code: 128, Stderr: "ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known\nfatal: Could not read from remote repository.\n"},
+			wantWhat: "git can't reach the tap, git@github.com:example/homebrew-tap.git: ssh: Could not resolve hostname github.com: nodename nor servname provided, or not known\nfatal: Could not read from remote repository.",
 		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			r := checked(t, tt.project, tt.files)
-			if tt.tapFile != "" {
-				r.m.Tap.Files["Formula/kit.rb"] = tt.tapFile
+			if tt.lsRemote.Code != 0 {
+				r.m.On(fakemac.Argv("git", "ls-remote"), fakemac.Gives(tt.lsRemote))
 			}
 
 			_, err := release.CheckTap(t.Context(), r.j)
@@ -146,16 +142,6 @@ func TestCheckTap_Refusals(t *testing.T) {
 			checkFailure(t, err, failure.KindFailed, tt.wantWhat, tt.wantFix)
 		})
 	}
-}
-
-func TestCheckTap_ATapGhFailsToAskOfSaysWhatGhSaid(t *testing.T) {
-	t.Parallel()
-	r := checked(t, kit1+"repo = \"example/private-tap\"\n", nil)
-	r.m.On(fakemac.Argv("gh", "api", "repos/example/private-tap", "--silent"), fakemac.Gives(runner.Result{Code: 1, Stderr: "gh: Bad Gateway (HTTP 502)\n"}))
-
-	_, err := release.CheckTap(t.Context(), r.j)
-
-	checkFailure(t, err, failure.KindFailed, "gh can't read example/private-tap: gh: Bad Gateway (HTTP 502)", "")
 }
 
 func TestCheckTap_NeedsTheAccountsTap(t *testing.T) {
@@ -166,6 +152,6 @@ func TestCheckTap_NeedsTheAccountsTap(t *testing.T) {
 	_, err := release.CheckTap(t.Context(), r.j)
 
 	checkFailure(t, err, failure.KindConfig,
-		"/Users/someone/.config/press/account.toml has no [tap] saying how to tell a Homebrew tap, and .press.toml ships a formula",
-		`add [tap] to it, with repo = "owner/homebrew-tap"`)
+		"/Users/someone/.config/press/account.toml has no [tap] saying which Homebrew tap to push to, and .press.toml ships a formula",
+		`add [tap] to it, with url = "git@github.com:owner/homebrew-tap.git"`)
 }

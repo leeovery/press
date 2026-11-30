@@ -4,16 +4,17 @@ import (
 	"errors"
 	"io/fs"
 	"os"
+	"path"
 	"path/filepath"
 	"regexp"
+	"strings"
 )
 
 // The rules account.toml is held to.
 var (
-	teamRule     = regexp.MustCompile(`^[A-Z0-9]{10}$`)
-	keyIDRule    = regexp.MustCompile(`^[A-Z0-9]{10}$`)
-	issuerRule   = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
-	workflowRule = regexp.MustCompile(`\.ya?ml$`)
+	teamRule   = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	keyIDRule  = regexp.MustCompile(`^[A-Z0-9]{10}$`)
+	issuerRule = regexp.MustCompile(`^[0-9a-f]{8}(-[0-9a-f]{4}){3}-[0-9a-f]{12}$`)
 )
 
 // Account is account.toml: facts about the Apple and GitHub accounts press
@@ -28,7 +29,7 @@ type Account struct {
 	// with: Mac software shipped outside the App Store, and App Store builds.
 	DeveloperID, Development string
 	ASC                      ASCKey
-	// Tap is the Homebrew tap a formula or cask is written to, nil where the
+	// Tap is the Homebrew tap a formula or cask is pushed to, nil where the
 	// account names none.
 	Tap *Tap
 }
@@ -41,10 +42,75 @@ type ASCKey struct {
 	Path string
 }
 
-// Tap is a Homebrew tap and the workflow there that writes a formula or cask,
-// started by a repository_dispatch of Event.
+// Tap is the Homebrew tap a formula or cask is pushed to, from press's own
+// clone of it: the URL git clones it from, and where each kind of file
+// lives in it, {token} standing for the output's token.
 type Tap struct {
-	Repo, Workflow, Event string
+	URL           string
+	Formula, Cask string
+}
+
+// The tap's rules: the URLs git clones a tap from, but an absolute path;
+// and the name a URL's last part gives the tap, without .git.
+var (
+	tapURLRule  = regexp.MustCompile(`^(git@[A-Za-z0-9.-]+:|(ssh|https)://[^/\s]+/)\S+$`)
+	tapNameRule = regexp.MustCompile(`^[A-Za-z0-9._-]+$`)
+)
+
+// tokenPlaceholder is what the output's token fills in a tap's file's path.
+const tokenPlaceholder = "{token}"
+
+// readTap reads [tap]: its file's paths Formula/{token}.rb and
+// Casks/{token}.rb, unless given.
+func readTap(t table) *Tap {
+	t.only("url", "formula", "cask")
+	return &Tap{
+		URL:     t.str("url"),
+		Formula: t.optStr("formula", "Formula/"+tokenPlaceholder+".rb"),
+		Cask:    t.optStr("cask", "Casks/"+tokenPlaceholder+".rb"),
+	}
+}
+
+// check refuses a tap git can't clone, or press can't name its clone of, and
+// a file's path that isn't one in the tap, holding the token once.
+func (t Tap) check(d *doc) {
+	if !tapURLRule.MatchString(t.URL) && !path.IsAbs(t.URL) {
+		d.fail("tap.url must be a URL git clones: git@<host>:<path>, ssh://<host>/<path>, https://<host>/<path>, or an absolute path")
+		return
+	}
+	if name := t.Name(); !tapNameRule.MatchString(name) || name == "." || name == ".." {
+		d.failFix("end it in the tap's name, as homebrew-tap.git", "tap.url ends in %q, which can't name press's clone of the tap", name)
+	}
+	checkTapPath(d, "tap.formula", t.Formula)
+	checkTapPath(d, "tap.cask", t.Cask)
+}
+
+// checkTapPath refuses key's path, p, where it isn't relative, inside the
+// tap, with no .. and no glob, or doesn't hold {token} exactly once.
+func checkTapPath(d *doc, key, p string) {
+	if !inRepo(p) || strings.ContainsAny(p, "*?[") {
+		d.failFix("give it relative, inside the tap, with no .. and no glob", "%s is %s, which isn't a path inside the tap", key, p)
+	}
+	if strings.Count(p, tokenPlaceholder) != 1 {
+		d.failFix("put "+tokenPlaceholder+" where the output's token goes, as Formula/"+tokenPlaceholder+".rb", "%s must hold %s exactly once", key, tokenPlaceholder)
+	}
+}
+
+// File is the path in the tap of the file of kind that token names.
+func (t Tap) File(kind TapKind, token string) string {
+	pattern := t.Formula
+	if kind == TapKindCask {
+		pattern = t.Cask
+	}
+	return strings.Replace(pattern, tokenPlaceholder, token, 1)
+}
+
+// Name is the tap's name, which names press's clone of it: its URL's last
+// part, without .git, as homebrew-tap.
+func (t Tap) Name() string {
+	url := strings.TrimRight(t.URL, "/")
+	last := url[strings.LastIndexAny(url, "/:")+1:]
+	return strings.TrimSuffix(last, ".git")
 }
 
 // LoadAccount reads account.toml in the config folder dir, its ~/ paths read
@@ -76,8 +142,7 @@ func LoadAccount(dir, home string) (Account, error) {
 	asc.only("key_id", "issuer", "key")
 	a.ASC = ASCKey{KeyID: asc.str("key_id"), Issuer: asc.str("issuer"), Path: asc.optStr("key", "")}
 	if t, ok := root.optSub("tap"); ok {
-		t.only("repo", "workflow", "event")
-		a.Tap = &Tap{Repo: t.str("repo"), Workflow: t.optStr("workflow", "write-formula.yml"), Event: t.optStr("event", "write-formula")}
+		a.Tap = readTap(t)
 	}
 	if d.err != nil {
 		return Account{}, d.err
@@ -105,29 +170,9 @@ func (a *Account) check(d *doc, home string) {
 		a.ASC.Path = "~/.appstoreconnect/private_keys/AuthKey_" + a.ASC.KeyID + ".p8"
 	}
 	a.ASC.Path = absolute(d, "app_store_connect.key", a.ASC.Path, home)
-	if a.Tap != nil && !isRepo(a.Tap.Repo) {
-		d.fail("tap.repo must be a repository, as owner/name")
+	if a.Tap != nil {
+		a.Tap.check(d)
 	}
-	if a.Tap != nil && !workflowRule.MatchString(a.Tap.Workflow) {
-		d.fail("tap.workflow must name a workflow's file, ending .yml or .yaml")
-	}
-}
-
-// TapFor is the tap o is written to and how: the account's, at o's repo
-// where it names another. A project with a tap output fails without the
-// account's [tap].
-func (a Account) TapFor(o TapOutput) (Tap, error) {
-	if a.Tap == nil {
-		return Tap{}, configError(
-			a.Path+" has no [tap] saying how to tell a Homebrew tap, and .press.toml ships a "+string(o.Kind),
-			"add [tap] to it, with repo = \"owner/homebrew-tap\"",
-		)
-	}
-	t := *a.Tap
-	if o.Repo != "" {
-		t.Repo = o.Repo
-	}
-	return t, nil
 }
 
 // noAccount says what's missing where there's no account.toml: the Python

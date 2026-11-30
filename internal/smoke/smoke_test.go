@@ -3,6 +3,7 @@
 package smoke_test
 
 import (
+	"context"
 	"crypto/sha256"
 	"encoding/hex"
 	"fmt"
@@ -12,6 +13,7 @@ import (
 	"runtime"
 	"slices"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -23,6 +25,8 @@ import (
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/shell"
 	"github.com/leeovery/press/internal/smoke"
+	"github.com/leeovery/press/internal/taprepo"
+	"github.com/leeovery/press/internal/work"
 )
 
 func TestSmoke_CheckPassesWithThePasswordInTheEnvironmentAlone(t *testing.T) {
@@ -333,12 +337,10 @@ func TestSmoke_DevSigningWorksOfflineOnEveryPart(t *testing.T) {
 	eachPartSigned(t, m, parts, codesign.TimestampNone)
 }
 
-func TestSmoke_UploadDryRunRendersTheTapsFormula(t *testing.T) {
+func TestSmoke_UploadDryRunDiffsTheTapsFormula(t *testing.T) {
 	m := realMac(t)
 	kept := m.kept(t)
-	if m.account.Tap == nil {
-		t.Fatalf("%s has no [tap] for the formula", m.account.Path)
-	}
+	tip := m.tapTip(t, m.tap)
 
 	res := m.pressOK(t, m.fixture, "upload", version, "--dry-run")
 
@@ -347,12 +349,12 @@ func TestSmoke_UploadDryRunRendersTheTapsFormula(t *testing.T) {
 			t.Errorf("press upload %s --dry-run says nothing of %s", version, name)
 		}
 	}
-	formula := shownFormula(t, m, res)
+	formula := shownFormula(t, res, m.tap, formulaFile)
 	if want := filledFormula(t, m, kept); formula != want {
 		t.Errorf("press upload --dry-run shows the formula\n%s\nwant it filled from the kept sums, as\n%s", formula, want)
 	}
-	if _, err := os.Stat(filepath.Join(kept, "tap.json")); err == nil {
-		t.Error("press upload --dry-run wrote tap.json, and a dry run writes nothing")
+	if got := m.tapTip(t, m.tap); got != tip {
+		t.Errorf("press upload --dry-run moved the tap from %s to %s, and a dry run pushes nothing", tip, got)
 	}
 	rb := filepath.Join(m.scratch(t), "smoke.rb")
 	if err := os.WriteFile(rb, []byte(formula), 0o600); err != nil {
@@ -362,15 +364,95 @@ func TestSmoke_UploadDryRunRendersTheTapsFormula(t *testing.T) {
 }
 
 // shownFormula is the formula a dry run of press upload showed it would
-// send the tap.
-func shownFormula(t *testing.T, m *mac, res runner.Result) string {
+// add to the tap at url, at path: the file its diff adds.
+func shownFormula(t *testing.T, res runner.Result, url, path string) string {
 	t.Helper()
-	heading := fmt.Sprintf("Would send %s %s for %s, if v%s is the latest release, reading:", m.account.Tap.Repo, formulaFile, version, version)
-	formula, err := smoke.Shown(res.Both(), heading)
+	heading := fmt.Sprintf("Would push %s at %s to the tap, %s, changing:", path, version, url)
+	diff, err := smoke.Shown(res.Both(), heading)
 	if err != nil {
 		t.Fatal(err)
 	}
+	formula, err := smoke.Added(diff)
+	if err != nil {
+		t.Fatalf("press upload --dry-run showed\n%s\n%v", diff, err)
+	}
 	return formula
+}
+
+func TestSmoke_TapPushesToABareRepo(t *testing.T) {
+	m := realMac(t)
+	dir := m.scratch(t)
+	seed, err := m.newTap(t.Context(), dir)
+	if err != nil {
+		t.Fatal(err)
+	}
+	bare := filepath.Join(dir, tapName)
+	r := &racing{
+		Runner: runner.Exec{Env: append(slices.Clone(m.tools), someoneEnv()...)},
+		other:  func() { anotherRelease(t, m, seed, bare) },
+	}
+	clone := taprepo.New(filepath.Join(dir, "cache"), config.Tap{URL: bare, Formula: "Formula/{token}.rb", Cask: "Casks/{token}.rb"}, r, func(s string) { t.Log(s) })
+	release, err := clone.Hold(&work.Holds{}, 4242, func(int) bool { return false }, func(s string) { t.Log(s) })
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer release()
+	const formula = "class Smoke < Formula\n  version \"0.0.1\"\nend\n"
+	change := taprepo.Change{Path: formulaFile, Message: "Update smoke formula to 0.0.1", Make: func(taprepo.Tree) (taprepo.File, error) {
+		return taprepo.File{Text: formula}, nil
+	}}
+
+	got, err := clone.Push(t.Context(), change)
+
+	if err != nil || got != taprepo.OutcomePushed || r.pushes != 2 {
+		t.Fatalf("Push() = %v, %v, pushing %d times; want it pushed again from the tap's fresh tip, twice in all", got, err, r.pushes)
+	}
+	if log := m.run(t, runner.Command{Name: "git", Args: []string{"log", "--format=%s", "main"}, Dir: bare}).Stdout; log != "Update smoke formula to 0.0.1\nAnother release\nStart the tap\n" {
+		t.Errorf("the tap's history is\n%s\nwant the formula on the other release, nothing merged", log)
+	}
+	if file := m.run(t, runner.Command{Name: "git", Args: []string{"show", "main:" + formulaFile}, Dir: bare}).Stdout; file != formula {
+		t.Errorf("the tap's %s is\n%s\nwant\n%s", formulaFile, file, formula)
+	}
+	if again, err := clone.Push(t.Context(), change); err != nil || again != taprepo.OutcomeHeld {
+		t.Errorf("Push() again = %v, %v; want %v: the tap holds the file", again, err, taprepo.OutcomeHeld)
+	}
+}
+
+// anotherRelease pushes another formula to the tap bare, from its seed, a
+// commit on what the tap held.
+func anotherRelease(t *testing.T, m *mac, seed, bare string) {
+	t.Helper()
+	if err := os.MkdirAll(filepath.Join(seed, "Formula"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(seed, "Formula", "other.rb"), []byte("class Other < Formula\nend\n"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	for _, args := range [][]string{
+		{"add", "--all"},
+		append(asSomeone(), "commit", "--quiet", "--no-verify", "--message", "Another release"),
+		{"push", "--quiet", bare, "HEAD:main"},
+	} {
+		m.run(t, runner.Command{Name: "git", Args: args, Dir: seed})
+	}
+}
+
+// racing is a runner on which another release pushes to the tap the first
+// time git pushes, so that push is rejected, as behind the tap's tip. It
+// counts the pushes.
+type racing struct {
+	runner.Runner
+	other  func()
+	once   sync.Once
+	pushes int
+}
+
+func (r *racing) Run(ctx context.Context, c runner.Command) runner.Result {
+	if c.Name == "git" && slices.Contains(c.Args, "push") {
+		r.once.Do(r.other)
+		r.pushes++
+	}
+	return r.Runner.Run(ctx, c)
 }
 
 // filledFormula is the fixture's template filled by the smoke test itself

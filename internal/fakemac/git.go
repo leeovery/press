@@ -105,8 +105,12 @@ func (r *Repo) resolve(ref string) (string, bool) {
 	return "", false
 }
 
-// git simulates git in the repository.
+// git simulates git in the repository, and on the tap and its clones by
+// the tap's simulation.
 func (m *Mac) git(c runner.Command) runner.Result {
+	if len(c.Args) > 0 && m.Tap.takes(c) {
+		return m.Tap.git(m, c)
+	}
 	r := m.Repo
 	args := c.Args
 	switch {

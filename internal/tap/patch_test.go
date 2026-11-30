@@ -3,7 +3,6 @@ package tap_test
 import (
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -127,7 +126,7 @@ func TestPatch_RefusesAFileOfAnotherShape(t *testing.T) {
 	}
 }
 
-func TestPatch_RefusesWhatTheTapsWorkflowRefuses(t *testing.T) {
+func TestPatch_RefusesWhatTheTapCantTake(t *testing.T) {
 	t.Parallel()
 	kit := fixture(t, "kit.rb")
 	tests := []struct {
@@ -141,22 +140,15 @@ func TestPatch_RefusesWhatTheTapsWorkflowRefuses(t *testing.T) {
 			name:     "a class not the token's",
 			output:   config.TapOutput{Kind: config.TapKindFormula, Token: "kit-cli"},
 			current:  kit,
-			wantWhat: "it has no line 'class KitCli < Formula', as the tap's workflow needs of the formula kit-cli",
+			wantWhat: "it has no line 'class KitCli < Formula', as Homebrew needs of the formula kit-cli",
 			wantFix:  "give it the line 'class KitCli < Formula'",
 		},
 		{
-			name:     "a schema 1 name the workflow takes no file for",
+			name:     "a schema 1 name the tap takes no file for",
 			output:   config.TapOutput{Kind: config.TapKindFormula, Token: "Kit"},
 			current:  kit,
-			wantWhat: "the tap's workflow takes no formula named Kit: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
+			wantWhat: "the tap takes no formula named Kit: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
 			wantFix:  "move the project to schema 2, naming its formula with output.formula.token (docs/phase-2-plan.md §2.4)",
-		},
-		{
-			name:     "over the size limit",
-			output:   kitFormula,
-			current:  kit + strings.Repeat("#", tap.MaxRendered),
-			wantWhat: "it comes to " + strconv.Itoa(len(kit)+tap.MaxRendered) + " bytes, over the 48000 a dispatch to the tap carries",
-			wantFix:  "make it smaller",
 		},
 	}
 	for _, tt := range tests {

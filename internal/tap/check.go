@@ -9,46 +9,32 @@ import (
 	"github.com/leeovery/press/internal/failure"
 )
 
-// MaxRendered is the most a tap file may hold, in bytes. GitHub documents a
-// dispatch's whole payload as under 64 KB: 48,000 bytes base64 to 64,000
-// characters, and the payload's other keys take about 250, which keeps the
-// whole body under 65,536.
-const MaxRendered = 48_000
-
-// CheckToken refuses an output whose token the tap's workflow takes no file
-// for, as a schema 1 project's name, its token, may be.
+// CheckToken refuses an output whose token the tap takes no file for, as a
+// schema 1 project's name, its token, may be.
 func CheckToken(o config.TapOutput) error {
 	if config.IsToken(o.Token) {
 		return nil
 	}
 	return failure.Fail(
-		fmt.Sprintf("the tap's workflow takes no %s named %s: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit", o.Kind, o.Token),
+		fmt.Sprintf("the tap takes no %s named %s: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit", o.Kind, o.Token),
 		fmt.Sprintf("move the project to schema 2, naming its %s with output.%s.token (docs/phase-2-plan.md §2.4)", o.Kind, o.Kind),
 	)
 }
 
-// checkFile refuses a file of o the tap's workflow would refuse, but for
-// its Ruby, which the workflow alone checks: one without the version line,
-// two spaces in; a formula without its class's line, or a cask without its
-// token's; one over MaxRendered. Each refusal is said of the file as "it".
+// checkFile refuses a file of o the tap can't take, but for its Ruby, which
+// press doesn't check: one without the version line, two spaces in, which
+// press reads to never take the tap back a version; a formula without its
+// class's line, or a cask without its token's. Each refusal is said of the
+// file as "it".
 func checkFile(o config.TapOutput, text, version string) error {
 	lines := strings.Split(text, "\n")
 	if line := versionLine(version); !slices.Contains(lines, line) {
 		return failure.Fail(
 			fmt.Sprintf("it has no line '%s'", line),
-			`give it the line '  version "{{version}}"', two spaces in, as the tap's workflow reads it`,
+			`give it the line '  version "{{version}}"', two spaces in, as press reads it`,
 		)
 	}
-	if err := checkDeclaration(o, lines); err != nil {
-		return err
-	}
-	if len(text) > MaxRendered {
-		return failure.Fail(
-			fmt.Sprintf("it comes to %d bytes, over the %d a dispatch to the tap carries", len(text), MaxRendered),
-			"make it smaller",
-		)
-	}
-	return nil
+	return checkDeclaration(o, lines)
 }
 
 // checkDeclaration refuses lines, o's file, without the line declaring it: a
@@ -63,7 +49,7 @@ func checkDeclaration(o config.TapOutput, lines []string) error {
 		line = "class " + class + " < Formula"
 	}
 	if !slices.Contains(lines, line) {
-		return failure.Fail(fmt.Sprintf("it has no line '%s', as the tap's workflow needs of the %s %s", line, o.Kind, o.Token), fmt.Sprintf("give it the line '%s'", line))
+		return failure.Fail(fmt.Sprintf("it has no line '%s', as Homebrew needs of the %s %s", line, o.Kind, o.Token), fmt.Sprintf("give it the line '%s'", line))
 	}
 	return nil
 }
@@ -87,7 +73,7 @@ func noClass(token, class string) error {
 // it for the names a token may have: its first letter, and each letter or
 // digit after a dash, upper case, those dashes dropped. Where that leaves a
 // dash, as two together or one last do, or starts with a digit, it's no
-// class Ruby has, as the tap's workflow finds.
+// class Ruby has.
 func FormulaClass(token string) (class string, ok bool) {
 	var b strings.Builder
 	for i := 0; i < len(token); i++ {
@@ -104,7 +90,3 @@ func FormulaClass(token string) (class string, ok bool) {
 	}
 	return class, class != "" && class[0] >= 'A' && class[0] <= 'Z' && !strings.Contains(class, "-")
 }
-
-// versionLine is the line of a tap file that says its version, as the tap's
-// workflow reads it.
-func versionLine(version string) string { return `  version "` + version + `"` }

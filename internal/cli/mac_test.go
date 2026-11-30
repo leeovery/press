@@ -36,7 +36,7 @@ type bench struct {
 	trial string
 }
 
-// newBench is a Mac for t, its account telling the tap fakemac's Tap is.
+// newBench is a Mac for t, its account's tap the fake Mac's.
 func newBench(t *testing.T) *bench {
 	t.Helper()
 	m := fakemac.New(t, t.TempDir())
@@ -45,7 +45,7 @@ func newBench(t *testing.T) *bench {
 	config := filepath.Join(m.Home, ".config", "press")
 	writeFile(t, filepath.Join(config, "account.toml"), "schema = 2\n\n[apple]\nteam = \""+fakemac.Team+"\"\n\n"+
 		"[app_store_connect]\nkey_id = \""+s.Key.KeyID+"\"\nissuer = \""+s.Key.Issuer+"\"\n\n"+
-		"[tap]\nrepo = \""+m.Tap.Repo+"\"\n")
+		"[tap]\nurl = \""+m.Tap.URL+"\"\n")
 	key, err := os.ReadFile(s.Key.Path)
 	if err != nil {
 		t.Fatal(err)

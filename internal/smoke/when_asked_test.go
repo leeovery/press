@@ -5,19 +5,14 @@ package smoke_test
 import (
 	"crypto/sha1"
 	"encoding/hex"
-	"encoding/json/v2"
-	"fmt"
 	"os"
 	"path/filepath"
-	"strconv"
 	"strings"
 	"testing"
-	"time"
 
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/smoke"
-	"github.com/leeovery/press/internal/tap"
 	"github.com/leeovery/press/internal/work"
 )
 
@@ -40,103 +35,34 @@ func TestSmoke_ARefusalShowsApplesLog(t *testing.T) {
 	}
 }
 
-// run is a run of a tap's workflow, as gh run list gives it.
-type run struct {
-	ID    int64  `json:"databaseId"`
-	Title string `json:"displayTitle"`
-}
-
-func TestSmoke_TapDispatchRoundTrip(t *testing.T) {
+func TestSmoke_TapDryRunAgainstTheRealTap(t *testing.T) {
 	m := realMac(t)
 	m.optIn(t, "SMOKE_TAP")
-	if m.account.Tap == nil {
-		t.Fatalf("%s has no [tap] to send the formula to", m.account.Path)
-	}
-	to := *m.account.Tap
-	if to.Event != "write-formula" {
-		t.Fatalf("%s sends the tap event %s, and the smoke test sends only write-formula, whose dry run writes nothing", m.account.Path, to.Event)
-	}
-	m.kept(t)
-	formula := shownFormula(t, m, m.pressOK(t, m.fixture, "upload", version, "--dry-run"))
-	payload := tap.Payload{Tool: "smoke", Kind: formulaKind, Version: version, Content: formula, Dispatch: tap.NewDispatch(), DryRun: true}
-	body, err := payload.JSON(to.Event)
+	real := config.Dir(m.getenv, m.home)
+	account, err := config.LoadAccount(real, m.home)
 	if err != nil {
 		t.Fatal(err)
 	}
-	dispatch := filepath.Join(m.scratch(t), "dispatch.json")
-	if err := os.WriteFile(dispatch, body, 0o600); err != nil {
+	if account.Tap == nil {
+		t.Fatalf("%s has no [tap] to diff the formula against", account.Path)
+	}
+	to := *account.Tap
+	dir := filepath.Join(m.scratch(t), "config")
+	if err := smoke.WriteConfig(real, dir, m.home, smoke.Config{Folders: smoke.Folders{Cache: m.cache, Logs: m.logs}}); err != nil {
 		t.Fatal(err)
 	}
-	before := newestRun(t, m, to)
+	kept := m.kept(t)
+	tip := m.tapTip(t, to.URL)
+	args := []string{"upload", version, "--dry-run"}
 
-	m.run(t, runner.Command{Name: "gh", Args: []string{"api", "repos/" + to.Repo + "/dispatches", "--method", "POST", "--input", dispatch}})
+	res := passes(t, m.pressIn(t, m.fixture, smoke.Env(m.environ, dir), args...), args)
 
-	id := findRun(t, m, to, before, payload.RunTitle())
-	every(t, 10*time.Second, 15*time.Minute, "watch the tap's run "+strconv.FormatInt(id, 10), func() (bool, error) {
-		return runSucceeded(t, m, to, id)
-	})
-}
-
-// runs are the latest runs of the tap's workflow that a dispatch started.
-func runs(t *testing.T, m *mac, to config.Tap) []run {
-	t.Helper()
-	out := m.run(t, runner.Command{Name: "gh", Args: []string{
-		"run", "list", "-R", to.Repo, "--workflow", to.Workflow, "--event", "repository_dispatch",
-		"--limit", "20", "--json", "databaseId,displayTitle",
-	}}).Stdout
-	var found []run
-	if err := json.Unmarshal([]byte(out), &found); err != nil {
-		t.Fatalf("read gh run list's runs: %v", err)
+	if formula, want := shownFormula(t, res, to.URL, to.File(config.TapKindFormula, m.project.Name)), filledFormula(t, m, kept); formula != want {
+		t.Errorf("press upload --dry-run against %s shows the formula\n%s\nwant it filled from the kept sums, as\n%s", to.URL, formula, want)
 	}
-	return found
-}
-
-// newestRun is the ID of the newest run of the tap's workflow, 0 for none.
-func newestRun(t *testing.T, m *mac, to config.Tap) int64 {
-	t.Helper()
-	var newest int64
-	for _, r := range runs(t, m, to) {
-		newest = max(newest, r.ID)
+	if got := m.tapTip(t, to.URL); got != tip {
+		t.Errorf("press upload --dry-run moved %s from %s to %s, and a dry run pushes nothing", to.URL, tip, got)
 	}
-	return newest
-}
-
-// findRun is the ID of the run newer than after whose title is exactly
-// title, waiting a minute at most for it to start.
-func findRun(t *testing.T, m *mac, to config.Tap, after int64, title string) int64 {
-	t.Helper()
-	var id int64
-	every(t, 2*time.Second, time.Minute, "find the tap's run "+title, func() (bool, error) {
-		for _, r := range runs(t, m, to) {
-			if r.ID > after && r.Title == title {
-				id = r.ID
-				return true, nil
-			}
-		}
-		return false, nil
-	})
-	return id
-}
-
-// runSucceeded reports whether the tap's run id has finished, failing where
-// it finished other than in success.
-func runSucceeded(t *testing.T, m *mac, to config.Tap, id int64) (bool, error) {
-	t.Helper()
-	out := m.run(t, runner.Command{Name: "gh", Args: []string{"run", "view", strconv.FormatInt(id, 10), "-R", to.Repo, "--json", "status,conclusion"}}).Stdout
-	var state struct {
-		Status     string `json:"status"`
-		Conclusion string `json:"conclusion"`
-	}
-	if err := json.Unmarshal([]byte(out), &state); err != nil {
-		return false, err
-	}
-	switch {
-	case state.Status != "completed":
-		return false, nil
-	case state.Conclusion != "success":
-		return false, fmt.Errorf("the tap's run %d ended in %s: gh run view %d -R %s --log-failed shows why", id, state.Conclusion, id, to.Repo)
-	}
-	return true, nil
 }
 
 func TestSmoke_AppStoreCheckAndBuild(t *testing.T) {

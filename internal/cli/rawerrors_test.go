@@ -112,11 +112,6 @@ func readAsAnAnswer(ran []command, i int) bool {
 		// signs it: a signature that doesn't verify is one to make. Not
 		// Check's, after it.
 		return slices.ContainsFunc(ran[i+1:], signs(argv[len(argv)-1]))
-	case hasPrefix(argv, "gh", "run", "list"), hasPrefix(argv, "gh", "run", "view"):
-		// find's and watch's, once the dispatch went: press asks after the
-		// tap's run again until its wait runs out. Not send's list, before
-		// the dispatch, which notes the runs there already.
-		return slices.ContainsFunc(ran[:i], isDispatch)
 	}
 	return false
 }
@@ -132,11 +127,6 @@ func saidInPresssWordsAlone(argv []string) bool {
 // signs is whether a command signs path.
 func signs(path string) func(command) bool {
 	return func(c command) bool { return hasPrefix(c.argv, "codesign", "--force") && c.argv[len(c.argv)-1] == path }
-}
-
-// isDispatch reports whether c sends the tap its dispatch.
-func isDispatch(c command) bool {
-	return hasPrefix(c.argv, "gh", "api") && strings.HasSuffix(c.argv[2], "/dispatches")
 }
 
 // hasPrefix reports whether argv begins with words.

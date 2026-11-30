@@ -16,6 +16,7 @@ git rev-parse -q --verify refs/tags/v1.2.3
 git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/mint.rb
 git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/mint.rb
+git ls-remote --symref git@github.com:example/homebrew-tap.git HEAD
 git status --porcelain
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3

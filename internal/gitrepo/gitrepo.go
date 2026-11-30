@@ -37,6 +37,10 @@ func command(dir string, args ...string) runner.Command {
 	return runner.Command{Name: "git", Args: args, Dir: dir, Env: []string{"LC_ALL=C"}}
 }
 
+// Command is git run with args in dir as press runs every git, for another
+// repository than the one press runs in: the tap's clone.
+func Command(dir string, args ...string) runner.Command { return command(dir, args...) }
+
 // noRepository is git saying a folder is in no checkout: in no repository,
 // or in a repository's own .git or a bare one. A warning may come first.
 var noRepository = regexp.MustCompile(`(?m)^fatal: (not a git repository|this operation must be run in a work tree)`)

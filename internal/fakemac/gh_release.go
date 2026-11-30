@@ -22,8 +22,6 @@ type Releases struct {
 	// Unfinished are the assets of each tag GitHub lists in the state open,
 	// an upload not finished, by name: any other is uploaded.
 	Unfinished map[string]map[string]bool
-	// Latest is the tag of the release GitHub names the latest, "" for none.
-	Latest string
 }
 
 func newReleases() *Releases {
@@ -54,12 +52,9 @@ func (r *Releases) served(tag string) map[string][]byte {
 	return r.Served[tag]
 }
 
-// Make makes tag's release, with no assets, as mint's publish does, and so
-// the latest: gh names the newest release not flagged a pre-release, and
-// mint flags none, a tag such as v1.3.0-rc.1 among them.
+// Make makes tag's release, with no assets, as mint's publish does.
 func (r *Releases) Make(tag string) {
 	r.Made[tag] = map[string]int64{}
-	r.Latest = tag
 }
 
 // releasesAPI is gh api's path to a release by its tag.
@@ -70,8 +65,6 @@ const releasesAPI = "repos/{owner}/{repo}/releases/tags/"
 func (m *Mac) ghRelease(c runner.Command) runner.Result {
 	r, args := m.Releases, c.Args
 	switch {
-	case slices.Equal(args, []string{"release", "view", "--json", "tagName", "--jq", ".tagName"}):
-		return r.latest()
 	case len(args) == 3 && args[0] == "release" && args[1] == "view":
 		return r.view(args[2])
 	case len(args) >= 4 && args[0] == "release" && args[1] == "upload":
@@ -82,13 +75,6 @@ func (m *Mac) ghRelease(c runner.Command) runner.Result {
 		return r.api(strings.TrimPrefix(args[1], releasesAPI))
 	}
 	return m.unexpected(c)
-}
-
-func (r *Releases) latest() runner.Result {
-	if r.Latest == "" {
-		return failed(1, "release not found")
-	}
-	return ok(r.Latest + "\n")
 }
 
 func (r *Releases) view(tag string) runner.Result {

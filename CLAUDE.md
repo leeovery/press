@@ -54,7 +54,8 @@ slice brings this file up to date as it lands.
   tells mint's bookkeeping from a change. (§9: goes, for the project's own `bookkeeping` list.)
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
   ignored paths, diffs. Every git command runs with `LC_ALL=C`, so press reads git's words
-  in English whatever the user's language; no other tool gets it.
+  in English whatever the user's language; no other tool gets it. `Command` is git as press
+  runs it, for another repository: the tap's clone.
 - `internal/work`: a project's work folder, its lock and `state.json`, written byte for byte as
   the Python press wrote it; keeping and pruning.
 - `internal/keychain`: the signing keychain: unlocking it, the search list, the one identity of a
@@ -79,24 +80,31 @@ slice brings this file up to date as it lands.
   binary's build info, whether this Mac is Apple silicon, and running a binary built for this
   Mac's chip for its version: no Rosetta needed.
 - `internal/archive`: making the tar.gz and zip archives, reproducibly, and unpacking them.
-- `internal/release`: Developer ID upload: fits, rebuild, upload, telling the tap. (§9: the
-  `github-release` and `tap` blocks; the tap pushed, never dispatched.)
-- `internal/tap`: rendering templates, patching schema 1 tap files, the payload. (§9: the
-  payload goes.)
-- `internal/github`: gh: releases, assets, latest, dispatches, runs, repo contents. (§9: releases
-  and assets alone, on the repository `origin` names.)
+- `internal/release`: Developer ID upload: fits, rebuild, upload, and telling the tap, its
+  formula or cask pushed through `internal/taprepo`, never dispatched; the version the tap's
+  file holds, never GitHub's latest release, keeps it from going back. (§9: the
+  `github-release` and `tap` blocks.)
+- `internal/tap`: rendering templates, patching schema 1 tap files, the checks Homebrew needs of
+  a tap's file, and the version one holds.
+- `internal/github`: gh: the project's releases and their assets. (§9: on the repository
+  `origin` names.)
 - `internal/process`: each block's route, its chain's order and its needs, as data; `Resolve`,
   a project's process from `processes.toml` or its own `[workflows]`, checked by §9.3's order
   rules; the build workflow. Nothing calls it until `press run` (BB5).
-- (§9, to come) `internal/taprepo`: press's own clone of the tap, its push and bounded retry.
+- `internal/taprepo`: press's own clone of a tap, `<cache>/taps/<name>`, never the user's
+  checkout: held with a lock; cloned where there's none, then fetched, reset and cleaned to the
+  tap's default branch before each use, a damaged one deleted and cloned again; the file
+  written whole, committed and pushed as the user's own git commits and pushes, a push the tap
+  rejects as behind redone from its fresh tip, 5 tries in all, never merged or forced; a dry
+  run's diff.
 - `internal/appstore`: the App Store steps and upload.
 - `internal/xcode`: xcodebuild: the build settings, archive and export, an archive's `Info.plist`
   and the platform its app is built for, and what xcodebuild's failures mean.
 - `internal/asc`: App Store Connect's API, in-process: the token, apps, builds and uploads, Apple's
   upload states and the ranking a wait reads them by; `internal/asc/asctest` is its fake for tests.
 - `internal/fakemac`: a stateful simulated Mac for the pipeline's tests, and for tests alone: a
-  `runner.Withholder` and `runner.Finder` with a repository, a keychain and what codesign sealed,
-  each program in a file of its own.
+  `runner.Withholder` and `runner.Finder` with a repository, a tap, a keychain and what codesign
+  sealed, each program in a file of its own.
 - `internal/smoke`: the real-tools smoke test, built under the tag `smoke` and run by `scripts/smoke`:
   it builds press, releases a fixture with the real tools, and checks what it made with Apple's
   own. Its helpers are unit tested without the tag. `scripts/smoke --clean` clears what an
@@ -140,8 +148,7 @@ slice brings this file up to date as it lands.
   `password_variable` is read, every command runs through the runner's `Withhold(name)`, so no
   child, nor the build scripts Xcode logs, inherits it. A runner that isn't a
   `runner.Withholder` is refused before any command runs.
-- **A wait with an exit kind of its own** (Apple's notarising or processing, the tap's run: exit 4;
-  §9 drops the tap's run, as the tap block pushes within the run)
+- **A wait with an exit kind of its own** (Apple's notarising or processing: exit 4)
   counts its own time and fails with `failure.Waitingf`. It is never a context deadline passed
   through `Must`: that reads as the run's interrupt, or the command's failure, and loses exit 4.
 - **HTTP is in-process,** through the `*http.Client` main builds from a clone of
