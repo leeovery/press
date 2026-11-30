@@ -14,6 +14,7 @@ git rev-parse -q --verify 'HEAD^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:Spaceman.xcodeproj/project.pbxproj
 git rev-parse HEAD
 git rev-parse -q --verify refs/tags/v1.2.3
+git remote get-url origin
 git rev-parse -q --verify 'aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa^{commit}'
 git rev-parse -q --verify aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/spaceman.rb
 git show aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa:packaging/homebrew/spaceman.rb

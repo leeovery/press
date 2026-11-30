@@ -80,7 +80,7 @@ func checkPasses(t *testing.T, m *mac, env []string) {
 	if !res.OK() {
 		t.Fatalf("press check %s exited %d, want 0", version, res.Code)
 	}
-	for _, label := range []string{"signing keychain", "Developer ID", "codesign", "notarytool", "config", "checkout", "tap"} {
+	for _, label := range []string{"signing keychain", "Developer ID", "codesign", "notarytool", "config", "process", "checkout", "github", "tap"} {
 		if !strings.Contains(res.Both(), label) {
 			t.Errorf("press check %s says nothing of %s", version, label)
 		}
@@ -338,24 +338,24 @@ func TestSmoke_DevSigningWorksOfflineOnEveryPart(t *testing.T) {
 	eachPartSigned(t, m, parts, codesign.TimestampNone)
 }
 
-func TestSmoke_UploadDryRunDiffsTheTapsFormula(t *testing.T) {
+func TestSmoke_PublishDryRunDiffsTheTapsFormula(t *testing.T) {
 	m := realMac(t)
 	kept := m.kept(t)
 	tip := m.tapTip(t, m.tap)
 
-	res := m.pressOK(t, m.fixture, "upload", version, "--dry-run")
+	res := m.pressOK(t, m.fixture, "run", "publish", version, "--dry-run")
 
 	for _, name := range []string{armArchive, intelArchive, sumsFile} {
 		if !strings.Contains(res.Both(), name) {
-			t.Errorf("press upload %s --dry-run says nothing of %s", version, name)
+			t.Errorf("press run publish %s --dry-run says nothing of %s", version, name)
 		}
 	}
 	formula := shownFormula(t, res, m.tap, formulaFile)
 	if want := filledFormula(t, m, kept); formula != want {
-		t.Errorf("press upload --dry-run shows the formula\n%s\nwant it filled from the kept sums, as\n%s", formula, want)
+		t.Errorf("press run publish --dry-run shows the formula\n%s\nwant it filled from the kept sums, as\n%s", formula, want)
 	}
 	if got := m.tapTip(t, m.tap); got != tip {
-		t.Errorf("press upload --dry-run moved the tap from %s to %s, and a dry run pushes nothing", tip, got)
+		t.Errorf("press run publish --dry-run moved the tap from %s to %s, and a dry run pushes nothing", tip, got)
 	}
 	rb := filepath.Join(m.scratch(t), "smoke.rb")
 	if err := os.WriteFile(rb, []byte(formula), 0o600); err != nil {
@@ -364,7 +364,7 @@ func TestSmoke_UploadDryRunDiffsTheTapsFormula(t *testing.T) {
 	m.run(t, runner.Command{Name: "ruby", Args: []string{"-c", rb}})
 }
 
-// shownFormula is the formula a dry run of press upload showed it would
+// shownFormula is the formula a dry run of the tap block showed it would
 // add to the tap at url, at path: the file its diff adds.
 func shownFormula(t *testing.T, res runner.Result, url, path string) string {
 	t.Helper()
@@ -375,7 +375,7 @@ func shownFormula(t *testing.T, res runner.Result, url, path string) string {
 	}
 	formula, err := smoke.Added(diff)
 	if err != nil {
-		t.Fatalf("press upload --dry-run showed\n%s\n%v", diff, err)
+		t.Fatalf("the tap block's dry run showed\n%s\n%v", diff, err)
 	}
 	return formula
 }

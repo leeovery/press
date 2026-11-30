@@ -3,17 +3,17 @@
 Guidance for Claude Code working in this repository.
 
 press builds, signs, notarises and ships a project's release on a Mac. A project says what it
-builds and ships in `.press.toml`; `account.toml` and `machine.toml`, in `~/.config/press` or the
-folder `PRESS_CONFIG_DIR` names, say whose Apple and GitHub accounts it releases for and how this
-Mac signs.
+builds and ships in `.press.toml`; `account.toml`, `machine.toml` and `processes.toml`, in
+`~/.config/press` or the folder `PRESS_CONFIG_DIR` names, say whose Apple and GitHub accounts it
+releases for, how this Mac signs, and the processes projects take.
 
-press is becoming building blocks (`DESIGN.md` decision 11, `docs/phase-2-plan.md` §9): each
-block a command, a project's process an ordered list of them in config (`processes.toml`, or the
-project's own lists), run by `press run <workflow> <version>`. Press holds no process of its own,
-knows no release tool and reads no `MINT_*` variable; a release tool's hook passes the version,
-as `press run prepare "$MINT_NEW_VERSION"`. Until slices BB1 to BB5 land, the code is as this
-file describes it, with `prepare` and `upload`; lines marked (§9) say what changes, and each
-slice brings this file up to date as it lands.
+press is building blocks (`DESIGN.md` decision 11, `docs/phase-2-plan.md` §9): each block a
+command (`build`, `sign`, `notarise`, `staple`, `verify`, `package`, `sum`, `keep`, `archive`,
+`github-release`, `tap`, `testflight`), a project's process its workflows, each an ordered list
+of blocks in config (`processes.toml`, or the project's own `[workflows]`), run by `press run
+<workflow> <version>`. Press holds no process of its own, knows no release tool and reads no
+`MINT_*` variable; a release tool's hook passes the version, as `press run prepare
+"$MINT_NEW_VERSION"`. A schema 1 `.press.toml` has no process: its blocks run alone.
 
 - `DESIGN.md` holds the decisions; `docs/phase-2-plan.md` is the build plan the Go press follows,
   slice by slice. Where this file and the plan differ, this file says why.
@@ -53,7 +53,7 @@ slice brings this file up to date as it lands.
   pattern, which sets or blanks the version on the lines it matches; plain and marketing
   versions; build numbers.
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
-  ignored paths, diffs; the project's `bookkeeping` (§9.5), which the clean check leaves out
+  ignored paths, diffs, the remote `origin`; the project's `bookkeeping` (§9.5), which the clean check leaves out
   (`LeaveOut`) and a tag may change since a build it reuses (`Beyond`). Every git command runs
   with `LC_ALL=C`, so press reads git's words in English whatever the user's language; no
   other tool gets it. `Command` is git as press runs it, for another repository: the tap's
@@ -63,11 +63,14 @@ slice brings this file up to date as it lands.
 - `internal/keychain`: the signing keychain: unlocking it, the search list, the one identity of a
   kind and its team, the trial signing.
 - `internal/bundle`: app bundles: `Info.plist` values, identifier and version checks.
-- `internal/job`: `Job`, everything a step is handed, and `Memo`, which reads a folder's build
-  settings once a run.
-- `internal/pipeline`: the step and check tables; `Check`, `Prepare`, a step alone and `Upload`;
+- `internal/job`: `Job`, everything a block is handed, among it the project's process, the
+  command run, which a fix names (`Said`, `Builds`), and the release `github-release` published,
+  which `tap` fills its file with (`Published`); `Memo`, which reads a folder's build settings
+  once a run.
+- `internal/pipeline`: the block table (`Steps`), each block's run and whether it holds the work
+  folder; `Run` of a workflow, a block alone (`Alone`) and `Check`, whose items follow the blocks
+  (`Checks` of a `Scope`); a rebuild of a tag, the process's build workflow on the tag's config;
   the worktree a build runs in, of the one commit whose config it read, and the files it's given.
-  (§9: the block table, `Run` of a workflow, a block alone, and check items by block.)
 - `internal/devid`: the Developer ID steps. Of a project's binaries, only the Mac's built for
   this Mac's chip is run for its version, which proves that binary's version stamp alone. Every
   other isn't run: a Mac binary is checked by its chip, and a go binary by its build info too,
@@ -82,17 +85,19 @@ slice brings this file up to date as it lands.
   binary's build info, whether this Mac is Apple silicon, and running a binary built for this
   Mac's chip for its version: no Rosetta needed.
 - `internal/archive`: making the tar.gz and zip archives, reproducibly, and unpacking them.
-- `internal/release`: Developer ID upload: fits, rebuild, upload, and telling the tap, its
-  formula or cask pushed through `internal/taprepo`, never dispatched; the version the tap's
-  file holds, never GitHub's latest release, keeps it from going back. (§9: the
-  `github-release` and `tap` blocks.)
+- `internal/release`: the `github-release` block (`Upload`): fits, rebuild, upload to the
+  repository `origin` names, never replacing a published file, handing what it published on in
+  the job; and the `tap` block (`Tap`): the sums `github-release` published, else, alone,
+  those of what the tag's GitHub release serves, its formula or cask pushed through
+  `internal/taprepo`, never dispatched; the version the tap's file holds, never GitHub's latest
+  release, keeps it from going back.
 - `internal/tap`: rendering templates, patching schema 1 tap files, the checks Homebrew needs of
   a tap's file, and the version one holds.
-- `internal/github`: gh: the project's releases and their assets. (§9: on the repository
-  `origin` names.)
+- `internal/github`: gh: the project's releases and their assets, on the repository `origin`
+  names (`RepoOf`), which every call gives gh with `-R`.
 - `internal/process`: each block's route, its chain's order and its needs, as data; `Resolve`,
   a project's process from `processes.toml` or its own `[workflows]`, checked by §9.3's order
-  rules; the build workflow. Nothing calls it until `press run` (BB5).
+  rules; the build workflow.
 - `internal/taprepo`: press's own clone of a tap, `<cache>/taps/<name>` (`config.TapsFolder`),
   never the user's checkout: held with a lock; cloned where there's none, then fetched, reset
   and cleaned to the tap's default branch before each use, a damaged one deleted and cloned
@@ -104,7 +109,7 @@ slice brings this file up to date as it lands.
   that runs press hands on of its own repository, as `GIT_DIR`, `GIT_REFERENCE_BACKEND` or a
   commit date, nor any git adds later. What git or ssh would have asked on a terminal, a
   credential or whether to trust a host, fails, saying so and how to answer it.
-- `internal/appstore`: the App Store steps and upload.
+- `internal/appstore`: the App Store blocks: `archive`, its `keep`, and `testflight`.
 - `internal/xcode`: xcodebuild: the build settings, archive and export, an archive's `Info.plist`
   and the platform its app is built for, and what xcodebuild's failures mean.
 - `internal/asc`: App Store Connect's API, in-process: the token, apps, builds and uploads, Apple's

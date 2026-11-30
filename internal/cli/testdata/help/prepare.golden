@@ -1,6 +1,0 @@
-Usage: press prepare [<version> [<ref>]]
-
-Runs check, quietly, then build, then every step of the project's pipeline,
-then keep. A ref comes only after a version.
-
-mint runs it in pre_tag, before the tag.

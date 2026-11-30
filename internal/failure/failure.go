@@ -23,8 +23,8 @@ const (
 	KindUsage
 	// KindConfig is a config file missing, unreadable or invalid.
 	KindConfig
-	// KindWaiting is Apple, or the tap's run, not finished within press's
-	// wait: the same command run again picks it up.
+	// KindWaiting is Apple not finished within press's wait: the same
+	// command run again picks it up.
 	KindWaiting
 	// KindInterrupted is a run stopped by Ctrl-C or SIGTERM.
 	KindInterrupted
@@ -84,6 +84,12 @@ func Failf(format string, args ...any) error {
 	return newf(KindFailed, format, args...)
 }
 
+// Usage is a command line press can't read, saying what's wrong with it,
+// and the fix.
+func Usage(what, fix string) error {
+	return &Error{Kind: KindUsage, What: what, Fix: fix}
+}
+
 // Usagef is a command line press can't read, worded as fmt.Errorf words it.
 func Usagef(format string, args ...any) error {
 	return newf(KindUsage, format, args...)
@@ -95,9 +101,9 @@ func Configf(file, format string, args ...any) error {
 	return newf(KindConfig, "%s: "+format, append([]any{file}, args...)...)
 }
 
-// Waitingf is a wait that ran out before Apple, or the tap's run, finished,
-// worded as fmt.Errorf words it, with fix, how to pick it up again: such a
-// wait counts its own time, as a context deadline reads as an interrupt.
+// Waitingf is a wait that ran out before Apple finished, worded as
+// fmt.Errorf words it, with fix, how to pick it up again: such a wait counts
+// its own time, as a context deadline reads as an interrupt.
 func Waitingf(fix, format string, args ...any) error {
 	e := newf(KindWaiting, format, args...)
 	e.Fix = fix

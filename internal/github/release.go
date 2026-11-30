@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json/v2"
 	"fmt"
+	"net/url"
 	"strings"
 
 	"github.com/leeovery/press/internal/failure"
@@ -14,7 +15,7 @@ import (
 // view it is none, as the Python press had it, and what gh said is in the
 // log. A gh that runs out of time has found nothing either way, so fails.
 func (c Client) ReleaseExists(ctx context.Context, tag string) (bool, error) {
-	res := c.R.Run(ctx, c.ask("release", "view", tag))
+	res := c.R.Run(ctx, c.ask("release", "view", "-R", c.Repo, tag))
 	if err := ctx.Err(); err != nil {
 		return false, fmt.Errorf("find the GitHub release %s: %w", tag, err)
 	}
@@ -27,7 +28,7 @@ func (c Client) ReleaseExists(ctx context.Context, tag string) (bool, error) {
 // Upload uploads files to tag's release. It replaces none: gh refuses a
 // name the release lists already.
 func (c Client) Upload(ctx context.Context, tag string, files []string) error {
-	args := append([]string{"release", "upload", tag}, files...)
+	args := append([]string{"release", "upload", "-R", c.Repo, tag}, files...)
 	_, err := runner.Must(ctx, c.R, c.gh(args...), "gh couldn't upload to "+tag)
 	return err
 }
@@ -37,7 +38,7 @@ func (c Client) Upload(ctx context.Context, tag string, files []string) error {
 // filepath.Match matches one, so the name goes with its glob characters
 // escaped, and matches itself alone.
 func (c Client) Download(ctx context.Context, tag, name, path string) error {
-	_, err := runner.Must(ctx, c.R, c.gh("release", "download", tag, "--pattern", literalGlob(name), "--output", path), "gh couldn't download "+name+" from "+tag)
+	_, err := runner.Must(ctx, c.R, c.gh("release", "download", "-R", c.Repo, tag, "--pattern", literalGlob(name), "--output", path), "gh couldn't download "+name+" from "+tag)
 	return err
 }
 
@@ -64,10 +65,11 @@ type Asset struct {
 // state is an upload not finished.
 func (a Asset) Uploaded() bool { return a.State == "uploaded" }
 
-// Assets are the assets tag's release lists, by name.
+// Assets are the assets tag's release lists, by name. The tag is one
+// segment of the path asked, so a / in it is escaped.
 func (c Client) Assets(ctx context.Context, tag string) (map[string]Asset, error) {
 	why := "gh can't read the release " + tag
-	res, err := runner.Must(ctx, c.R, c.ask("api", "repos/{owner}/{repo}/releases/tags/"+tag), why)
+	res, err := runner.Must(ctx, c.R, c.ask("api", "repos/"+c.Repo+"/releases/tags/"+url.PathEscape(tag)), why)
 	if err != nil {
 		return nil, err
 	}

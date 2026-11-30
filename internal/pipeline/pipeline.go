@@ -1,7 +1,8 @@
-// Package pipeline is a project's pipeline as data: the steps of its route
-// and the items press check checks, and the verbs that run them, check,
-// prepare, a step alone and upload, each holding the work folder while it
-// changes it.
+// Package pipeline runs a project's blocks: the block table, each block's
+// run and whether it holds the work folder, and the check items each block
+// needs; press run of a workflow of the project's process, a block alone,
+// and press check, each holding the work folder while it changes it. A
+// rebuild of a tag runs its process's build workflow.
 package pipeline
 
 import (
@@ -11,64 +12,41 @@ import (
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/devid"
 	"github.com/leeovery/press/internal/job"
+	"github.com/leeovery/press/internal/release"
 )
 
-// Verb is a step's verb, as press's command line names it.
-type Verb string
-
-// The verbs a step can be.
-const (
-	VerbBuild    Verb = "build"
-	VerbSign     Verb = "sign"
-	VerbNotarise Verb = "notarise"
-	VerbStaple   Verb = "staple"
-	VerbVerify   Verb = "verify"
-	VerbPackage  Verb = "package"
-	VerbSum      Verb = "sum"
-	VerbKeep     Verb = "keep"
-)
-
-// Step is one step of a pipeline: its verb, what it does, whether run alone
-// it needs the check items first, and what runs it.
+// Step is a block as press runs it: what runs it, and whether it holds the
+// work folder while it runs. A block that publishes holds none: what builds
+// a tag again holds it itself.
 type Step struct {
-	Verb           Verb
-	Does           string
-	NeedsPreflight func(config.Project) bool
-	Run            job.StepFunc
+	Block config.Block
+	Run   job.StepFunc
+	Holds bool
 }
 
-// Plan is the steps of p's route, in the order prepare runs them.
-func Plan(p config.Project) []Step {
-	if p.Route() == config.RouteAppStore {
-		return appStoreSteps()
-	}
-	return developerIDSteps()
-}
-
-func developerIDSteps() []Step {
+// Steps are the blocks press has, github-release and testflight building a
+// tag again with rebuild where what's kept doesn't fit it.
+func Steps(rebuild job.StepFunc) []Step {
 	return []Step{
-		{Verb: VerbBuild, Does: "build each app and binary in a worktree of the commit", NeedsPreflight: hasEmbedded, Run: inTree(buildDeveloperID)},
-		{Verb: VerbSign, Does: "sign each app inside out, then each Mac binary", NeedsPreflight: never, Run: devid.Sign},
-		{Verb: VerbNotarise, Does: "send what ships to Apple's notary service and wait for its verdict", NeedsPreflight: never, Run: devid.Notarise},
-		{Verb: VerbStaple, Does: "staple Apple's ticket to each app that ships", NeedsPreflight: never, Run: devid.Staple},
-		{Verb: VerbVerify, Does: "check signatures, versions, tickets and Gatekeeper", NeedsPreflight: never, Run: verifyBuilt},
-		{Verb: VerbPackage, Does: "make the archives and check them unpacked", NeedsPreflight: never, Run: packageArchives},
-		{Verb: VerbSum, Does: "write the SHA-256 sums", NeedsPreflight: never, Run: devid.Sum},
-		{Verb: VerbKeep, Does: "keep the release with its commit, pruning old ones", NeedsPreflight: never, Run: devid.Keep},
+		{Block: config.BlockBuild, Run: inTree(buildDeveloperID), Holds: true},
+		{Block: config.BlockSign, Run: devid.Sign, Holds: true},
+		{Block: config.BlockNotarise, Run: devid.Notarise, Holds: true},
+		{Block: config.BlockStaple, Run: devid.Staple, Holds: true},
+		{Block: config.BlockVerify, Run: verifyBuilt, Holds: true},
+		{Block: config.BlockPackage, Run: packageArchives, Holds: true},
+		{Block: config.BlockSum, Run: devid.Sum, Holds: true},
+		{Block: config.BlockKeep, Run: keep, Holds: true},
+		{Block: config.BlockArchive, Run: inTree(appstore.Build), Holds: true},
+		{Block: config.BlockGitHubRelease, Run: func(ctx context.Context, j *job.Job) error { return release.Upload(ctx, j, rebuild) }},
+		{Block: config.BlockTap, Run: release.Tap},
+		{Block: config.BlockTestFlight, Run: func(ctx context.Context, j *job.Job) error { return appstore.Upload(ctx, j, rebuild) }},
 	}
 }
 
-func appStoreSteps() []Step {
-	return []Step{
-		{Verb: VerbBuild, Does: "archive in a worktree of the commit, signed from the signing keychain, and export an .ipa", NeedsPreflight: always, Run: inTree(appstore.Build)},
-		{Verb: VerbKeep, Does: "keep the archive and the .ipa with their commit", NeedsPreflight: never, Run: appstore.Keep},
-	}
-}
-
-// folderSteps are the steps that, given a folder, sign or verify the parts
+// folderSteps are the blocks that, given a folder, sign or verify the parts
 // found there in place of what's built.
-func folderSteps() map[Verb]job.StepFunc {
-	return map[Verb]job.StepFunc{VerbSign: devid.SignFolder, VerbVerify: devid.VerifyFolder}
+func folderSteps() map[config.Block]job.StepFunc {
+	return map[config.Block]job.StepFunc{config.BlockSign: devid.SignFolder, config.BlockVerify: devid.VerifyFolder}
 }
 
 func buildDeveloperID(ctx context.Context, j *job.Job) error {
@@ -87,10 +65,41 @@ func verifyArchive(ctx context.Context, j *job.Job, unpacked string, a config.Ar
 	return devid.VerifyArchive(ctx, j, unpacked, a, devid.CheckBinary)
 }
 
-// hasEmbedded is a project with an app that ships in its binaries, which
-// the build signs, so needs the keychain checked first.
-func hasEmbedded(p config.Project) bool { return len(p.Embedded()) > 0 }
+// keep keeps what's built by its route's rule: an App Store project's
+// archive and .ipa, any other's archives and sums.
+func keep(ctx context.Context, j *job.Job) error {
+	if j.Project.Route() == config.RouteAppStore {
+		return appstore.Keep(ctx, j)
+	}
+	return devid.Keep(ctx, j)
+}
 
-func always(config.Project) bool { return true }
-
-func never(config.Project) bool { return false }
+// tools are the programs block runs for p, which must be on the PATH.
+func tools(b config.Block, p config.Project) []string {
+	switch b {
+	case config.BlockBuild:
+		switch {
+		case p.Binary == nil:
+		case p.Binary.Kind == config.BinaryKindGo:
+			return []string{"go"}
+		default:
+			return []string{"lipo"}
+		}
+	case config.BlockSign:
+		return []string{"codesign", "security"}
+	case config.BlockNotarise, config.BlockStaple:
+		return []string{"xcrun"}
+	case config.BlockVerify:
+		return []string{"codesign", "xcrun", "spctl", "xattr", "ditto"}
+	case config.BlockPackage:
+		return []string{"tar", "ditto", "plutil"}
+	case config.BlockGitHubRelease, config.BlockTap:
+		return []string{"gh"}
+	case config.BlockArchive:
+		return []string{"xcodebuild", "xcrun", "security", "codesign", "plutil"}
+	case config.BlockTestFlight:
+		return []string{"xcodebuild", "plutil"}
+	case config.BlockSum, config.BlockKeep:
+	}
+	return nil
+}

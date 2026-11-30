@@ -1,0 +1,9 @@
+Usage: press github-release <version> [--dry-run]
+
+The github-release block alone: uploads the kept release's archives and sums
+to its tag's GitHub release, in the repository the git remote origin names,
+building the tag again where what's kept doesn't fit it. It never replaces a
+file the release has.
+
+Flags:
+  --dry-run   say what would go up or be built again, and send nothing

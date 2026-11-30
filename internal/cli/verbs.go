@@ -19,16 +19,20 @@ import (
 
 // Call is what a verb is asked to do, read from its command line.
 type Call struct {
-	// Version is the version given, "" for none: check, build, prepare and
-	// upload take one.
+	// Workflow is the workflow of the project's process press run runs.
+	Workflow string
+	// Version is the version given, "" for none: check, run, build,
+	// archive, github-release, tap and testflight take one.
 	Version string
-	// Ref is the ref to build, given after a version: build and prepare.
+	// Ref is the ref to build, given after a version: run, build and
+	// archive.
 	Ref string
 	// Folder is the folder whose parts to sign or check: sign and verify.
 	Folder string
 	// Dev is --dev: no secure timestamp, ticket or Gatekeeper.
 	Dev bool
-	// DryRun is --dry-run: say what upload would do, and send nothing.
+	// DryRun is --dry-run: say what each publishing block would do, and
+	// send nothing.
 	DryRun bool
 }
 
@@ -37,6 +41,7 @@ type Call struct {
 //nolint:interfacebloat // one method a verb, so an implementation missing one doesn't compile
 type Verbs interface {
 	Check(ctx context.Context, call Call) error
+	Run(ctx context.Context, call Call) error
 	Build(ctx context.Context, call Call) error
 	Sign(ctx context.Context, call Call) error
 	Notarise(ctx context.Context, call Call) error
@@ -45,8 +50,10 @@ type Verbs interface {
 	Package(ctx context.Context, call Call) error
 	Sum(ctx context.Context, call Call) error
 	Keep(ctx context.Context, call Call) error
-	Prepare(ctx context.Context, call Call) error
-	Upload(ctx context.Context, call Call) error
+	Archive(ctx context.Context, call Call) error
+	GitHubRelease(ctx context.Context, call Call) error
+	Tap(ctx context.Context, call Call) error
+	TestFlight(ctx context.Context, call Call) error
 }
 
 // verbs does each verb through the pipeline, for the process p, its run
@@ -57,51 +64,83 @@ type verbs struct {
 }
 
 func (v verbs) Check(ctx context.Context, call Call) error {
-	return v.do(ctx, call, pipeline.Check)
+	return v.do(ctx, call, v.withProcesses(pipeline.Check))
+}
+
+func (v verbs) Run(ctx context.Context, call Call) error {
+	return v.do(ctx, call, v.withProcesses(func(ctx context.Context, j *job.Job) error { return pipeline.Run(ctx, j, call.Workflow) }))
 }
 
 func (v verbs) Build(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, pipeline.VerbBuild)
+	return v.alone(ctx, call, config.BlockBuild)
 }
 
 func (v verbs) Sign(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, pipeline.VerbSign)
+	return v.alone(ctx, call, config.BlockSign)
 }
 
 func (v verbs) Notarise(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, pipeline.VerbNotarise)
+	return v.alone(ctx, call, config.BlockNotarise)
 }
 
 func (v verbs) Staple(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, pipeline.VerbStaple)
+	return v.alone(ctx, call, config.BlockStaple)
 }
 
 func (v verbs) Verify(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, pipeline.VerbVerify)
+	return v.alone(ctx, call, config.BlockVerify)
 }
 
 func (v verbs) Package(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, pipeline.VerbPackage)
+	return v.alone(ctx, call, config.BlockPackage)
 }
 
 func (v verbs) Sum(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, pipeline.VerbSum)
+	return v.alone(ctx, call, config.BlockSum)
 }
 
 func (v verbs) Keep(ctx context.Context, call Call) error {
-	return v.alone(ctx, call, pipeline.VerbKeep)
+	return v.alone(ctx, call, config.BlockKeep)
 }
 
-func (v verbs) Prepare(ctx context.Context, call Call) error {
-	return v.do(ctx, call, pipeline.Prepare)
+func (v verbs) Archive(ctx context.Context, call Call) error {
+	return v.alone(ctx, call, config.BlockArchive)
 }
 
-func (v verbs) Upload(ctx context.Context, call Call) error {
-	return v.do(ctx, call, pipeline.Upload)
+func (v verbs) GitHubRelease(ctx context.Context, call Call) error {
+	return v.publish(ctx, call, config.BlockGitHubRelease)
 }
 
-func (v verbs) alone(ctx context.Context, call Call, verb pipeline.Verb) error {
-	return v.do(ctx, call, func(ctx context.Context, j *job.Job) error { return pipeline.Alone(ctx, j, verb) })
+func (v verbs) Tap(ctx context.Context, call Call) error {
+	return v.publish(ctx, call, config.BlockTap)
+}
+
+func (v verbs) TestFlight(ctx context.Context, call Call) error {
+	return v.publish(ctx, call, config.BlockTestFlight)
+}
+
+func (v verbs) alone(ctx context.Context, call Call, b config.Block) error {
+	return v.do(ctx, call, func(ctx context.Context, j *job.Job) error { return pipeline.Alone(ctx, j, b) })
+}
+
+// publish runs b, a publishing block, alone: its fixes name the process's
+// workflows, and it builds the tag again with its build workflow.
+func (v verbs) publish(ctx context.Context, call Call, b config.Block) error {
+	return v.do(ctx, call, v.withProcesses(func(ctx context.Context, j *job.Job) error { return pipeline.Alone(ctx, j, b) }))
+}
+
+// withProcesses is verb, run with processes.toml read into the job: the
+// verbs that run, check or publish by a process read it, and no other, so
+// a broken one fails none of them.
+func (v verbs) withProcesses(verb job.StepFunc) job.StepFunc {
+	return func(ctx context.Context, j *job.Job) error {
+		ps, err := config.LoadProcesses(config.Dir(v.p.Getenv, v.p.Home))
+		if err != nil {
+			return err
+		}
+		j.Processes = ps
+		return verb(ctx, j)
+	}
 }
 
 // do runs verb on the job call asks for.
@@ -113,9 +152,10 @@ func (v verbs) do(ctx context.Context, call Call, verb job.StepFunc) error {
 	return verb(ctx, j)
 }
 
-// job is everything a verb hands its steps: the account and the Mac's
+// job is everything a verb hands its steps: the account's and the Mac's
 // configs, the repository press runs in, if any, and a runner that logs
-// each command and withholds the signing keychain's password from them all.
+// each command and withholds the signing keychain's password from them
+// all.
 func (v verbs) job(ctx context.Context, call Call) (*job.Job, error) {
 	p := v.p
 	dir := config.Dir(p.Getenv, p.Home)

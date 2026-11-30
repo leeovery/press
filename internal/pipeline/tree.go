@@ -132,6 +132,9 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 		return "", err
 	}
 	stands := "clean at " + gitrepo.Short(head)
+	if len(j.Project.Bookkeeping) > 0 {
+		stands += ", but for the bookkeeping"
+	}
 	tagged, err := j.Tagged(ctx)
 	switch {
 	case err != nil:
@@ -143,7 +146,7 @@ func checkCheckout(ctx context.Context, j *job.Job) (string, error) {
 	case !appStore:
 		return "", failure.Fail(
 			j.Tag+" is tagged already, so HEAD isn't what's to be tagged",
-			"build the tag, as press prepare "+j.Version+" "+j.Tag,
+			"build the tag: "+j.Builds(j.Version, j.Tag)+" builds it",
 		)
 	}
 	at, err := j.Repo.Commit(ctx, j.Tag)

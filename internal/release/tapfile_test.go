@@ -144,6 +144,22 @@ func TestCheckTap_Refusals(t *testing.T) {
 	}
 }
 
+func TestCheckTap_APrereleaseAsksNothingOfTheTap(t *testing.T) {
+	t.Parallel()
+	r := checked(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
+	r.j.Version, r.j.Account.Tap = "1.2.3-rc.1", nil
+
+	found, err := release.CheckTap(t.Context(), r.j)
+
+	want := []job.Finding{{Label: "tap", Text: "not told of 1.2.3-rc.1, a pre-release"}}
+	if err != nil || !slices.Equal(found, want) {
+		t.Errorf("CheckTap() of a pre-release, with no [tap] = %v, %v; want %v", found, err, want)
+	}
+	if got := r.m.Commands(); len(got) != 0 {
+		t.Errorf("CheckTap() of a pre-release ran %d commands, want none", len(got))
+	}
+}
+
 func TestCheckTap_NeedsTheAccountsTap(t *testing.T) {
 	t.Parallel()
 	r := checked(t, kit2, map[string]string{kitTemplatePath: kitTemplate})

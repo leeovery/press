@@ -24,8 +24,9 @@ const (
 	processPause = 30 * time.Second
 )
 
-// Upload uploads the kept build of j's release to App Store Connect, for
-// TestFlight, then waits on Apple's processing of it. Where what's kept
+// Upload is the testflight block: it uploads the kept build of j's release
+// to App Store Connect, for TestFlight, then waits on Apple's processing of
+// it. Where what's kept
 // doesn't fit a schema 2 release's tag, rebuild builds the tag again in a
 // worktree first; a schema 1 release's is refused, as it's archived from a
 // checkout of its tag. A build Apple has already is waited on, never sent
@@ -62,20 +63,12 @@ func Upload(ctx context.Context, j *job.Job, rebuild job.StepFunc) error {
 // buildAgain builds j's release again with rebuild where what's kept
 // doesn't fit it, as why says, and reports whether it built it: a dry run
 // says it would, and builds nothing. Only a schema 2 release whose tag is
-// made can be built again here.
+// made, and whose process has a build workflow, can be built again here.
 func buildAgain(ctx context.Context, j *job.Job, why string, rebuild job.StepFunc) (bool, error) {
-	tagged, err := j.Tagged(ctx)
-	switch {
-	case err != nil:
+	if err := ensureRebuildable(ctx, j, why); err != nil {
 		return false, err
-	case !tagged:
-		return false, failure.Fail("nothing kept to upload, as "+why, prepareCommand(j)+" builds it")
-	case j.Project.BuildInCheckout:
-		return false, failure.Fail(
-			fmt.Sprintf("nothing kept fits %s, as %s: a schema 1 App Store project is archived from the checkout", j.Tag, why),
-			fmt.Sprintf("check out %s, then %s builds it and %s uploads it", j.Tag, prepareCommand(j), uploadCommand(j)),
-		)
-	case j.DryRun:
+	}
+	if j.DryRun {
 		j.Log.Sayf("Nothing kept fits %s, as %s: press would build %s again in a worktree, then upload it.", j.Tag, why, j.Tag)
 		return false, nil
 	}
@@ -88,39 +81,44 @@ func buildAgain(ctx context.Context, j *job.Job, why string, rebuild job.StepFun
 		return false, err
 	}
 	if again != "" {
-		return false, failure.Fail(fmt.Sprintf("what press built again of %s doesn't fit it either, as %s", j.Tag, again), "")
+		return false, failure.Fail(fmt.Sprintf("what press built again of %s doesn't fit it either, as %s", j.Tag, again), j.TagMoved())
 	}
 	return true, nil
 }
 
-// sayUnbuilt says, for a dry run, what upload would send once it's built
-// the release again, and that it would wait on it.
+// ensureRebuildable refuses building j's release again, as why says what's
+// kept doesn't fit it, where it can't be: its tag isn't made, it's a schema
+// 1 App Store project's, archived from the checkout, or its process has no
+// build workflow.
+func ensureRebuildable(ctx context.Context, j *job.Job, why string) error {
+	tagged, err := j.Tagged(ctx)
+	switch {
+	case err != nil:
+		return err
+	case !tagged:
+		return failure.Fail("nothing kept to upload, as "+why, j.Builds(j.Version)+" builds it")
+	case j.Project.BuildInCheckout:
+		return failure.Fail(
+			fmt.Sprintf("nothing kept fits %s, as %s: a schema 1 App Store project is archived from the checkout", j.Tag, why),
+			fmt.Sprintf("check out %s, then %s builds it and %s uploads it", j.Tag, j.Builds(j.Version), j.Said(j.Version)),
+		)
+	}
+	_, err = j.BuildWorkflow()
+	return err
+}
+
+// sayUnbuilt says, for a dry run, what testflight would send once it's
+// built the release again, and that it would wait on it.
 func sayUnbuilt(j *job.Job) {
 	archive := archivePath(j.Work.Kept(j.Version), j.Project)
 	j.Log.Sayf("Would upload %s %s once it's built, from %s, to App Store Connect, with xcodebuild -exportArchive and these ExportOptions: %s", j.Project.Name, j.Version, archive, uploadOptions(j))
 	sayWouldWait(j)
 }
 
-// sayWouldWait says, for a dry run, that upload would wait on Apple's
+// sayWouldWait says, for a dry run, that testflight would wait on Apple's
 // processing.
 func sayWouldWait(j *job.Job) {
 	j.Log.Sayf("Would wait up to %s on Apple's processing of it.", format.Minutes(processWait))
-}
-
-// prepareCommand is the command that builds j's release.
-func prepareCommand(j *job.Job) string {
-	if j.Tag == "" {
-		return "press prepare"
-	}
-	return "press prepare " + j.Version
-}
-
-// uploadCommand is the command that uploads j's release.
-func uploadCommand(j *job.Job) string {
-	if j.Tag == "" {
-		return "press upload"
-	}
-	return "press upload " + j.Version
 }
 
 // uploadOptions are the ExportOptions that upload j's release.
@@ -204,11 +202,11 @@ func renumbering(ctx context.Context, j *job.Job) (string, error) {
 	case err != nil:
 		return "", err
 	case !tagged:
-		return prepareCommand(j) + " archives it again under a new build number, then " + uploadCommand(j) + " sends it", nil
+		return j.Builds(j.Version) + " archives it again under a new build number, then " + j.Said(j.Version) + " sends it", nil
 	case j.Project.BuildInCheckout:
-		return fmt.Sprintf("check out %s, then %s archives it again under a new build number and %s sends it", j.Tag, prepareCommand(j), uploadCommand(j)), nil
+		return fmt.Sprintf("check out %s, then %s archives it again under a new build number and %s sends it", j.Tag, j.Builds(j.Version), j.Said(j.Version)), nil
 	}
-	return fmt.Sprintf("%s %s archives it again under a new build number, then %s sends it", prepareCommand(j), j.Tag, uploadCommand(j)), nil
+	return fmt.Sprintf("%s archives it again under a new build number, then %s sends it", j.Builds(j.Version, j.Tag), j.Said(j.Version)), nil
 }
 
 // sendOnce sends the archive unless Apple has its build, deciding by the
@@ -219,7 +217,7 @@ func (u *upload) sendOnce(ctx context.Context) error {
 	if errors.Is(err, asc.ErrUnanswered) {
 		return &failure.Error{
 			What: fmt.Sprintf("press can't tell whether App Store Connect has %s already, so it sends nothing: %v", u.what, err),
-			Fix:  "run " + uploadCommand(u.j) + " again; it asks App Store Connect before sending",
+			Fix:  "run " + u.j.Said(u.j.Version) + " again; it asks App Store Connect before sending",
 			Err:  err,
 		}
 	}
@@ -347,7 +345,7 @@ func (u *upload) send(ctx context.Context) error {
 	err = xcodebuild(j, j.Repo.Root).Export(ctx, xcode.ExportArgs{
 		Archive: u.archive, Options: options, Out: filepath.Join(folder, "out"), Key: j.Account.ASC,
 		Why:    "uploading " + u.what + " failed",
-		Fix:    uploadCommand(j) + ", run again, finishes it",
+		Fix:    j.Said(j.Version) + ", run again, finishes it",
 		Reused: "Apple has build " + u.build.Number + " of " + u.build.Short + " already: " + u.renumber,
 	})
 	if err != nil {
@@ -410,7 +408,7 @@ func (w *watch) heard(p progress) {
 
 // stillProcessing is the wait run out, where w left it.
 func (u *upload) stillProcessing(w watch) error {
-	fix := uploadCommand(u.j) + " again reads what App Store Connect lists then"
+	fix := u.j.Said(u.j.Version) + " again reads what App Store Connect lists then"
 	if !w.found && u.follow.unfound != "" {
 		fix += "; " + u.follow.unfound
 	}

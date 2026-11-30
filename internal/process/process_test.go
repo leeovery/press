@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"reflect"
+	"slices"
 	"testing"
 
 	"github.com/leeovery/press/internal/config"
@@ -116,8 +117,8 @@ func TestResolve_AProjectWithNeitherHasNoProcess(t *testing.T) {
 
 	got, err := process.Resolve(tool(), config.Processes{Path: processesToml})
 
-	if err != nil || !reflect.DeepEqual(got, process.Process{}) {
-		t.Errorf("Resolve() of a project with no process or workflows = %+v, %v, want no process and no error", got, err)
+	if err != nil || !got.IsZero() || got.Schema != 2 {
+		t.Errorf("Resolve() of a project with no process or workflows = %+v, %v, want no process, of its schema, 2, and no error", got, err)
 	}
 }
 
@@ -230,16 +231,17 @@ func TestResolve_OrderRules(t *testing.T) {
 			wantFix:   "add a process for viewer to processes.toml, and name it in " + source + "; or add staple to lean.prepare, before verify, though other projects may take lean too",
 		},
 		{
-			name:     "github-release after build without keep",
-			project:  own(tool(), workflow("release", "build", "sign", "notarise", "staple", "verify", "package", "sum", "github-release", "tap")),
-			wantWhat: source + ": workflows.release builds, so github-release needs keep before it",
-			wantFix:  "add keep to workflows.release, before github-release",
+			name:     "a workflow that builds and publishes",
+			project:  own(tool(), workflow("release", append(slices.Clone(prepare), publish...)...)),
+			wantWhat: source + ": workflows.release builds and publishes, but a workflow that builds runs before the tag, and publishing after it",
+			wantFix:  "move github-release, tap out of workflows.release, into a workflow of their own, run after the tag",
 		},
 		{
-			name:     "an App Store workflow that builds, publishing without keep",
-			project:  own(mobile(), workflow("release", "archive", "testflight")),
-			wantWhat: source + ": workflows.release builds, so testflight needs keep before it",
-			wantFix:  "add keep to workflows.release, before testflight",
+			name:      "a named process's App Store workflow that builds and publishes",
+			project:   picks(mobile(), "ios-app"),
+			processes: processes(named("ios-app", workflow("release", "archive", "keep", "testflight"))),
+			wantWhat:  processesToml + ": ios-app.release builds and publishes, but a workflow that builds runs before the tag, and publishing after it",
+			wantFix:   "add a process for mobile to processes.toml, and name it in " + source + "; or move testflight out of ios-app.release, into a workflow of their own, run after the tag, though other projects may take ios-app too",
 		},
 		{
 			name:     "a publishing process with no workflow that builds and keeps",
@@ -323,11 +325,12 @@ func TestResolve_AWorkflowThatDoesntBuildIsCheckedForOrderAlone(t *testing.T) {
 	})
 }
 
-func TestBuildWorkflow_IsTheOneThatBuildsAndKeepsUpToKeep(t *testing.T) {
+func TestBuildWorkflow_IsTheOneThatBuildsAndKeeps(t *testing.T) {
 	t.Parallel()
 	p := own(tool(),
 		workflow("check", "build", "sign", "verify"),
-		workflow("release", append(append([]string{}, prepare...), publish...)...),
+		workflow("release", prepare...),
+		workflow("publish", publish...),
 	)
 	proc, err := process.Resolve(p, config.Processes{})
 	if err != nil {
@@ -339,6 +342,83 @@ func TestBuildWorkflow_IsTheOneThatBuildsAndKeepsUpToKeep(t *testing.T) {
 	if want := flow("release", prepare...); !ok || !reflect.DeepEqual(got, want) {
 		t.Errorf("BuildWorkflow() = %+v, %v, want %+v", got, ok, want)
 	}
+}
+
+func TestBuilding_AreTheWorkflowsThatBuildAndKeepInTurn(t *testing.T) {
+	t.Parallel()
+	ship := []string{"notarise", "staple", "verify", "package", "sum", "keep"}
+	tests := []struct {
+		name      string
+		workflows []config.Workflow
+		want      []process.Workflow
+	}{
+		{
+			name:      "the one that builds and keeps",
+			workflows: []config.Workflow{workflow("check", "build", "sign", "verify"), workflow("prepare", prepare...)},
+			want:      []process.Workflow{flow("prepare", prepare...)},
+		},
+		{
+			name:      "one that builds, then one that keeps",
+			workflows: []config.Workflow{workflow("make", "build", "sign"), workflow("ship", ship...)},
+			want:      []process.Workflow{flow("make", "build", "sign"), flow("ship", ship...)},
+		},
+		{
+			name:      "a run past a workflow that builds and stops",
+			workflows: []config.Workflow{workflow("check", "build", "sign", "verify"), workflow("make", "build", "sign"), workflow("ship", ship...)},
+			want:      []process.Workflow{flow("make", "build", "sign"), flow("ship", ship...)},
+		},
+		{
+			name:      "none where nothing keeps",
+			workflows: []config.Workflow{workflow("check", "build", "sign", "verify")},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			proc, err := process.Resolve(withoutTap(own(tool(), tt.workflows...)), config.Processes{})
+			if err != nil {
+				t.Fatal(err)
+			}
+
+			if got := proc.Building(config.RouteDeveloperID); !reflect.DeepEqual(got, tt.want) {
+				t.Errorf("Building() = %+v, want %+v", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestCheck_HoldsAWorkflowToTheOrderRulesOfAnotherConfig(t *testing.T) {
+	t.Parallel()
+	lean := []string{"build", "sign", "notarise", "verify", "package", "sum", "keep"}
+	proc, err := process.Resolve(own(tool(), workflow("prepare", lean...), workflow("publish", publish...)), config.Processes{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := proc.BuildWorkflow()
+
+	if err := proc.Check(w, tool()); err != nil {
+		t.Errorf("Check() of the build workflow against the config it was resolved for = %v, want it passed", err)
+	}
+	err = proc.Check(w, viewer())
+
+	refused(t, err, source+": workflows.prepare builds, so verify needs staple before it, as viewer ships an app", "add staple to workflows.prepare, before verify")
+}
+
+func TestCheck_HoldsAPublishingWorkflowToTheOutputsOfAnotherConfig(t *testing.T) {
+	t.Parallel()
+	proc, err := process.Resolve(own(tool(), workflow("prepare", prepare...), workflow("publish", publish...)), config.Processes{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	w, _ := proc.Find("publish")
+
+	if err := proc.Check(w, tool()); err != nil {
+		t.Errorf("Check() of publish against the config it was resolved for = %v, want it passed", err)
+	}
+	err = proc.Check(w, withoutTap(tool()))
+
+	refused(t, err, source+": workflows.publish holds tap, and tool has no formula or cask for it to push",
+		"give tool an [output.formula] or [output.cask], or take tap out of workflows.publish")
 }
 
 func TestBuildWorkflow_NoneWhereNoWorkflowBuildsAndKeeps(t *testing.T) {

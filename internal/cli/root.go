@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"io"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -49,7 +50,8 @@ func NewRootCommand(verbs Verbs, out io.Writer) *cobra.Command {
 	root.SetHelpCommand(newHelpCommand())
 	root.AddCommand(
 		newVersionArgCommand("check", checkHelp, verbs.Check),
-		newVersionRefCommand("build", buildHelp, verbs.Build),
+		newRunCommand(verbs.Run),
+		newVersionRefCommand("build <version> [<ref>]", buildHelp, verbs.Build),
 		newFolderCommand("sign", signHelp, verbs.Sign),
 		newStepCommand("notarise", notariseHelp, verbs.Notarise),
 		newStepCommand("staple", stapleHelp, verbs.Staple),
@@ -57,8 +59,10 @@ func NewRootCommand(verbs Verbs, out io.Writer) *cobra.Command {
 		newStepCommand("package", packageHelp, verbs.Package),
 		newStepCommand("sum", sumHelp, verbs.Sum),
 		newStepCommand("keep", keepHelp, verbs.Keep),
-		newVersionRefCommand("prepare", prepareHelp, verbs.Prepare),
-		newUploadCommand(verbs.Upload),
+		newVersionRefCommand("archive [<version> [<ref>]]", archiveHelp, verbs.Archive),
+		newPublishCommand("github-release", githubReleaseHelp, verbs.GitHubRelease),
+		newPublishCommand("tap", tapHelp, verbs.Tap),
+		newPublishCommand("testflight", testflightHelp, verbs.TestFlight),
 		newVersionCommand(out),
 	)
 	return root
@@ -79,11 +83,13 @@ func newVersionArgCommand(name, help string, do verbFunc) *cobra.Command {
 	}
 }
 
-// newVersionRefCommand is a verb taking an optional version, then an
-// optional ref.
-func newVersionRefCommand(name, help string, do verbFunc) *cobra.Command {
+// newVersionRefCommand is a verb taking a version, then an optional ref, as
+// use, its usage, says: the version is the pipeline's to require, so its
+// refusal names the verb.
+func newVersionRefCommand(use, help string, do verbFunc) *cobra.Command {
+	name, _, _ := strings.Cut(use, " ")
 	return &cobra.Command{
-		Use:  name + " [<version> [<ref>]]",
+		Use:  use,
 		Long: help,
 		Args: atMost(2, "press "+name+" takes a version and a ref at most"),
 		RunE: func(cmd *cobra.Command, args []string) error {
@@ -123,17 +129,48 @@ func newStepCommand(name, help string, do verbFunc) *cobra.Command {
 	}
 }
 
-func newUploadCommand(do verbFunc) *cobra.Command {
+// newRunCommand is press run: a workflow, then its version and a ref, and
+// --dry-run. The version is the pipeline's to require, so its refusal names
+// the workflow.
+func newRunCommand(do verbFunc) *cobra.Command {
 	var dryRun bool
 	cmd := &cobra.Command{
-		Use:  "upload [<version>] [--dry-run]",
-		Long: uploadHelp,
-		Args: atMost(1, "press upload takes a version at most"),
+		Use:  "run <workflow> <version> [<ref>] [--dry-run]",
+		Long: runHelp,
+		Args: func(_ *cobra.Command, args []string) error {
+			switch {
+			case len(args) == 0:
+				return failure.Usagef("press run takes a workflow to run, as press run prepare 1.2.3")
+			case len(args) > 3:
+				return failure.Usagef("press run takes a workflow, a version and a ref at most")
+			}
+			return nil
+		},
+		RunE: func(cmd *cobra.Command, args []string) error {
+			call := Call{Workflow: args[0], Version: optional(args, 1), Ref: optional(args, 2), DryRun: dryRun}
+			if call.Ref != "" && call.Version == "" {
+				return failure.Usagef("a ref comes after a version")
+			}
+			return do(cmd.Context(), call)
+		},
+	}
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "say what each publishing block would do, and send nothing")
+	return cmd
+}
+
+// newPublishCommand is a publishing block alone: a version, which the
+// pipeline requires, and --dry-run.
+func newPublishCommand(name, help string, do verbFunc) *cobra.Command {
+	var dryRun bool
+	cmd := &cobra.Command{
+		Use:  name + " <version> [--dry-run]",
+		Long: help,
+		Args: atMost(1, "press "+name+" takes a version at most"),
 		RunE: func(cmd *cobra.Command, args []string) error {
 			return do(cmd.Context(), Call{Version: optional(args, 0), DryRun: dryRun})
 		},
 	}
-	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "say what would go up, and send nothing")
+	cmd.Flags().BoolVar(&dryRun, "dry-run", false, "say what would be sent, and send nothing")
 	return cmd
 }
 

@@ -33,19 +33,20 @@ var (
 const buildNumber = "0601021504"
 
 // Required refuses a version press can't release, given to verb, a press
-// verb that needs one: none, saying to give it to verb, or one Check
-// refuses.
+// verb that needs one, on its command line: none, saying to give it to
+// verb, or one Check refuses.
 func Required(verb, v string) error {
 	if v == "" {
-		return failure.Fail("no version", "give it, as press "+verb+" 1.2.3")
+		return failure.Usage("no version", "give it, as press "+verb+" 1.2.3")
 	}
 	return Check(v)
 }
 
-// Check refuses a version not shaped as 1.2.3 or 1.2.3-check.
+// Check refuses a version not shaped as 1.2.3 or 1.2.3-check, given on the
+// command line, as the version only ever is.
 func Check(v string) error {
 	if !release.MatchString(v) {
-		return failure.Failf("%s isn't a version, as 1.2.3 or 1.2.3-check", v)
+		return failure.Usagef("%s isn't a version, as 1.2.3 or 1.2.3-check", v)
 	}
 	return nil
 }

@@ -92,9 +92,9 @@ func TestUpload_AReleaseListingEveryAssetGetsNothingBuiltOrUploaded(t *testing.T
 				if tt.keptBy != "" {
 					keepRelease(t, j, fakemac.Commit, tt.keptBy)
 				}
-				tl, rb := &teller{m: m}, &rebuilder{t: t}
+				rb := &rebuilder{t: t}
 
-				if err := release.Upload(t.Context(), j, tl.tell, rb.rebuild); err != nil {
+				if err := release.Upload(t.Context(), j, rb.rebuild); err != nil {
 					t.Fatalf("Upload() error = %v", err)
 				}
 
@@ -109,42 +109,41 @@ func TestUpload_AReleaseListingEveryAssetGetsNothingBuiltOrUploaded(t *testing.T
 				if rb.ran != 0 || len(uploaded(m)) != 0 {
 					t.Errorf("Upload() built %d times and uploaded %q, want nothing built or uploaded", rb.ran, uploaded(m))
 				}
-				checkToldTheServed(t, j, tl, served)
+				checkHandedOnTheServed(t, j, served)
 			})
 		}
 	}
 }
 
-// checkToldTheServed checks tell was handed the release as v1.2.3 serves
-// it: each archive's sum, as downloaded, and the tag's commit.
-func checkToldTheServed(t *testing.T, j *job.Job, tl *teller, served map[string]string) {
+// checkHandedOnTheServed checks Upload handed on, for tap, the release as
+// v1.2.3 serves it: each archive's sum, as downloaded, and the tag's commit.
+func checkHandedOnTheServed(t *testing.T, j *job.Job, served map[string]string) {
 	t.Helper()
-	if tl.told.Commit != tagCommit || tl.dryRun != j.DryRun {
-		t.Errorf("Upload() told the tap of %+v, as a dry run %v, want the tag's commit, %s", tl.told, tl.dryRun, tagCommit)
+	if j.Published == nil || j.Published.Commit != tagCommit {
+		t.Fatalf("Upload() handed on %+v, want the tag's commit, %s", j.Published, tagCommit)
 	}
 	for _, a := range j.Project.Archives(j.Version) {
-		if got, err := tl.told.Sum(a.Name); err != nil || got != served[a.Name] {
-			t.Errorf("Upload() told the tap %s's sum is %q, %v, want the one served, %s", a.Name, got, err, served[a.Name])
+		if got, err := j.Published.Sum(a.Name); err != nil || got != served[a.Name] {
+			t.Errorf("Upload() handed on %s's sum as %q, %v, want the one served, %s", a.Name, got, err, served[a.Name])
 		}
 	}
 }
 
-func TestUpload_TellsTheTapTheSumsOfTheArchivesAsDownloaded(t *testing.T) {
+func TestUpload_HandsOnTheSumsOfTheArchivesAsDownloaded(t *testing.T) {
 	t.Parallel()
 	m := fakemac.New(t, t.TempDir())
 	j, _ := uploadJob(t, m, releaseKit)
 	m.Releases.Make("v1.2.3")
 	publish(t, m, j, "built")
-	tl := &teller{m: m}
 
-	if err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild); err != nil {
+	if err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild); err != nil {
 		t.Fatalf("Upload() error = %v", err)
 	}
 
 	for _, a := range j.Project.Archives(j.Version) {
 		want := sha256.Sum256(m.Releases.Served["v1.2.3"][a.Name])
-		if got, err := tl.told.Sum(a.Name); err != nil || got != hex.EncodeToString(want[:]) {
-			t.Errorf("Upload() told the tap %s's sum is %q, %v, want the sum of the bytes served, %x", a.Name, got, err, want)
+		if got, err := j.Published.Sum(a.Name); err != nil || got != hex.EncodeToString(want[:]) {
+			t.Errorf("Upload() handed on %s's sum as %q, %v, want the sum of the bytes served, %x", a.Name, got, err, want)
 		}
 	}
 	if got := m.Argvs("gh"); !slices.ContainsFunc(got, func(argv []string) bool {
@@ -169,7 +168,7 @@ func TestUpload_AReleaseListingEveryAssetMustAgreeWithItsChecksums(t *testing.T)
 			name:     "an archive of the same size and other bytes",
 			serve:    func(m *fakemac.Mac) { m.Releases.Put("v1.2.3", arm, []byte(strings.ToUpper("built "+arm+"\n"))) },
 			wantWhat: "v1.2.3 serves " + arm + ", and it isn't what its " + checksums + " lists: one of them is cut short, or of another build",
-			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + ", then press upload 1.2.3",
+			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + " -R example/example, then press run publish 1.2.3",
 		},
 		{
 			name: "an archive cut short, as a rerun finds it",
@@ -177,7 +176,7 @@ func TestUpload_AReleaseListingEveryAssetMustAgreeWithItsChecksums(t *testing.T)
 				m.Releases.Put("v1.2.3", arm, m.Releases.Served["v1.2.3"][arm][:5])
 			},
 			wantWhat: "v1.2.3 serves " + arm + ", and it isn't what its " + checksums + " lists: one of them is cut short, or of another build",
-			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + ", then press upload 1.2.3",
+			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + arm + " -R example/example, then press run publish 1.2.3",
 		},
 		{
 			name: "checksums listing an archive alone",
@@ -185,7 +184,7 @@ func TestUpload_AReleaseListingEveryAssetMustAgreeWithItsChecksums(t *testing.T)
 				m.Releases.Put("v1.2.3", checksums, []byte(strings.Split(string(m.Releases.Served["v1.2.3"][checksums]), "\n")[0]+"\n"))
 			},
 			wantWhat: "v1.2.3 serves " + arm + ", and its " + checksums + " lists no sum of it",
-			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + checksums + ", then press upload 1.2.3",
+			wantFix:  "where it's to go, gh release delete-asset v1.2.3 " + checksums + " -R example/example, then press run publish 1.2.3",
 		},
 	}
 	for _, tt := range tests {
@@ -199,13 +198,12 @@ func TestUpload_AReleaseListingEveryAssetMustAgreeWithItsChecksums(t *testing.T)
 				m.Releases.Make("v1.2.3")
 				publish(t, m, j, "built")
 				tt.serve(m)
-				tl := &teller{m: m}
 
-				err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
+				err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
 				refused(t, err, tt.wantWhat, tt.wantFix)
-				if len(uploaded(m)) != 0 || len(tl.commits) != 0 {
-					t.Errorf("Upload() refused, having uploaded %q and told the tap %d times, want nothing", uploaded(m), len(tl.commits))
+				if len(uploaded(m)) != 0 || j.Published != nil {
+					t.Errorf("Upload() refused, having uploaded %q and handed on %+v, want nothing", uploaded(m), j.Published)
 				}
 			})
 		}
@@ -241,15 +239,14 @@ func TestUpload_RefusesToReplaceAnAssetTheReleaseLists(t *testing.T) {
 				keepRelease(t, j, fakemac.Commit, "built")
 				m.Releases.Make("v1.2.3")
 				publish(t, m, j, tt.builtBy, tt.leaveOut...)
-				tl := &teller{m: m}
 
-				err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
+				err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
 				refused(t, err,
 					"v1.2.3 lists "+tt.want+" already, and it isn't what's kept: press never replaces a published build",
-					"where it's to go, gh release delete-asset v1.2.3 "+tt.want+", then press upload 1.2.3")
-				if len(uploaded(m)) != 0 || len(tl.commits) != 0 {
-					t.Errorf("Upload() refused, having uploaded %q and told the tap %d times, want nothing", uploaded(m), len(tl.commits))
+					"where it's to go, gh release delete-asset v1.2.3 "+tt.want+" -R example/example, then press run publish 1.2.3")
+				if len(uploaded(m)) != 0 || j.Published != nil {
+					t.Errorf("Upload() refused, having uploaded %q and handed on %+v, want nothing", uploaded(m), j.Published)
 				}
 			})
 		}
@@ -267,11 +264,11 @@ func TestUpload_NothingKeptFittingAndAnAssetListedRefusesBeforeBuilding(t *testi
 	}{
 		{
 			name: "one listed", leaveOut: []string{checksums, "kit_1.2.3_darwin_amd64.tar.gz"}, wantHeld: arm,
-			wantFix: "where it's to go, gh release delete-asset v1.2.3 " + arm + ", then press upload 1.2.3",
+			wantFix: "where it's to go, gh release delete-asset v1.2.3 " + arm + " -R example/example, then press run publish 1.2.3",
 		},
 		{
 			name: "two listed", leaveOut: []string{"kit_1.2.3_darwin_amd64.tar.gz"}, wantHeld: checksums + ", " + arm,
-			wantFix: "where they're to go, gh release delete-asset v1.2.3 " + checksums + "; gh release delete-asset v1.2.3 " + arm + ", then press upload 1.2.3",
+			wantFix: "where they're to go, gh release delete-asset v1.2.3 " + checksums + " -R example/example; gh release delete-asset v1.2.3 " + arm + " -R example/example, then press run publish 1.2.3",
 		},
 	}
 	for _, tt := range tests {
@@ -283,15 +280,15 @@ func TestUpload_NothingKeptFittingAndAnAssetListedRefusesBeforeBuilding(t *testi
 				j.DryRun = dryRun
 				m.Releases.Make("v1.2.3")
 				publish(t, m, j, "built", tt.leaveOut...)
-				tl, rb := &teller{m: m}, &rebuilder{t: t}
+				rb := &rebuilder{t: t}
 
-				err := release.Upload(t.Context(), j, tl.tell, rb.rebuild)
+				err := release.Upload(t.Context(), j, rb.rebuild)
 
 				refused(t, err,
 					"nothing kept fits v1.2.3, as "+j.Work.Kept("1.2.3")+" has no commit, and v1.2.3 lists "+tt.wantHeld+" already: a build made again is signed and notarised anew, so it can't be what's published",
 					tt.wantFix)
-				if rb.ran != 0 || len(uploaded(m)) != 0 || len(tl.commits) != 0 {
-					t.Errorf("Upload() refused, having built %d times, uploaded %q and told the tap %d times, want nothing", rb.ran, uploaded(m), len(tl.commits))
+				if rb.ran != 0 || len(uploaded(m)) != 0 || j.Published != nil {
+					t.Errorf("Upload() refused, having built %d times, uploaded %q and handed on %+v, want nothing", rb.ran, uploaded(m), j.Published)
 				}
 			})
 		}
@@ -319,13 +316,12 @@ func TestUpload_AnAssetListedWhoseUploadNeverFinishedIsRefused(t *testing.T) {
 				m.Releases.Make("v1.2.3")
 				publish(t, m, j, "built", tt.leaveOut...)
 				m.Releases.PutUnfinished("v1.2.3", arm, m.Releases.Served["v1.2.3"][arm][:5])
-				tl := &teller{m: m}
 
-				err := release.Upload(t.Context(), j, tl.tell, (&rebuilder{t: t}).rebuild)
+				err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
-				refused(t, err, "v1.2.3 lists "+arm+" as open, an upload never finished", "where it's to go, gh release delete-asset v1.2.3 "+arm+", then press upload 1.2.3")
-				if got := m.Argvs("gh"); len(uploaded(m)) != 0 || len(tl.commits) != 0 || slices.ContainsFunc(got, func(argv []string) bool { return argv[2] == "download" }) {
-					t.Errorf("Upload() refused, having run %q and told the tap %d times, want nothing downloaded, uploaded or told", got, len(tl.commits))
+				refused(t, err, "v1.2.3 lists "+arm+" as open, an upload never finished", "where it's to go, gh release delete-asset v1.2.3 "+arm+" -R example/example, then press run publish 1.2.3")
+				if got := m.Argvs("gh"); len(uploaded(m)) != 0 || j.Published != nil || slices.ContainsFunc(got, func(argv []string) bool { return argv[2] == "download" }) {
+					t.Errorf("Upload() refused, having run %q and handed on %+v, want nothing downloaded, uploaded or handed on", got, j.Published)
 				}
 			})
 		}
@@ -347,18 +343,18 @@ func TestUpload_UploadsWhatTheReleaseDoesntListAlone(t *testing.T) {
 			m.Releases.Make("v1.2.3")
 			amd := "kit_1.2.3_darwin_amd64.tar.gz"
 			publish(t, m, j, "built", amd)
-			tl, rb := &teller{m: m}, &rebuilder{t: t}
+			rb := &rebuilder{t: t}
 
-			if err := release.Upload(t.Context(), j, tl.tell, rb.rebuild); err != nil {
+			if err := release.Upload(t.Context(), j, rb.rebuild); err != nil {
 				t.Fatalf("Upload() error = %v", err)
 			}
 
-			want := []string{"gh", "release", "upload", "v1.2.3", filepath.Join(j.Work.Kept("1.2.3"), amd)}
+			want := []string{"gh", "release", "upload", "-R", "example/example", "v1.2.3", filepath.Join(j.Work.Kept("1.2.3"), amd)}
 			if got := uploaded(m); rb.ran != 0 || len(got) != 1 || !slices.Equal(got[0], want) {
 				t.Errorf("Upload() built %d times and ran %q, want nothing built and %q alone", rb.ran, got, want)
 			}
-			if len(tl.commits) != 1 || tl.told.Commit != fakemac.Commit {
-				t.Errorf("Upload() told the tap of %q, %+v, want the kept release once", tl.commits, tl.told)
+			if j.Published == nil || j.Published.Commit != fakemac.Commit {
+				t.Errorf("Upload() handed on %+v, want the kept release", j.Published)
 			}
 		})
 	}
@@ -393,7 +389,7 @@ func TestUpload_DownloadsIntoTheWorkFoldersTempAndLeavesNothingThere(t *testing.
 				return m.Simulate(c)
 			})
 
-			err := release.Upload(t.Context(), j, (&teller{m: m}).tell, (&rebuilder{t: t}).rebuild)
+			err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
 			if (err != nil) != tt.wantErr {
 				t.Fatalf("Upload() error = %v, want refused %v", err, tt.wantErr)
@@ -419,7 +415,7 @@ func TestUpload_AnInterruptSaysWhatItStoppedAndHowToFinish(t *testing.T) {
 		stops    func(runner.Command) bool
 		wantWhat string
 	}{
-		{name: "the listing", keep: true, stops: fakemac.Argv("gh", "api", "repos/{owner}/{repo}/releases/tags/v1.2.3"), wantWhat: "interrupted reading what v1.2.3 lists"},
+		{name: "the listing", keep: true, stops: fakemac.Argv("gh", "api", "repos/example/example/releases/tags/v1.2.3"), wantWhat: "interrupted reading what v1.2.3 lists"},
 		{name: "the download", keep: true, publish: true, stops: fakemac.Argv("gh", "release", "download"), wantWhat: "interrupted reading what v1.2.3 serves"},
 		{name: "the rebuild", wantWhat: "interrupted building v1.2.3 again"},
 		{name: "the asset upload", keep: true, stops: fakemac.Argv("gh", "release", "upload"), wantWhat: "interrupted uploading to v1.2.3"},
@@ -446,10 +442,10 @@ func TestUpload_AnInterruptSaysWhatItStoppedAndHowToFinish(t *testing.T) {
 				})
 			}
 
-			err := release.Upload(ctx, j, (&teller{m: m}).tell, rb.rebuild)
+			err := release.Upload(ctx, j, rb.rebuild)
 
 			e, ok := errors.AsType[*failure.Error](err)
-			if !ok || e.Kind != failure.KindInterrupted || e.What != tt.wantWhat || e.Fix != "press upload 1.2.3, run again, finishes the release" {
+			if !ok || e.Kind != failure.KindInterrupted || e.What != tt.wantWhat || e.Fix != "press run publish 1.2.3, run again, finishes the release" {
 				t.Errorf("Upload() interrupted in %s = %#v, want the interrupt %q, saying how to finish", tt.name, err, tt.wantWhat)
 			}
 		})
@@ -461,14 +457,15 @@ func TestUpload_ACommitGoneOnceUploadedSaysTheReleaseIsUploaded(t *testing.T) {
 	m := fakemac.New(t, t.TempDir())
 	j, _ := uploadJob(t, m, releaseKit)
 	m.Releases.Make("v1.2.3")
-	rb := &rebuilder{t: t}
-	rebuild := func(ctx context.Context, j *job.Job) error {
-		err := rb.rebuild(ctx, j)
-		return errors.Join(err, os.Remove(filepath.Join(j.Work.Kept("1.2.3"), "commit")))
-	}
+	m.On(fakemac.Argv("gh", "release", "upload"), func(c runner.Command) runner.Result {
+		if err := os.Remove(filepath.Join(j.Work.Kept("1.2.3"), "commit")); err != nil {
+			return runner.Result{Code: 1, Stderr: err.Error()}
+		}
+		return m.Simulate(c)
+	})
 
-	err := release.Upload(t.Context(), j, (&teller{m: m}).tell, rebuild)
+	err := release.Upload(t.Context(), j, (&rebuilder{t: t}).rebuild)
 
 	kept := j.Work.Kept("1.2.3")
-	refused(t, err, "the release is uploaded, but the tap isn't told: read the commit kept with the release: open "+kept+"/commit: no such file or directory", "run press upload 1.2.3 again")
+	refused(t, err, "the release is uploaded, but the tap isn't told: read the commit kept with the release: open "+kept+"/commit: no such file or directory", "press tap 1.2.3, run again, tells the tap")
 }

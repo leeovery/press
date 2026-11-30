@@ -188,8 +188,8 @@ func TestTool_AFailureSaysWhatXcodebuildSaid(t *testing.T) {
 	exportArgv := xcodebuild(append([]string{"-exportArchive", "-archivePath", "Ferry.xcarchive", "-exportOptionsPlist", "options.plist", "-exportPath", "out"}, auth...)...)
 	const (
 		why    = "uploading Ferry 1.2.3, build 2611260930 failed: "
-		again  = "press upload 1.2.3, run again, finishes it"
-		reused = "press prepare 1.2.3 archives it again under a new build number"
+		again  = "press testflight 1.2.3, run again, finishes it"
+		reused = "press run prepare 1.2.3 archives it again under a new build number"
 	)
 	tests := []struct {
 		name    string

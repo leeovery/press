@@ -6,8 +6,8 @@
 # with the real signing keychain and notarises for real, with the real
 # account.toml, but keeps its releases and logs in a folder of its own, and
 # uploads nothing: its tap is a bare repository in that folder, in place of
-# the account's. It writes nothing into this checkout, as press prepare
-# runs straight after it in mint's pre_tag.
+# the account's. It writes nothing into this checkout, as mint's pre_tag
+# prepares the release straight after it.
 #
 # It locks the signing keychain, to prove press opens it with each password,
 # so run no release beside it; the next press run unlocks it. Nor two smoke
@@ -18,10 +18,11 @@
 # scripts/smoke --clean only clears what earlier runs left, as below.
 # These run only when asked:
 #   SMOKE_REFUSAL=1        Apple refuses an unsigned build, and press shows why
-#   SMOKE_TAP=1            press upload --dry-run against the account's own
-#                          tap: cloned, fetched and diffed, nothing pushed
-#   SMOKE_APPSTORE=<repo>  press check and press build of an App Store project
-#   SMOKE_SWEEP=1          press build of each project's latest tag, from the
+#   SMOKE_TAP=1            press tap --dry-run against the account's own tap:
+#                          cloned, fetched and diffed, nothing pushed
+#   SMOKE_APPSTORE=<repo>  press check and press archive of an App Store project
+#   SMOKE_SWEEP=1          press build, or press archive, of each project's
+#                          latest tag, from the
 #                          checkouts in SMOKE_PROJECTS, by default ~/Code's;
 #                          the run may then take three hours, not one
 # And these go without a proof, said loudly:

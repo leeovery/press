@@ -278,6 +278,24 @@ func TestRepo_EachCommandsArgv(t *testing.T) {
 			run:    func(g *gitrepo.Repo) (any, error) { return g.Ignored(t.Context(), "Config/Local.xcconfig") },
 			want:   false,
 		},
+		{
+			name:   "origin",
+			script: []runnertest.Answer{{Argv: git("remote", "get-url", "origin"), Result: ok("git@github.com:example/kit.git\n")}},
+			run: func(g *gitrepo.Repo) (any, error) {
+				url, found, err := g.Origin(t.Context())
+				return [2]any{url, found}, err
+			},
+			want: [2]any{"git@github.com:example/kit.git", true},
+		},
+		{
+			name:   "no origin",
+			script: []runnertest.Answer{{Argv: git("remote", "get-url", "origin"), Result: code(2, "error: No such remote 'origin'")}},
+			run: func(g *gitrepo.Repo) (any, error) {
+				url, found, err := g.Origin(t.Context())
+				return [2]any{url, found}, err
+			},
+			want: [2]any{"", false},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

@@ -12,6 +12,7 @@ import (
 	"testing"
 
 	"github.com/leeovery/press/internal/config"
+	"github.com/leeovery/press/internal/process"
 	"github.com/leeovery/press/internal/smoke"
 )
 
@@ -73,6 +74,19 @@ func loadFixture(t *testing.T) config.Project {
 		t.Fatalf("LoadProject(%s) error = %v", source, err)
 	}
 	return p
+}
+
+func TestFixture_HasAProcessOfItsOwnThatBuildsThenPublishes(t *testing.T) {
+	t.Parallel()
+
+	proc, err := process.Resolve(loadFixture(t), config.Processes{})
+
+	if err != nil || !slices.Equal(proc.Names(), []string{"prepare", "publish"}) {
+		t.Fatalf("the fixture's process = %q, %v, want prepare and publish, as the smoke test runs them", proc.Names(), err)
+	}
+	if w, ok := proc.BuildWorkflow(); !ok || w.Name != "prepare" {
+		t.Errorf("the fixture's build workflow = %q, %v, want prepare", w.Name, ok)
+	}
 }
 
 func TestFixture_SignsEveryShapePressShipsInsideTheApp(t *testing.T) {

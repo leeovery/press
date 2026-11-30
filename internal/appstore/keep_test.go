@@ -8,6 +8,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/fakemac"
 	"github.com/leeovery/press/internal/pipeline"
 	"github.com/leeovery/press/internal/work"
@@ -39,8 +40,8 @@ func TestKeep_IsPrunedAt30DaysAsAReleaseIs(t *testing.T) {
 	unnamed := keptBefore(t, home, "0.9.0", "", 90*24*time.Hour)
 	j.Version = "1.2.3"
 
-	if err := pipeline.Prepare(t.Context(), j); err != nil {
-		t.Fatalf("Prepare() error = %v", err)
+	if err := pipeline.Run(t.Context(), j, "prepare"); err != nil {
+		t.Fatalf("Run(prepare) error = %v", err)
 	}
 
 	if exists(old) || !out.has("Pruned "+old+", kept over 30 days") {
@@ -48,7 +49,7 @@ func TestKeep_IsPrunedAt30DaysAsAReleaseIs(t *testing.T) {
 	}
 	for _, stays := range []string{recent, notes, unnamed} {
 		if !exists(stays) {
-			t.Errorf("Prepare() pruned %s, which isn't a release kept over 30 days", stays)
+			t.Errorf("Run(prepare) pruned %s, which isn't a release kept over 30 days", stays)
 		}
 	}
 }
@@ -59,8 +60,8 @@ func TestKeep_KeepsTheArchiveTheIPAAndWhatBuiltThem(t *testing.T) {
 	j, out := newJob(t, m, s, nil)
 	j.Version = "1.2.3"
 
-	if err := pipeline.Prepare(t.Context(), j); err != nil {
-		t.Fatalf("Prepare() error = %v", err)
+	if err := pipeline.Run(t.Context(), j, "prepare"); err != nil {
+		t.Fatalf("Run(prepare) error = %v", err)
 	}
 
 	kept := j.Work.Kept("1.2.3")
@@ -73,7 +74,7 @@ func TestKeep_KeepsTheArchiveTheIPAAndWhatBuiltThem(t *testing.T) {
 		names = append(names, e.Name())
 	}
 	if want := []string{"Ferry.ipa", "Ferry.xcarchive", "built-by", "commit"}; !slices.Equal(names, want) {
-		t.Errorf("Prepare() kept %q, want %q", names, want)
+		t.Errorf("Run(prepare) kept %q, want %q", names, want)
 	}
 	if got := read(t, filepath.Join(kept, "commit")); got != fakemac.Commit+"\n" {
 		t.Errorf("the kept commit is %q, want HEAD's, %s", got, fakemac.Commit)
@@ -82,10 +83,10 @@ func TestKeep_KeepsTheArchiveTheIPAAndWhatBuiltThem(t *testing.T) {
 		t.Errorf("built-by is %q, want press version dev", got)
 	}
 	if !out.has("Kept in "+kept+":") || !out.has("  commit  41") || !out.has("  built-by  18") {
-		t.Errorf("Prepare() said\n%s\nwant what's kept in %s said, each with its size", strings.Join(out.lines(), "\n"), kept)
+		t.Errorf("Run(prepare) said\n%s\nwant what's kept in %s said, each with its size", strings.Join(out.lines(), "\n"), kept)
 	}
 	if exists(j.Work.Root) {
-		t.Errorf("Prepare() left the work folder %s", j.Work.Root)
+		t.Errorf("Run(prepare) left the work folder %s", j.Work.Root)
 	}
 }
 
@@ -118,12 +119,12 @@ func TestKeep_AHeadBuildIsKeptOnlyWhileHEADIsWhatItBuilt(t *testing.T) {
 			m, s := newMac(t, ferry)
 			j, _ := newJob(t, m, s, nil)
 			j.Version = "1.2.3"
-			if err := pipeline.Alone(t.Context(), j, pipeline.VerbBuild); err != nil {
+			if err := pipeline.Alone(t.Context(), j, config.BlockArchive); err != nil {
 				t.Fatalf("build 1.2.3 error = %v", err)
 			}
 			tt.change(m)
 
-			err := pipeline.Alone(t.Context(), j, pipeline.VerbKeep)
+			err := pipeline.Alone(t.Context(), j, config.BlockKeep)
 
 			refusedWith(t, err, tt.wantWhat, tt.wantFix)
 			if exists(j.Work.Kept("1.2.3")) {
@@ -138,16 +139,16 @@ func TestKeep_AWorkFolderWithNoArchiveIsntKept(t *testing.T) {
 	m, s := newMac(t, ferry)
 	j, _ := newJob(t, m, s, nil)
 	j.Version = "1.2.3"
-	if err := pipeline.Alone(t.Context(), j, pipeline.VerbBuild); err != nil {
+	if err := pipeline.Alone(t.Context(), j, config.BlockArchive); err != nil {
 		t.Fatalf("build 1.2.3 error = %v", err)
 	}
 	if err := os.RemoveAll(filepath.Join(j.Work.Dist, "Ferry.xcarchive")); err != nil {
 		t.Fatal(err)
 	}
 
-	err := pipeline.Alone(t.Context(), j, pipeline.VerbKeep)
+	err := pipeline.Alone(t.Context(), j, config.BlockKeep)
 
-	refusedWith(t, err, j.Work.Dist+" holds no Ferry.xcarchive to keep", "press build archives it")
+	refusedWith(t, err, j.Work.Dist+" holds no Ferry.xcarchive to keep", "press archive archives it")
 	if exists(j.Work.Kept("1.2.3")) {
 		t.Error("keep kept a release with no archive")
 	}

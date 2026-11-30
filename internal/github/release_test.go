@@ -16,9 +16,9 @@ const repo = "/Users/someone/Code/kit"
 
 func TestClient_RunsGhInTheRepository(t *testing.T) {
 	t.Parallel()
-	fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "release", "view", "v1.2.3"}})
+	fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "release", "view", "-R", "example/kit", "v1.2.3"}})
 
-	if _, err := (github.Client{R: fake, Dir: repo}).ReleaseExists(t.Context(), "v1.2.3"); err != nil {
+	if _, err := (github.Client{R: fake, Dir: repo, Repo: "example/kit"}).ReleaseExists(t.Context(), "v1.2.3"); err != nil {
 		t.Fatalf("ReleaseExists(v1.2.3) error = %v", err)
 	}
 
@@ -40,9 +40,9 @@ func TestClient_ReleaseExistsWhereGhViewsIt(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "release", "view", "v1.2.3"}, Result: runner.Result{Code: tt.code}})
+			fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "release", "view", "-R", "example/kit", "v1.2.3"}, Result: runner.Result{Code: tt.code}})
 
-			got, err := github.Client{R: fake, Dir: repo}.ReleaseExists(t.Context(), "v1.2.3")
+			got, err := github.Client{R: fake, Dir: repo, Repo: "example/kit"}.ReleaseExists(t.Context(), "v1.2.3")
 
 			if err != nil || got != tt.want {
 				t.Errorf("ReleaseExists(v1.2.3) with gh exiting %d = %v, %v, want %v", tt.code, got, err, tt.want)
@@ -53,10 +53,10 @@ func TestClient_ReleaseExistsWhereGhViewsIt(t *testing.T) {
 
 func TestClient_UploadsReplacingNothing(t *testing.T) {
 	t.Parallel()
-	want := []string{"gh", "release", "upload", "v1.2.3", "/kept/sums.txt", "/kept/kit.tar.gz"}
+	want := []string{"gh", "release", "upload", "-R", "example/kit", "v1.2.3", "/kept/sums.txt", "/kept/kit.tar.gz"}
 	fake := runnertest.New(t, runnertest.Answer{Argv: want})
 
-	err := github.Client{R: fake, Dir: repo}.Upload(t.Context(), "v1.2.3", []string{"/kept/sums.txt", "/kept/kit.tar.gz"})
+	err := github.Client{R: fake, Dir: repo, Repo: "example/kit"}.Upload(t.Context(), "v1.2.3", []string{"/kept/sums.txt", "/kept/kit.tar.gz"})
 	if err != nil {
 		t.Errorf("Upload(v1.2.3) error = %v", err)
 	}
@@ -65,11 +65,11 @@ func TestClient_UploadsReplacingNothing(t *testing.T) {
 func TestClient_AnUploadGhRefusesSaysWhatGhSaid(t *testing.T) {
 	t.Parallel()
 	fake := runnertest.New(t, runnertest.Answer{
-		Argv:   []string{"gh", "release", "upload", "v1.2.3", "/kept/kit.tar.gz"},
+		Argv:   []string{"gh", "release", "upload", "-R", "example/kit", "v1.2.3", "/kept/kit.tar.gz"},
 		Result: runner.Result{Code: 1, Stderr: "HTTP 422: Validation Failed\n"},
 	})
 
-	err := github.Client{R: fake, Dir: repo}.Upload(t.Context(), "v1.2.3", []string{"/kept/kit.tar.gz"})
+	err := github.Client{R: fake, Dir: repo, Repo: "example/kit"}.Upload(t.Context(), "v1.2.3", []string{"/kept/kit.tar.gz"})
 
 	if e, ok := errors.AsType[*failure.Error](err); !ok || e.What != "gh couldn't upload to v1.2.3: HTTP 422: Validation Failed" {
 		t.Errorf("Upload(v1.2.3) refused by gh = %v, want gh's words inside press's", err)
@@ -90,11 +90,11 @@ func TestClient_DownloadsAnAssetToAFile(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			fake := runnertest.New(t, runnertest.Answer{
-				Argv:   []string{"gh", "release", "download", "v1.2.3", "--pattern", "kit_checksums.txt", "--output", "/tmp/sums.txt"},
+				Argv:   []string{"gh", "release", "download", "-R", "example/kit", "v1.2.3", "--pattern", "kit_checksums.txt", "--output", "/tmp/sums.txt"},
 				Result: tt.result,
 			})
 
-			err := github.Client{R: fake, Dir: repo}.Download(t.Context(), "v1.2.3", "kit_checksums.txt", "/tmp/sums.txt")
+			err := github.Client{R: fake, Dir: repo, Repo: "example/kit"}.Download(t.Context(), "v1.2.3", "kit_checksums.txt", "/tmp/sums.txt")
 
 			var got string
 			if err != nil {
@@ -111,9 +111,9 @@ func TestClient_DownloadsANameHoldingGlobCharactersAsItself(t *testing.T) {
 	t.Parallel()
 	name := `kit[1]*?\.tar.gz`
 	pattern := `kit\[1]\*\?\\.tar.gz`
-	fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "release", "download", "v1.2.3", "--pattern", pattern, "--output", "/tmp/kit.tar.gz"}})
+	fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "release", "download", "-R", "example/kit", "v1.2.3", "--pattern", pattern, "--output", "/tmp/kit.tar.gz"}})
 
-	if err := (github.Client{R: fake, Dir: repo}).Download(t.Context(), "v1.2.3", name, "/tmp/kit.tar.gz"); err != nil {
+	if err := (github.Client{R: fake, Dir: repo, Repo: "example/kit"}).Download(t.Context(), "v1.2.3", name, "/tmp/kit.tar.gz"); err != nil {
 		t.Fatalf("Download(%q) error = %v", name, err)
 	}
 
@@ -126,14 +126,28 @@ func TestClient_DownloadsANameHoldingGlobCharactersAsItself(t *testing.T) {
 	}
 }
 
+func TestClient_AssetsAsksForATagHoldingASlashEscaped(t *testing.T) {
+	t.Parallel()
+	fake := runnertest.New(t, runnertest.Answer{
+		Argv:   []string{"gh", "api", "repos/example/kit/releases/tags/kit%2Fv1.2.3"},
+		Result: runner.Result{Stdout: `{"tag_name":"kit/v1.2.3","assets":[{"name":"kit.tar.gz","size":1024,"state":"uploaded"}]}`},
+	})
+
+	got, err := github.Client{R: fake, Dir: repo, Repo: "example/kit"}.Assets(t.Context(), "kit/v1.2.3")
+
+	if err != nil || got["kit.tar.gz"].Size != 1024 {
+		t.Errorf("Assets(kit/v1.2.3) = %v, %v, want kit.tar.gz, read with the tag escaped", got, err)
+	}
+}
+
 func TestClient_AssetsAreTheReleasesSizesAndStatesByName(t *testing.T) {
 	t.Parallel()
 	fake := runnertest.New(t, runnertest.Answer{
-		Argv:   []string{"gh", "api", "repos/{owner}/{repo}/releases/tags/v1.2.3"},
+		Argv:   []string{"gh", "api", "repos/example/kit/releases/tags/v1.2.3"},
 		Result: runner.Result{Stdout: `{"tag_name":"v1.2.3","assets":[{"name":"kit.tar.gz","size":1024,"state":"uploaded"},{"name":"sums.txt","size":98,"state":"open"}]}`},
 	})
 
-	got, err := github.Client{R: fake, Dir: repo}.Assets(t.Context(), "v1.2.3")
+	got, err := github.Client{R: fake, Dir: repo, Repo: "example/kit"}.Assets(t.Context(), "v1.2.3")
 
 	want := map[string]github.Asset{"kit.tar.gz": {Size: 1024, State: "uploaded"}, "sums.txt": {Size: 98, State: "open"}}
 	if err != nil || !maps.Equal(got, want) || !got["kit.tar.gz"].Uploaded() || got["sums.txt"].Uploaded() {
@@ -162,9 +176,9 @@ func TestClient_AssetsGhCantReadFail(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "api", "repos/{owner}/{repo}/releases/tags/v1.2.3"}, Result: tt.result})
+			fake := runnertest.New(t, runnertest.Answer{Argv: []string{"gh", "api", "repos/example/kit/releases/tags/v1.2.3"}, Result: tt.result})
 
-			_, err := github.Client{R: fake, Dir: repo}.Assets(t.Context(), "v1.2.3")
+			_, err := github.Client{R: fake, Dir: repo, Repo: "example/kit"}.Assets(t.Context(), "v1.2.3")
 
 			if err == nil || err.Error() != tt.want {
 				t.Errorf("Assets(v1.2.3) error = %v, want %q", err, tt.want)

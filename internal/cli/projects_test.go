@@ -9,6 +9,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/fakemac"
 	"github.com/leeovery/press/internal/runner"
 	"github.com/leeovery/press/internal/version"
@@ -27,6 +28,11 @@ type project struct {
 	arrange func(b *bench)
 	// kept are the names of what press keeps of a release, sorted.
 	kept []string
+	// tapPath is the file the tap holds for it, "" for none; tapFile that
+	// file, its version and sums filled by fill: the template press renders
+	// in schema 2, the tap's file press patches in schema 1.
+	tapPath string
+	tapFile func(fill func(placeholder string) string) string
 }
 
 // config is the project's .press.toml.
@@ -40,11 +46,20 @@ func (p project) config(t *testing.T) string {
 }
 
 // on has b's repository hold the project, its .press.toml committed at
-// HEAD, and its Mac what its build needs.
+// HEAD, and its Mac what its build needs: in schema 2, its tap template
+// committed beside it; in schema 1, the tap holding the file as an earlier
+// release left it.
 func (p project) on(t *testing.T, b *bench) {
 	t.Helper()
 	b.m.Repo.Track(".press.toml", p.config(t))
 	p.arrange(b)
+	switch {
+	case p.tapFile == nil:
+	case p.schema == 2:
+		b.m.Repo.Track("packaging/homebrew/"+p.name+".rb", p.tapFile(placeholders))
+	default:
+		b.m.Tap.Commit("Update "+p.tapPath+" to 1.0.0", map[string]string{p.tapPath: p.tapFile(released)})
+	}
 }
 
 // formula is a formula for name, as class, installing its binary from each
@@ -87,18 +102,6 @@ func released(name string) string {
 		return "1.0.0"
 	}
 	return strings.Repeat("0", 64)
-}
-
-// templated has the project's repository hold its tap template, text,
-// committed at HEAD.
-func templated(b *bench, name, text string) {
-	b.m.Repo.Track("packaging/homebrew/"+name+".rb", text)
-}
-
-// tapHolds has the tap hold path as an earlier release left it, text, as
-// schema 1 patches it.
-func tapHolds(b *bench, path, text string) {
-	b.m.Tap.Commit("Update "+path+" to 1.0.0", map[string]string{path: text})
 }
 
 // entitled has the project's repository hold each entitlements file,
@@ -234,56 +237,35 @@ func projects() []project {
 		switchboardKept = binaryKept("switchboard", "darwin_amd64", "darwin_arm64")
 		ferryKept       = []string{"Ferry.ipa", "Ferry.xcarchive", "built-by", "commit"}
 	)
+	kitFormula := func(fill func(string) string) string { return formula("Kit", "kit", fill) }
+	mintFormula := func(fill func(string) string) string { return formula("Mint", "mint", fill) }
+	stitchFormula := func(fill func(string) string) string { return formula("Stitch", "stitch", fill) }
+	switchboardFormula := func(fill func(string) string) string { return formula("Switchboard", "switchboard", fill) }
+	sitrepCask := func(fill func(string) string) string {
+		return cask("sitrep", "SitRep.app", "SitRep-#{version}.zip", fill)
+	}
+	spacemanCask := func(fill func(string) string) string {
+		return cask("spaceman", "Spaceman.app", "Spaceman-#{version}.zip", fill)
+	}
+	pressFormula := func(fill func(string) string) string { return formula("Press", "press", fill) }
 	return []project{
-		{name: "kit", schema: 2, kept: kitKept, arrange: func(b *bench) {
-			kit(b)
-			templated(b, "kit", formula("Kit", "kit", placeholders))
-		}},
-		{name: "mint", schema: 2, kept: mintKept, arrange: func(b *bench) {
-			templated(b, "mint", formula("Mint", "mint", placeholders))
-		}},
-		{name: "press", schema: 2, kept: binaryKept("press", "darwin_amd64", "darwin_arm64"), arrange: func(b *bench) {
-			b.m.Builds.Prints = "press version {stamp}"
-			templated(b, "press", formula("Press", "press", placeholders))
-		}},
-		{name: "sitrep", schema: 2, kept: sitrepKept, arrange: func(b *bench) {
-			sitrep(b)
-			templated(b, "sitrep", cask("sitrep", "SitRep.app", "SitRep-#{version}.zip", placeholders))
-		}},
-		{name: "spaceman", schema: 2, kept: spacemanKept, arrange: func(b *bench) {
-			spaceman(b)
-			templated(b, "spaceman", cask("spaceman", "Spaceman.app", "Spaceman-#{version}.zip", placeholders))
-		}},
-		{name: "stitch", schema: 2, kept: stitchKept, arrange: func(b *bench) {
-			templated(b, "stitch", formula("Stitch", "stitch", placeholders))
-		}},
-		{name: "switchboard", schema: 2, kept: switchboardKept, arrange: func(b *bench) {
-			switchboard(b)
-			templated(b, "switchboard", formula("Switchboard", "switchboard", placeholders))
-		}},
+		{name: "kit", schema: 2, kept: kitKept, arrange: kit, tapPath: "Formula/kit.rb", tapFile: kitFormula},
+		{name: "mint", schema: 2, kept: mintKept, arrange: func(*bench) {}, tapPath: "Formula/mint.rb", tapFile: mintFormula},
+		{
+			name: "press", schema: 2, kept: binaryKept("press", "darwin_amd64", "darwin_arm64"),
+			arrange: func(b *bench) { b.m.Builds.Prints = "press version {stamp}" }, tapPath: "Formula/press.rb", tapFile: pressFormula,
+		},
+		{name: "sitrep", schema: 2, kept: sitrepKept, arrange: sitrep, tapPath: "Casks/sitrep.rb", tapFile: sitrepCask},
+		{name: "spaceman", schema: 2, kept: spacemanKept, arrange: spaceman, tapPath: "Casks/spaceman.rb", tapFile: spacemanCask},
+		{name: "stitch", schema: 2, kept: stitchKept, arrange: func(*bench) {}, tapPath: "Formula/stitch.rb", tapFile: stitchFormula},
+		{name: "switchboard", schema: 2, kept: switchboardKept, arrange: switchboard, tapPath: "Formula/switchboard.rb", tapFile: switchboardFormula},
 		{name: "ferry", schema: 2, kept: ferryKept, arrange: ferry},
-		{name: "kit", schema: 1, kept: kitKept, arrange: func(b *bench) {
-			kit(b)
-			tapHolds(b, "Formula/kit.rb", formula("Kit", "kit", released))
-		}},
-		{name: "mint", schema: 1, kept: mintKept, arrange: func(b *bench) {
-			tapHolds(b, "Formula/mint.rb", formula("Mint", "mint", released))
-		}},
-		{name: "sitrep", schema: 1, kept: sitrepKept, arrange: func(b *bench) {
-			sitrep(b)
-			tapHolds(b, "Casks/sitrep.rb", cask("sitrep", "SitRep.app", "SitRep-#{version}.zip", released))
-		}},
-		{name: "spaceman", schema: 1, kept: spacemanKept, arrange: func(b *bench) {
-			spaceman(b)
-			tapHolds(b, "Casks/spaceman.rb", cask("spaceman", "Spaceman.app", "Spaceman-#{version}.zip", released))
-		}},
-		{name: "stitch", schema: 1, kept: stitchKept, arrange: func(b *bench) {
-			tapHolds(b, "Formula/stitch.rb", formula("Stitch", "stitch", released))
-		}},
-		{name: "switchboard", schema: 1, kept: switchboardKept, arrange: func(b *bench) {
-			switchboard(b)
-			tapHolds(b, "Formula/switchboard.rb", formula("Switchboard", "switchboard", released))
-		}},
+		{name: "kit", schema: 1, kept: kitKept, arrange: kit, tapPath: "Formula/kit.rb", tapFile: kitFormula},
+		{name: "mint", schema: 1, kept: mintKept, arrange: func(*bench) {}, tapPath: "Formula/mint.rb", tapFile: mintFormula},
+		{name: "sitrep", schema: 1, kept: sitrepKept, arrange: sitrep, tapPath: "Casks/sitrep.rb", tapFile: sitrepCask},
+		{name: "spaceman", schema: 1, kept: spacemanKept, arrange: spaceman, tapPath: "Casks/spaceman.rb", tapFile: spacemanCask},
+		{name: "stitch", schema: 1, kept: stitchKept, arrange: func(*bench) {}, tapPath: "Formula/stitch.rb", tapFile: stitchFormula},
+		{name: "switchboard", schema: 1, kept: switchboardKept, arrange: switchboard, tapPath: "Formula/switchboard.rb", tapFile: switchboardFormula},
 		{name: "ferry", schema: 1, kept: ferryKept, arrange: ferry},
 	}
 }
@@ -314,6 +296,58 @@ func projectNamed(t *testing.T, name string, schema int) project {
 		t.Fatalf("no project %s in schema %d", name, schema)
 	}
 	return projects()[i]
+}
+
+// prepares are the commands, each press's arguments, that build and keep
+// p's 1.2.3: its process's prepare workflow, or, in schema 1, which has no
+// process, each block of its route alone.
+func (p project) prepares(t *testing.T) []string {
+	t.Helper()
+	switch {
+	case p.schema == 2:
+		return []string{"run prepare 1.2.3"}
+	case p.route(t) == config.RouteAppStore:
+		return []string{"archive 1.2.3", "keep"}
+	}
+	return []string{"build 1.2.3", "sign", "notarise", "staple", "verify", "package", "sum", "keep"}
+}
+
+// publishes are the commands that publish p's 1.2.3 once it's tagged: its
+// process's publish workflow, or, in schema 1, each publishing block of its
+// route alone.
+func (p project) publishes(t *testing.T) []string {
+	t.Helper()
+	switch {
+	case p.schema == 2:
+		return []string{"run publish 1.2.3"}
+	case p.route(t) == config.RouteAppStore:
+		return []string{"testflight 1.2.3"}
+	}
+	return []string{"github-release 1.2.3", "tap 1.2.3"}
+}
+
+// tag has the release tool tag p's 1.2.3 once it's prepared: on its
+// bookkeeping, for schema 2; at the commit built, for schema 1, whose tag
+// lists no bookkeeping, so what's kept fits only a tag that changes
+// nothing since, and which has no process to build it again with.
+func (p project) tag(t *testing.T, b *bench) {
+	t.Helper()
+	if p.schema == 2 {
+		b.tagged(t)
+		return
+	}
+	b.m.Repo.Tags["v1.2.3"] = fakemac.Commit
+	b.m.Releases.Make("v1.2.3")
+}
+
+// route is the route p ships by.
+func (p project) route(t *testing.T) config.Route {
+	t.Helper()
+	loaded, err := config.LoadProject(".press.toml", []byte(p.config(t)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return loaded.Route()
 }
 
 // String names p as its row does: its name and its schema.

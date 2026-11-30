@@ -173,7 +173,7 @@ func TestInChild(t *testing.T) {
 		writeFile(t, filepath.Join(os.Getenv(childElsewhere), "account.toml"), "schema = 2\n[apple]\n")
 	case "write-the-real-cache-and-logs-as-a-real-release-does":
 		writeFile(t, filepath.Join(realHome, keptFile), "1111111111111111111111111111111111111111\n")
-		writeFile(t, filepath.Join(realHome, logFile), "== press prepare 1.2.3\n")
+		writeFile(t, filepath.Join(realHome, logFile), "== press run prepare 1.2.3\n")
 	case "stay-in-isolation":
 		stayInIsolation(t)
 	case "check-the-environment":

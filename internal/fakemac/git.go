@@ -64,6 +64,8 @@ type Repo struct {
 	// Worktrees are each worktree's commit, by its folder, as go reads the
 	// commit it builds from.
 	Worktrees map[string]string
+	// Origin is the URL the remote origin names, "" for no origin.
+	Origin string
 }
 
 func newRepo(tb testing.TB, root string) *Repo {
@@ -77,6 +79,7 @@ func newRepo(tb testing.TB, root string) *Repo {
 		Parents:   map[string][]string{},
 		Tags:      map[string]string{},
 		Worktrees: map[string]string{},
+		Origin:    "git@github.com:example/example.git",
 	}
 }
 
@@ -176,8 +179,19 @@ func (m *Mac) git(c runner.Command) runner.Result {
 		return r.tracked(args[3])
 	case len(args) == 4 && slices.Equal(args[:3], []string{"check-ignore", "-q", "--"}):
 		return r.ignored(args[3])
+	case slices.Equal(args, []string{"remote", "get-url", "origin"}):
+		return r.origin()
 	}
 	return m.unexpected(c)
+}
+
+// origin is the URL origin names, as git remote get-url says it: exit 2
+// where there's no origin.
+func (r *Repo) origin() runner.Result {
+	if r.Origin == "" {
+		return failed(2, "error: No such remote 'origin'")
+	}
+	return ok(r.Origin + "\n")
 }
 
 func (r *Repo) topLevel(dir string) runner.Result {

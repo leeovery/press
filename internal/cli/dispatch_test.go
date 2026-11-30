@@ -14,16 +14,19 @@ import (
 func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 	t.Parallel()
 	steps := []string{"build 1.2.3", "sign", "notarise", "staple", "verify", "package", "sum"}
+	ferry := projectNamed(t, "ferry", 2)
 	tests := []struct {
 		name string
-		// arrange readies kit's checkout and work folder for the verb.
+		// project is the project the verb runs on: kit, where it's none.
+		project *project
+		// arrange readies its checkout and work folder for the verb.
 		arrange func(t *testing.T, b *bench)
 		args    string
 		// wantSaid is a line the verb alone says, on stderr; wantOut what
 		// it prints on stdout.
 		wantSaid, wantOut string
 	}{
-		{name: "check", args: "check 1.2.3", wantSaid: "  checkout          clean at aaaaaaa; v1.2.3 is free"},
+		{name: "check", args: "check 1.2.3", wantSaid: "  process           go-tool, from ~/.config/press/processes.toml"},
 		{name: "build", args: "build 1.2.3", wantSaid: "Building kit 1.2.3 from " + fakemac.Commit},
 		{name: "build a ref", arrange: tagsV1, args: "build 1.0.0 v1.0.0", wantSaid: "Building kit 1.0.0 from " + fakemac.Commit},
 		{name: "sign", arrange: ran(steps[:1]...), args: "sign", wantSaid: "Signed kit.app"},
@@ -35,9 +38,32 @@ func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 		{name: "package", arrange: ran(steps[:5]...), args: "package", wantSaid: "Packaged kit_1.2.3_darwin_arm64.tar.gz"},
 		{name: "sum", arrange: ran(steps[:6]...), args: "sum", wantSaid: "Summed into kit_1.2.3_checksums.txt"},
 		{name: "keep", arrange: ran(steps...), args: "keep", wantSaid: "  kit_1.2.3_checksums.txt  192"},
-		{name: "prepare", args: "prepare 1.2.3", wantSaid: "  kit_1.2.3_checksums.txt  192"},
-		{name: "upload a dry run", arrange: ran("prepare 1.2.3"), args: "upload 1.2.3 --dry-run", wantSaid: "v1.2.3 isn't tagged, so this says only what press would upload once it is."},
-		{name: "upload", arrange: preparedAndTagged, args: "upload 1.2.3", wantSaid: "Pushed Formula/kit.rb at 1.2.3 to the tap, git@github.com:example/homebrew-tap.git."},
+		{name: "run prepare", args: "run prepare 1.2.3", wantSaid: "  kit_1.2.3_checksums.txt  192"},
+		{name: "run publish, a dry run", arrange: ran("run prepare 1.2.3"), args: "run publish 1.2.3 --dry-run", wantSaid: "v1.2.3 isn't tagged, so this says only what press would upload once it is."},
+		{name: "run publish", arrange: preparedAndTagged, args: "run publish 1.2.3", wantSaid: "Pushed Formula/kit.rb at 1.2.3 to the tap, git@github.com:example/homebrew-tap.git."},
+		{name: "archive", project: &ferry, args: "archive 1.2.3", wantSaid: "Archived Ferry.xcarchive"},
+		{
+			name: "github-release", arrange: preparedAndTagged, args: "github-release 1.2.3",
+			wantSaid: "Uploaded kit_1.2.3_checksums.txt, kit_1.2.3_darwin_arm64.tar.gz, kit_1.2.3_darwin_amd64.tar.gz to v1.2.3",
+		},
+		{
+			name: "tap",
+			arrange: func(t *testing.T, b *bench) {
+				t.Helper()
+				preparedAndTagged(t, b)
+				ran("github-release 1.2.3")(t, b)
+			},
+			args: "tap 1.2.3", wantSaid: "Pushed Formula/kit.rb at 1.2.3 to the tap, git@github.com:example/homebrew-tap.git.",
+		},
+		{
+			name: "testflight", project: &ferry, args: "testflight 1.2.3",
+			arrange: func(t *testing.T, b *bench) {
+				t.Helper()
+				preparedAndTagged(t, b)
+				b.s.Process(ferryBuild(), processedOnASecondLook()...)
+			},
+			wantSaid: "App Store Connect has processed Ferry 1.2.3, build " + buildNumber + ": it's on TestFlight.",
+		},
 		{name: "version", args: "version", wantOut: "press version " + buildinfo.Version + "\n"},
 		{name: "help", args: "help", wantOut: readFile(t, filepath.Join("testdata", "help", "press.golden"))},
 	}
@@ -46,7 +72,11 @@ func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				p := projectNamed(t, "kit", 2)
+				if tt.project != nil {
+					p = *tt.project
+				}
+				p.on(t, b)
 				if tt.arrange != nil {
 					tt.arrange(t, b)
 				}
@@ -56,6 +86,42 @@ func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 				said := strings.Split(stderr, "\n")
 				if code != 0 || (tt.wantSaid != "" && !slices.Contains(said, tt.wantSaid)) || stdout != tt.wantOut {
 					t.Errorf("press %s = %d, printing %q, saying\n%s\nwant 0, printing %q, saying %q among it", tt.args, code, stdout, stderr, tt.wantOut, tt.wantSaid)
+				}
+			})
+		})
+	}
+}
+
+func TestCLI_ABrokenProcessesTomlFailsOnlyWhatReadsIt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		args     string
+		arrange  func(t *testing.T, b *bench)
+		wantCode int
+	}{
+		{args: "sign --dev build", arrange: laysKitApp, wantCode: 0},
+		{args: "build 1.2.3", wantCode: 0},
+		{args: "check", wantCode: 3},
+		{args: "run prepare 1.2.3", wantCode: 3},
+		{args: "github-release 1.2.3", wantCode: 3},
+		{args: "tap 1.2.3", wantCode: 3},
+	}
+	for _, tt := range tests {
+		t.Run(tt.args, func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				projectNamed(t, "kit", 2).on(t, b)
+				writeFile(t, filepath.Join(b.m.Home, ".config", "press", "processes.toml"), "schema = 2\n[go-tool]\nprepare = []\n")
+				if tt.arrange != nil {
+					tt.arrange(t, b)
+				}
+
+				code, _, stderr := b.press(t.Context(), strings.Fields(tt.args)...)
+
+				broken := strings.Contains(stderr, "go-tool.prepare holds no block")
+				if code != tt.wantCode || broken != (tt.wantCode != 0) {
+					t.Errorf("press %s with a broken processes.toml = %d, saying\n%s\nwant %d, refused for it only where it reads it", tt.args, code, stderr, tt.wantCode)
 				}
 			})
 		})
@@ -74,10 +140,10 @@ func ran(lines ...string) func(t *testing.T, b *bench) {
 	}
 }
 
-// preparedAndTagged has press prepare 1.2.3, then mint tag it.
+// preparedAndTagged has press run prepare 1.2.3, then the release tool tag it.
 func preparedAndTagged(t *testing.T, b *bench) {
 	t.Helper()
-	ran("prepare 1.2.3")(t, b)
+	ran("run prepare 1.2.3")(t, b)
 	b.tagged(t)
 }
 

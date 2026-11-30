@@ -13,8 +13,8 @@ import (
 const indent = "    "
 
 // Shown is the text press showed after the line heading, each of its lines
-// indented: as a dry run of press upload shows the diff it would push to
-// the tap.
+// indented: as a dry run of press tap shows the diff it would push to the
+// tap.
 func Shown(said, heading string) (string, error) {
 	lines := strings.Split(said, "\n")
 	at := -1

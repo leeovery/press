@@ -24,12 +24,12 @@ func TestLog_OpensPrivatelyAndAnnounces(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "Logs", "press", "kit-1.2.3.log")
 	log := newLog(&stderr)
 
-	if err := log.Open(path, logs.AnnounceHeader, []string{"prepare", "1.2.3"}); err != nil {
+	if err := log.Open(path, logs.AnnounceHeader, []string{"run", "prepare", "1.2.3"}); err != nil {
 		t.Fatalf("Open(%s) error = %v", path, err)
 	}
 	t.Cleanup(func() { _ = log.Close() })
 
-	header := "== press prepare 1.2.3, Thu Nov 26 14:03:12 2026, logged to " + path + "\n"
+	header := "== press run prepare 1.2.3, Thu Nov 26 14:03:12 2026, logged to " + path + "\n"
 	if got := stderr.String(); got != header {
 		t.Errorf("Open said %q on stderr, want %q", got, header)
 	}
@@ -126,15 +126,15 @@ func TestLog_WritesTheLogBeforeStderr(t *testing.T) {
 		return 0, syscall.EPIPE
 	})
 	log := logs.New(stderr, time.UTC)
-	if err := log.Open(path, logs.AnnounceNothing, []string{"upload"}); err != nil {
+	if err := log.Open(path, logs.AnnounceNothing, []string{"run", "publish"}); err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = log.Close() })
 
 	log.Say("press: interrupted")
-	log.Say("fix: press upload 1.2.3, run again, finishes the release")
+	log.Say("fix: press run publish 1.2.3, run again, finishes the release")
 
-	if want := []string{"press: interrupted", "fix: press upload 1.2.3, run again, finishes the release"}; !slices.Equal(heldFirst, want) || !slices.Equal(linesAfterHeader(t, path), want) {
+	if want := []string{"press: interrupted", "fix: press run publish 1.2.3, run again, finishes the release"}; !slices.Equal(heldFirst, want) || !slices.Equal(linesAfterHeader(t, path), want) {
 		t.Errorf("the log held %q as stderr was written to, and %q after, want %q both times", heldFirst, linesAfterHeader(t, path), want)
 	}
 }
@@ -166,7 +166,7 @@ func TestLog_WritesInWhatItWasToldBeforeItOpened(t *testing.T) {
 	log.Exit(runner.Command{}, runner.Result{})
 	log.Say("Building kit 1.2.3")
 
-	if err := log.Open(path, logs.AnnounceNothing, []string{"prepare"}); err != nil {
+	if err := log.Open(path, logs.AnnounceNothing, []string{"run", "prepare"}); err != nil {
 		t.Fatal(err)
 	}
 	log.Write("after")
@@ -189,12 +189,12 @@ func TestLog_OpeningTheSamePathAgainIsQuiet(t *testing.T) {
 	t.Cleanup(func() { _ = log.Close() })
 
 	for range 2 {
-		if err := log.Open(path, logs.AnnounceHeader, []string{"prepare", "1.2.3"}); err != nil {
+		if err := log.Open(path, logs.AnnounceHeader, []string{"run", "prepare", "1.2.3"}); err != nil {
 			t.Fatalf("Open(%s) error = %v", path, err)
 		}
 	}
 
-	header := "== press prepare 1.2.3, Thu Nov 26 14:03:12 2026, logged to " + path + "\n"
+	header := "== press run prepare 1.2.3, Thu Nov 26 14:03:12 2026, logged to " + path + "\n"
 	if got := stderr.String(); got != header {
 		t.Errorf("opening twice said %q on stderr, want the header once, %q", got, header)
 	}

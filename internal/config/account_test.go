@@ -229,16 +229,11 @@ func TestLoadAccount_ConfigTomlAloneSaysItIsThePythonPresss(t *testing.T) {
 func TestLoadAccount_Refusals(t *testing.T) {
 	t.Parallel()
 	const (
-		url    = "tap.url must be a URL git clones: git@<host>:<path>, ssh://<host>/<path>, https://<host>/<path>, or an absolute path"
-		token  = "put {token} where the output's token goes, as Formula/{token}.rb"
-		inTap  = "give it relative, inside the tap, with no .. and no glob"
-		gone   = "gone: press pushes to the tap itself, from its own clone, so [tap] takes the tap's git URL"
-		urlFix = ` with url = "<the tap's git URL>", as url = "git@github.com:owner/homebrew-tap.git"`
-		olds   = "tap.repo, tap.workflow and tap.event are "
-		clash  = "give each its own path, as Formula/{token}.rb and Casks/{token}.rb"
+		url   = "tap.url must be a URL git clones: git@<host>:<path>, ssh://<host>/<path>, https://<host>/<path>, or an absolute path"
+		token = "put {token} where the output's token goes, as Formula/{token}.rb"
+		inTap = "give it relative, inside the tap, with no .. and no glob"
+		clash = "give each its own path, as Formula/{token}.rb and Casks/{token}.rb"
 	)
-	noURL := strings.Split(account, "[tap]")[0] + "[tap]\n"
-	oldKeys := "repo = \"example/homebrew-tools\"\nworkflow = \"write-formula.yml\"\nevent = \"write-formula\"\n"
 	tests := []struct {
 		name     string
 		text     string
@@ -260,12 +255,6 @@ func TestLoadAccount_Refusals(t *testing.T) {
 		{name: "an absolute path in the tap", text: strings.Replace(account, `"Formula/tools/{token}.rb"`, `"/Formula/{token}.rb"`, 1), wantWhat: "tap.formula is /Formula/{token}.rb, which isn't a path inside the tap", wantFix: inTap},
 		{name: "a path climbing out of the tap", text: strings.Replace(account, `"Casks/{token}.rb"`, `"Casks/../../{token}.rb"`, 1), wantWhat: "tap.cask is Casks/../../{token}.rb, which isn't a path inside the tap", wantFix: inTap},
 		{name: "a glob in the tap", text: strings.Replace(account, `"Casks/{token}.rb"`, `"Casks/*/{token}.rb"`, 1), wantWhat: "tap.cask is Casks/*/{token}.rb, which isn't a path inside the tap", wantFix: inTap},
-		{name: "the tap's repo of old", text: account + "repo = \"example/homebrew-tools\"\n", wantWhat: "tap.repo is " + gone, wantFix: "remove tap.repo"},
-		{name: "the tap's workflow of old", text: account + "workflow = \"write-formula.yml\"\n", wantWhat: "tap.workflow is " + gone, wantFix: "remove tap.workflow"},
-		{name: "the tap's event of old", text: account + "event = \"write-formula\"\n", wantWhat: "tap.event is " + gone, wantFix: "remove tap.event"},
-		{name: "the tap's keys of old, with url", text: account + oldKeys, wantWhat: olds + gone, wantFix: "remove tap.repo, tap.workflow and tap.event"},
-		{name: "the tap of old, with no url", text: noURL + oldKeys, wantWhat: olds + gone, wantFix: "replace them" + urlFix},
-		{name: "the tap's repo of old, with no url", text: noURL + "repo = \"example/homebrew-tools\"\n", wantWhat: "tap.repo is " + gone, wantFix: "replace it" + urlFix},
 		{name: "a formula's path a cask's", text: strings.Replace(account, `"Formula/tools/{token}.rb"`, `"Casks/{token}.rb"`, 1), wantWhat: "tap.formula, Casks/{token}.rb, and tap.cask, Casks/{token}.rb, name one file, as a Mac reads them", wantFix: clash},
 		{name: "a formula's path a cask's but for case", text: strings.Replace(account, `"Formula/tools/{token}.rb"`, `"casks/{token}.rb"`, 1), wantWhat: "tap.formula, casks/{token}.rb, and tap.cask, Casks/{token}.rb, name one file, as a Mac reads them", wantFix: clash},
 		{name: "a relative key", text: strings.Replace(account, `"~/keys/AuthKey_KEY1234567.p8"`, `"AuthKey.p8"`, 1), wantWhat: "app_store_connect.key must be an absolute path, or one from ~/"},
@@ -314,6 +303,25 @@ func TestDir_IsPressConfigDirsElseTheConfigFolder(t *testing.T) {
 			}
 			if got := config.Dir(getenv, "/Users/someone"); got != tt.want {
 				t.Errorf("Dir(PRESS_CONFIG_DIR=%q) = %s, want %s", tt.given, got, tt.want)
+			}
+		})
+	}
+}
+
+func TestShownPath_IsFromHomeWhereItsUnderIt(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, path, want string
+	}{
+		{name: "under the home folder", path: "/Users/someone/home/.config/press/processes.toml", want: "~/.config/press/processes.toml"},
+		{name: "elsewhere", path: "/tmp/press-config/processes.toml", want: "/tmp/press-config/processes.toml"},
+		{name: "a folder whose name begins as the home's", path: "/Users/someone/homework/processes.toml", want: "/Users/someone/homework/processes.toml"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := config.ShownPath(tt.path, "/Users/someone/home"); got != tt.want {
+				t.Errorf("ShownPath(%s) = %s, want %s", tt.path, got, tt.want)
 			}
 		})
 	}

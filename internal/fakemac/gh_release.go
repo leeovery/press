@@ -4,6 +4,7 @@ import (
 	"encoding/json/v2"
 	"fmt"
 	"maps"
+	"net/url"
 	"os"
 	"path/filepath"
 	"slices"
@@ -22,10 +23,16 @@ type Releases struct {
 	// Unfinished are the assets of each tag GitHub lists in the state open,
 	// an upload not finished, by name: any other is uploaded.
 	Unfinished map[string]map[string]bool
+	// Repo is the GitHub repository, owner/name, the releases are in: gh
+	// asked of another finds none.
+	Repo string
 }
 
 func newReleases() *Releases {
-	return &Releases{Made: map[string]map[string]int64{}, Served: map[string]map[string][]byte{}, Unfinished: map[string]map[string]bool{}}
+	return &Releases{
+		Made: map[string]map[string]int64{}, Served: map[string]map[string][]byte{}, Unfinished: map[string]map[string]bool{},
+		Repo: "example/example",
+	}
 }
 
 // Put has tag's release, made already, serve data as the asset name, as an
@@ -52,18 +59,26 @@ func (r *Releases) served(tag string) map[string][]byte {
 	return r.Served[tag]
 }
 
-// Make makes tag's release, with no assets, as mint's publish does.
+// Make makes tag's release, with no assets, as a release tool's publish
+// does.
 func (r *Releases) Make(tag string) {
 	r.Made[tag] = map[string]int64{}
 }
 
-// releasesAPI is gh api's path to a release by its tag.
-const releasesAPI = "repos/{owner}/{repo}/releases/tags/"
-
-// ghRelease simulates gh release view, upload and download, and gh api's
-// release by its tag.
+// ghRelease simulates gh release view, upload and download, each naming
+// its repository with -R, and gh api's release by its tag. A repository
+// other than Repo holds no release.
 func (m *Mac) ghRelease(c runner.Command) runner.Result {
 	r, args := m.Releases, c.Args
+	if len(args) > 0 && args[0] == "release" {
+		if len(args) < 4 || args[2] != "-R" {
+			return m.unexpected(c)
+		}
+		if args[3] != r.Repo {
+			return failed(1, "release not found")
+		}
+		args = append(slices.Clone(args[:2]), args[4:]...)
+	}
 	switch {
 	case len(args) == 3 && args[0] == "release" && args[1] == "view":
 		return r.view(args[2])
@@ -71,8 +86,15 @@ func (m *Mac) ghRelease(c runner.Command) runner.Result {
 		return r.upload(args[2], args[3:])
 	case len(args) == 7 && slices.Equal(args[:2], []string{"release", "download"}) && args[3] == "--pattern" && args[5] == "--output":
 		return m.download(args[2], args[4], args[6])
-	case len(args) == 2 && args[0] == "api" && strings.HasPrefix(args[1], releasesAPI):
-		return r.api(strings.TrimPrefix(args[1], releasesAPI))
+	case len(args) == 2 && args[0] == "api":
+		if escaped, ok := strings.CutPrefix(args[1], "repos/"+r.Repo+"/releases/tags/"); ok && !strings.Contains(escaped, "/") {
+			tag, err := url.PathUnescape(escaped)
+			if err != nil {
+				return failed(1, "gh: Not Found (HTTP 404)")
+			}
+			return r.api(tag)
+		}
+		return failed(1, "gh: Not Found (HTTP 404)")
 	}
 	return m.unexpected(c)
 }

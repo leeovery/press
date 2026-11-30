@@ -3,7 +3,9 @@ press builds, signs, notarises and ships a project's release on this Mac.
 Usage:
   press check [<version>]          check the Mac can sign and notarise, and,
                                    in a project, that it's ready to release
-  press build [<version> [<ref>]]  build HEAD, or the ref, in a worktree
+  press run <workflow> <version> [<ref>] [--dry-run]
+                                   run a workflow of the project's process
+  press build <version> [<ref>]    build HEAD, or the ref, in a worktree
   press sign [--dev] [<folder>]    sign what was built, or what's in a folder
   press notarise                   send it to Apple and wait for its verdict
   press staple                     staple the ticket to each app that ships
@@ -11,19 +13,25 @@ Usage:
   press package                    make the archives, and check them unpacked
   press sum                        write the SHA-256 sums
   press keep                       keep the release, pruning old ones
-  press prepare [<version> [<ref>]]
-                                   all of the above, in order: pre_tag's
-  press upload [<version>] [--dry-run]
-                                   upload the kept release, tell the tap
+  press archive [<version> [<ref>]]
+                                   archive an App Store app in a worktree
+  press github-release <version> [--dry-run]
+                                   upload the kept release to GitHub
+  press tap <version> [--dry-run]  push the formula or cask to the tap
+  press testflight <version> [--dry-run]
+                                   upload the kept build to TestFlight
   press version                    print press's version
   press help [<verb>]              this help, or a verb's
 
+The commands build to testflight are the blocks. A project's process is its
+workflows, each a list of blocks that press run runs in order: the process
+.press.toml names in processes.toml, or its own [workflows].
+
 The version is the one given on the command line, its tag the project's tag
 pattern filled with it: v<version> where it names none. A project says what
-press builds in .press.toml. account.toml and machine.toml, in ~/.config/press
-or the folder PRESS_CONFIG_DIR names, say whose accounts press releases for
-and how this Mac signs.
+press builds in .press.toml. account.toml, machine.toml and processes.toml,
+in ~/.config/press or the folder PRESS_CONFIG_DIR names, say whose accounts
+press releases for, how this Mac signs, and the processes projects take.
 
-An App Store project archives with Xcode and exports an .ipa: prepare builds
-and keeps it, and upload sends it to TestFlight. sign, notarise, staple,
-verify, package and sum don't apply to it.
+An App Store project's blocks are archive, keep and testflight; the rest are
+a Developer ID project's, keep among them.

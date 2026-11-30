@@ -15,17 +15,23 @@ import (
 // press quotes after its own, never first.
 const rawWords = "the tool's own words"
 
-// releasing is a release run end to end: prepare, then mint's tag, then
-// upload. It stops at the first run that fails, and is that run's code and
-// what it said.
-func releasing(t *testing.T, b *bench) (code int, stderr string) {
+// releasing is a release of p run end to end: its prepare, then the
+// release tool's tag, then its publish. It stops at the first run that fails, and is that
+// run's code and what it said.
+func releasing(t *testing.T, b *bench, p project) (code int, stderr string) {
 	t.Helper()
-	if code, _, stderr = b.press(t.Context(), "prepare", "1.2.3"); code != 0 {
-		return code, stderr
+	for _, line := range p.prepares(t) {
+		if code, _, stderr = b.press(t.Context(), strings.Fields(line)...); code != 0 {
+			return code, stderr
+		}
 	}
-	b.tagged(t)
+	p.tag(t, b)
 	b.s.Process(ferryBuild(), processedOnASecondLook()...)
-	code, _, stderr = b.press(t.Context(), "upload", "1.2.3")
+	for _, line := range p.publishes(t) {
+		if code, _, stderr = b.press(t.Context(), strings.Fields(line)...); code != 0 {
+			return code, stderr
+		}
+	}
 	return code, stderr
 }
 
@@ -44,7 +50,7 @@ func TestRawErrors_EveryOutsideFailureIsSaidInPresssWords(t *testing.T) {
 						p.on(t, b)
 						failing(b, i)
 
-						code, stderr := releasing(t, b)
+						code, stderr := releasing(t, b, p)
 
 						switch said := shown(stderr); {
 						case code == 0 && readAsAnAnswer(ran, i):
@@ -117,11 +123,12 @@ func readAsAnAnswer(ran []command, i int) bool {
 }
 
 // saidInPresssWordsAlone reports whether argv, failing, fails in press's
-// words without the tool's: gh release view of the tag, ReleaseExists's,
-// where any failure is no release, as the Python press had it; and the
-// secret unlock-keychain, whose words neither the log nor press says.
+// words without the tool's: gh release view -R <repo> of the tag,
+// ReleaseExists's, where any failure is no release, as the Python press had
+// it; and the secret unlock-keychain, whose words neither the log nor press
+// says.
 func saidInPresssWordsAlone(argv []string) bool {
-	return (hasPrefix(argv, "gh", "release", "view") && len(argv) == 4) || hasPrefix(argv, "security", "unlock-keychain")
+	return (hasPrefix(argv, "gh", "release", "view") && len(argv) == 6) || hasPrefix(argv, "security", "unlock-keychain")
 }
 
 // signs is whether a command signs path.
@@ -148,7 +155,7 @@ func commandsOfARelease(t *testing.T, p project) []command {
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
 		p.on(t, b)
-		if code, stderr := releasing(t, b); code != 0 {
+		if code, stderr := releasing(t, b, p); code != 0 {
 			t.Fatalf("a release of %s = %d, saying\n%s", p, code, stderr)
 		}
 		for _, argv := range b.m.Argvs("") {

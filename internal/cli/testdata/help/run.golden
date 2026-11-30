@@ -1,0 +1,21 @@
+Usage: press run <workflow> <version> [<ref>] [--dry-run]
+
+Runs a workflow of the project's process, its blocks in order, checking
+quietly first what they need. The workflow that builds and keeps runs
+before the tag, so it checks what every workflow of the process needs,
+publishing after the tag among it; any other checks what its own blocks
+need. The process is the one .press.toml names in processes.toml, or its
+own [workflows]; a schema 1 .press.toml has none.
+
+The version is required. A ref, after it, is for a workflow that builds,
+which builds the ref with the ref's config. A workflow that builds holds the
+work folder throughout, and a failure once the build began removes what it
+built. One that doesn't works on what's built, or what's kept, as each of
+its blocks does alone.
+
+Flags:
+  --dry-run   for a workflow of github-release, tap and testflight alone: say
+              what each would send, and send nothing
+
+A release tool's hooks run press run prepare "$VERSION" before its tag, and
+press run publish "$VERSION" after it.

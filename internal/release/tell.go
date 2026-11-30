@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/leeovery/press/internal/config"
@@ -16,18 +17,11 @@ import (
 	"github.com/leeovery/press/internal/version"
 )
 
-// Told is a release as the tap is told of it: the commit its tap file is
-// made from, and the sum of each of its archives, by name.
-type Told struct {
-	Commit string
-	Sum    func(archive string) (string, error)
-}
-
 // Kept is the release kept in kept as the tap is told of it: the commit it
 // was built from, and its archives' own sums.
-func Kept(kept string) (Told, error) {
+func Kept(kept string) (job.Published, error) {
 	commit, err := keptCommit(kept)
-	return Told{Commit: commit, Sum: keptSum(kept)}, err
+	return job.Published{Commit: commit, Sum: keptSum(kept)}, err
 }
 
 // keptCommit is the commit the release kept in kept was built from.
@@ -39,21 +33,28 @@ func keptCommit(kept string) (string, error) {
 	return strings.TrimSpace(string(data)), nil
 }
 
-// Tell pushes the release r's formula or cask to the account's tap, from
-// press's own clone of it, where the project ships one and the version
-// isn't a pre-release: the template of r's commit filled with r's sums, or,
-// for a schema 1 tag, the tap's own file patched. A tap whose file holds a
-// newer version is left: a later release superseded this one. A dry run
-// shows the diff it would push, and pushes nothing. A failure says the
-// release is uploaded, and how to finish it.
-func Tell(ctx context.Context, j *job.Job, r Told) error {
+// Tap is the tap block: it pushes the release's formula or cask to the
+// account's tap, from press's own clone of it, where the version isn't a
+// pre-release. It's filled with the sums github-release handed on in j,
+// else those of what the tag's GitHub release serves, which is refused,
+// the tap left, till it serves every file github-release uploads. The file
+// is the template of the release's commit filled, or, for a schema 1 tag,
+// the tap's own file patched. A tap whose file holds a newer version is left: a
+// later release superseded this one. A dry run shows the diff it would
+// push, and pushes nothing. A failure says the release is uploaded, and how
+// to finish it.
+func Tap(ctx context.Context, j *job.Job) error {
 	out := j.Project.Outputs.Tap()
 	if out == nil {
-		return nil
+		return failure.Fail(j.Project.Name+" ships no formula or cask, so press has nothing to push to the tap", "")
 	}
 	if version.Prerelease(j.Version) {
 		j.Log.Sayf("%s is a pre-release, so the tap isn't told: it stays on the latest release.", j.Version)
 		return nil
+	}
+	r, err := toTell(ctx, j)
+	if err != nil {
+		return err
 	}
 	if j.DryRun {
 		r.Sum = orMissing(r.Sum)
@@ -65,9 +66,92 @@ func Tell(ctx context.Context, j *job.Job, r Told) error {
 	return nil
 }
 
+// toTell is the release the tap is told of: the one github-release handed
+// on, else the one the tag's GitHub release serves, read as github-release
+// reads it, so the tap names only what GitHub serves, by its sums. A dry
+// run of a release not yet tagged or released takes what github-release
+// would upload.
+func toTell(ctx context.Context, j *job.Job) (job.Published, error) {
+	if j.Published != nil {
+		return *j.Published, nil
+	}
+	u, err := newUploader(ctx, j)
+	if err != nil {
+		return job.Published{}, err
+	}
+	u.then = publishing(j)
+	s, err := u.standing(ctx)
+	switch {
+	case err != nil:
+		return job.Published{}, err
+	case s == standingReleased:
+		return u.served(ctx)
+	case j.DryRun:
+		return u.toUpload(ctx, s)
+	case s == standingUntagged:
+		return job.Published{}, j.Untagged()
+	}
+	return job.Published{}, u.ensureReleased(s)
+}
+
+// toUpload is, for a dry run of a release whose tag isn't made, as s says,
+// or has no GitHub release, what the tap would be told once github-release
+// uploads it: the release kept, where it's whole; once the tag is made,
+// where it fits the tag, else the build publishing makes again, its sums
+// unknown till it's made.
+func (u uploader) toUpload(ctx context.Context, s standing) (job.Published, error) {
+	j := u.j
+	u.sayNotYet(s, "push")
+	if s == standingUntagged {
+		return u.keptWhole()
+	}
+	why, err := Fits(ctx, j)
+	switch {
+	case err != nil:
+		return job.Published{}, err
+	case why == "":
+		return Kept(u.kept)
+	}
+	if err := ensureRebuildable(j, why); err != nil {
+		return job.Published{}, err
+	}
+	j.Log.Sayf("Nothing kept fits %s, as %s: publishing builds it again, and the tap would be told that build's sums.", j.Tag, why)
+	commit, err := u.tagCommit(ctx)
+	if err != nil {
+		return job.Published{}, err
+	}
+	return toBuild(commit), nil
+}
+
+// keptWhole is the release kept, refused where it isn't whole.
+func (u uploader) keptWhole() (job.Published, error) {
+	_, why, err := keptWhole(u.j)
+	if err != nil {
+		return job.Published{}, err
+	}
+	if why != "" {
+		return job.Published{}, failure.Fail("nothing kept to tell the tap of, as "+why, u.j.Builds(u.j.Version)+" builds and keeps it")
+	}
+	return Kept(u.kept)
+}
+
+// publishing is the fix that puts j's release on GitHub and tells the tap
+// of it: the workflow that runs github-release, run; else github-release,
+// then tap, alone.
+func publishing(j *job.Job) string {
+	w, ok := j.Process.Holding(config.BlockGitHubRelease)
+	switch {
+	case !ok:
+		return "press github-release " + j.Version + " uploads the release, then press tap " + j.Version + " tells the tap"
+	case !slices.Contains(w.Blocks, config.BlockTap):
+		return "press run " + w.Name + " " + j.Version + " uploads the release, then press tap " + j.Version + " tells the tap"
+	}
+	return "press run " + w.Name + " " + j.Version + " uploads the release and tells the tap"
+}
+
 // tellOnce tells the tap of r, or shows what it would push, holding the
 // clone throughout.
-func tellOnce(ctx context.Context, j *job.Job, out config.TapOutput, r Told) error {
+func tellOnce(ctx context.Context, j *job.Job, out config.TapOutput, r job.Published) error {
 	t, err := newTeller(ctx, j, out, r)
 	if err != nil {
 		return err
@@ -84,11 +168,11 @@ func tellOnce(ctx context.Context, j *job.Job, out config.TapOutput, r Told) err
 }
 
 // untold is err, met once the release is uploaded and before the tap took
-// it: it says so first, so what git said ends it, and that press upload,
-// run again, finishes the release, but where err's fix says how. An
-// interrupt stays one.
+// it: it says so first, so what git said ends it, and that press tap
+// finishes the release, but where err's fix says how. An interrupt stays
+// one.
 func untold(j *job.Job, err error) error {
-	kind, what, fix := failure.KindFailed, err.Error(), uploadAgain(j)
+	kind, what, fix := failure.KindFailed, err.Error(), tellAgain(j)
 	if e, ok := errors.AsType[*failure.Error](err); ok {
 		kind = e.Kind
 		switch {
@@ -104,13 +188,14 @@ func untold(j *job.Job, err error) error {
 	return &failure.Error{Kind: kind, What: "the release is uploaded, but the tap isn't told: " + what, Fix: fix, Err: err}
 }
 
-// errFinishedByHand marks a failure that press upload, run again as things
+// errFinishedByHand marks a failure that press tap, run again as things
 // are, meets again: its fix says how to finish the release.
 var errFinishedByHand = errors.New("the release is finished by hand")
 
-// uploadAgain is the fix that finishes the release of j: the tap, holding
-// the file already, is left as it is.
-func uploadAgain(j *job.Job) string { return "run press upload " + j.Version + " again" }
+// tellAgain is the fix that finishes the release of j: press tap, run
+// alone, reads the sums the release serves, and a tap holding the file
+// already is left as it is.
+func tellAgain(j *job.Job) string { return "press tap " + j.Version + ", run again, tells the tap" }
 
 // teller tells the tap of one release.
 type teller struct {
@@ -128,7 +213,7 @@ type teller struct {
 // values the file is filled with, and the file the template fills, which
 // doesn't change as the tap does. A token the tap takes no file for is
 // refused before anything is read.
-func newTeller(ctx context.Context, j *job.Job, out config.TapOutput, r Told) (*teller, error) {
+func newTeller(ctx context.Context, j *job.Job, out config.TapOutput, r job.Published) (*teller, error) {
 	to, err := accountTap(j, out)
 	if err != nil {
 		return nil, err
@@ -223,11 +308,11 @@ func (t *teller) patch(current string) (string, error) {
 }
 
 // byHand is what, a schema 1 tag's file in the tap that press can't patch,
-// as err says: press upload, run again, reads the tag's schema 1 config, so
-// it fails again till what does says is done by hand; else the next
-// version ships on schema 2.
+// as err says: press tap, run again, reads the tag's schema 1 config, so it
+// fails again till what does says is done by hand; else the next version
+// ships on schema 2.
 func (t *teller) byHand(what, does string, err error) error {
-	fix := fmt.Sprintf("%s by hand, then run press upload %s again, which patches it; "+
+	fix := fmt.Sprintf("%s by hand, then run press tap %s, which patches it; "+
 		"or ship the next version on schema 2, with a template (docs/phase-2-plan.md §2.4, §2.6)", does, t.j.Version)
 	return &failure.Error{Kind: failure.KindFailed, What: what, Fix: fix, Err: errors.Join(errFinishedByHand, err)}
 }

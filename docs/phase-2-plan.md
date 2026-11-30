@@ -333,7 +333,7 @@ Schema 1 is decoded strictly against today's keys, with today's checks and messa
 | (nothing) | `WorktreeInclude: nil` |
 
 - Every project's schema 1 file keeps working for new releases too, until its own migration PR (slice M). So this path is in daily use for weeks, not only for old tags. **§9 changes this:** schema 1 has no process, so `press run` refuses it, and the Python press releases a schema 1 project until it moves. The Go press still reads schema 1 for `press check`, each block run alone, and a rebuild of an old tag.
-- `press check` on a schema 1 file adds one line, `config  schema 1: press reads it as before; schema 2 is in docs/phase-2-plan.md §2.4`, and doesn't fail. Under §9 the line says that `press run` needs schema 2 (§9.2).
+- `press check` on a schema 1 file adds one line, `config  schema 1: its blocks run alone, as before; press run needs schema 2 (docs/phase-2-plan.md §9.2)`, and doesn't fail.
 
 ### 2.6 Tap templates
 
@@ -1428,6 +1428,14 @@ Lee, 26 Nov: press is public by its first release, so this comes before J. Lee, 
 ### Z: README
 
 - Write the README and docs following the readme-and-docs skill and the layout of Lee's other projects (decision 9). It describes press as building blocks (decision 11): the blocks, processes, `press run`, and the four files.
+- **Repoint the messages that cite this plan** at the docs pages, once they're written: press shows these to its users, and the plan is no user's document.
+  - `internal/pipeline/run.go`: `processOf`'s schema 1 and no-process refusals (§9.2);
+  - `internal/pipeline/checks.go`: `checkConfig`'s schema 1 line (§9.2);
+  - `internal/process/process.go`: `pick`'s missing `processes.toml` (§9.2);
+  - `internal/release/tell.go`: `byHand`'s fix (§2.4, §2.6);
+  - `internal/release/tapfile.go`: a template the commit lacks (§2.6);
+  - `internal/tap/check.go`: a schema 1 token (§2.4); `internal/tap/patch.go`: a file that doesn't patch;
+  - `internal/config/account.go`: the Python press's `config.toml`, and no `account.toml` (§2.2, §2.3).
 - **Depends on:** building blocks (BB5 and BB6). It comes before P and J (§9.9), no longer last.
 
 ## 6. The bootstrap
@@ -1803,7 +1811,7 @@ url = "git@github.com:example/homebrew-tap.git"
 | `keep` | both | `dist` | `<cache>/<name>/<version>`, with `commit`, `notarised`, `included` and `built-by`; old releases pruned | `devid.Keep` and `appstore.Keep`, by route |
 | `archive` | App Store | the version (or the project's own, for a test build), the commit, `worktree_include` | the `.xcarchive` and `.ipa` in `dist`, the signer checked | `appstore.Build`: today's build step on the App Store route |
 | `github-release` | Developer ID | the version, the tag, what's kept (§9.5) | the archives and sums on the tag's GitHub release; the sums as published, for `tap` | `release.Upload`, without telling the tap |
-| `tap` | Developer ID | the version, the sums `github-release` published or the kept release's, the template from the release's commit | the tap's file, pushed (§9.6) | `release.Tell`, rewritten; `tap.Render`, `tap.Patch` |
+| `tap` | Developer ID | the version, the sums `github-release` published or, alone, those of what the tag's GitHub release serves, the template from the release's commit | the tap's file, pushed (§9.6) | `release.Tell`, rewritten; `tap.Render`, `tap.Patch` |
 | `testflight` | App Store | the version, the tag, the kept archive (§9.5) | the build uploaded, and processed by Apple | `appstore.Upload` |
 
 **Where a block splits or merges what's there:**
@@ -1819,7 +1827,7 @@ url = "git@github.com:example/homebrew-tap.git"
    - App Store: `archive`, `keep`, `testflight`.
 
    So no notarise before sign, no publishing before keep, no tap before the release it points at.
-3. **A workflow that builds** (it holds `build` or `archive`) **holds everything its blocks need,** each before it:
+3. **A workflow that builds** (it holds `build` or `archive`) **publishes nothing, and holds everything its blocks need,** each before it. It runs before the tag, and a publishing block after it, as the release tool tags between them, so `github-release`, `tap` and `testflight` go in a workflow of their own, run after the tag. What it needs:
 
    | Block | Needs |
    |---|---|
@@ -1830,17 +1838,16 @@ url = "git@github.com:example/homebrew-tap.git"
    | `package` | `sign`; `staple` where an app ships |
    | `sum` | `package` |
    | `keep` | `sum` and, where anything is notarised (`Project.NeedsNotarising`), `notarise`; on the App Store route, `archive` |
-   | `github-release`, `tap`, `testflight` | `keep` |
 
    A workflow that doesn't build works on what's built or kept, as each block run alone does, and only rules 1 and 2 apply to it.
-4. **A process that publishes** (any workflow holds `github-release`, `tap` or `testflight`) **has exactly one workflow that builds and keeps.** Its blocks up to `keep` are the **build workflow**, which press runs again from a tag whose kept build doesn't fit (§9.5).
+4. **A process that publishes** (any workflow holds `github-release`, `tap` or `testflight`) **has exactly one workflow that builds and keeps:** the **build workflow**, which press runs again from a tag whose kept build doesn't fit (§9.5). Before it does, rule 3 is checked again against the tag's config, which may ask more of it than HEAD's (an app to staple where HEAD ships none); where it fails, press builds nothing, and says to build the tag with its blocks alone.
 5. **Outputs and blocks agree:** `tap` needs a formula or cask output, and a formula or cask output needs `tap` (§9.2).
 
-**Check items follow the blocks.** `press check` runs the items of every block of the process, once each; `press run` runs those of the workflow's blocks quietly before its first block, and a rebuild those of the build workflow:
+**Check items follow the blocks.** `press check` runs the items of every block of the process, once each. `press run` runs items quietly before its first block: for the build workflow (rule 4), those of every block of the process, as it's the last command before the tag, so a missing `[tap]`, a template that won't fill or an origin off GitHub stops the release before it's tagged; for any other workflow, those of its own blocks. `build` and `archive` alone run their own; the other blocks alone, on what's built or kept or in a folder, and the publishing blocks alone, run none. A rebuild runs those of the build workflow:
 
 | Item | Applies |
 |---|---|
-| tools on PATH | `git` in a project; then each block's own: `build` `go` (a go binary) or `lipo` (an other); `sign` `codesign` and `security`; `notarise` and `staple` `xcrun`; `verify` `codesign`, `xcrun`, `spctl`, `xattr` and `ditto`; `package` `tar`, `ditto` and `plutil`; `github-release` `gh`; `archive` `xcodebuild`, `xcrun`, `security`, `codesign` and `plutil` |
+| tools on PATH | `git` in a project; then each block's own: `build` `go` (a go binary) or `lipo` (an other); `sign` `codesign` and `security`; `notarise` and `staple` `xcrun`; `verify` `codesign`, `xcrun`, `spctl`, `xattr` and `ditto`; `package` `tar`, `ditto` and `plutil`; `github-release` and `tap` `gh`; `archive` `xcodebuild`, `xcrun`, `security`, `codesign` and `plutil`; `testflight` `xcodebuild` and `plutil` |
 | keychain, Developer ID, trial signing | `sign`, and `build` where an app is embedded, as the build signs it |
 | notary sign-in | `notarise` |
 | App Store Mac | `archive` |
@@ -1849,12 +1856,12 @@ url = "git@github.com:example/homebrew-tap.git"
 | App Store app | `archive`, `testflight` |
 | checkout | a process that builds: clean but for the bookkeeping, and the tag free |
 | worktree files | `build` or `archive`, with `worktree_include` given |
-| github | `github-release`: `origin` names a GitHub repository (§9.7) |
-| tap | `tap`: the tap answers, and the template fills (§9.6) |
+| github | `github-release`, and `tap`, which reads what the release serves, but not of a pre-release: `origin` names a GitHub repository (§9.7) |
+| tap | `tap`: the tap answers, and the template fills (§9.6); a pre-release, which the tap isn't told of, asks nothing of it |
 
 - Outside a project, `press check` checks the Mac as today: the tools, the keychain, the Developer ID identity, the trial signing and the notary sign-in.
 - A schema 1 project, with no process, is checked by its route as today, but for the tap item.
-- A schema 2 project with no process gets the config, checkout and worktree items alone.
+- A schema 2 project with no process gets `git`, and the config, checkout and worktree items alone.
 
 ### 9.4 The commands
 
@@ -1862,7 +1869,7 @@ url = "git@github.com:example/homebrew-tap.git"
 |---|---|---|
 | `press check` | `[<version>]` | Checks the Mac and, in a project, its config, its process and its checkout, with the items of every block its process holds. It changes nothing. |
 | `press run` | `<workflow> <version> [<ref>] [--dry-run]` | Runs a workflow of the project's process, its blocks in order. |
-| `press build` | `[<version> [<ref>]]` | The `build` block alone. |
+| `press build` | `<version> [<ref>]` | The `build` block alone. |
 | `press sign`, `press verify` | `[--dev] [<folder>]` | As today. |
 | `press notarise`, `press staple`, `press package`, `press sum`, `press keep` | | As today, on what's built. |
 | `press archive` | `[<version> [<ref>]]` | The `archive` block alone. With no version, a test build of the project's own `MARKETING_VERSION`, with no tag, as today's `press build` of an App Store project. |
@@ -1876,10 +1883,12 @@ url = "git@github.com:example/homebrew-tap.git"
 2. A workflow the process lacks is a usage error, exit 2, naming the ones it has.
 3. The version is required, checked as today, and its tag is the project's `tag` filled. A ref is allowed only for a workflow that builds; for any other it's a usage error.
 4. The release's log opens, as today's verbs share it.
-5. **A workflow that builds** holds the work folder, runs its check items quietly, then each block in order. A failure once the build began drops what this run built, as `prepare` did.
-6. **A workflow that doesn't build** runs its check items quietly, then each block. A publishing block that must build the tag again runs the build workflow, holding the work folder for it, as today's upload did.
+5. **A workflow that builds** holds the work folder, runs its check items quietly, then each block in order: the build workflow's are those of every workflow of the process, as it's the last command before the tag; another's, one that keeps nothing, as `check = ["build", "sign", "verify"]`, its own. A failure once the build began drops what this run built, as `prepare` did.
+6. **A workflow that doesn't build** runs its own blocks' check items quietly, then each block: those on what's built holding the work folder across them, so no other press takes it between one and the next; then the publishing ones, holding none, on the tag's config, which must take the workflow by the order rules as HEAD's did (a tag that ships no formula or cask refuses a workflow holding `tap`, before anything is uploaded, saying to run the publishing blocks its outputs use alone). A publishing block that must build the tag again runs the build workflow, holding the work folder for it, as today's upload did.
 7. **`--dry-run`** is the publishing blocks': a workflow holding any other block refuses it, as a usage error. Each publishing block says what it would do, and sends, pushes and uploads nothing.
 8. Blocks hand each other what they made through the job: the version, the tag, the commit, and the sums `github-release` published, which `tap` fills the formula with.
+
+`processes.toml` is read by `press check`, `press run` and the publishing blocks alone, which resolve the process; any other block alone leaves it unread, so a broken one fails no `press sign --dev` in an Xcode build.
 
 **`press check`** adds the process to the project's block:
 
@@ -1934,21 +1943,21 @@ post_release = ['press run publish "$MINT_NEW_VERSION"']
    - **Damaged:** it isn't a repository whose top is the clone, or `origin` isn't `tap.url`, or a reset or clean below fails. It's deleted and cloned again, once.
    - **Each use:** `git fetch --prune origin`; the default branch from `git ls-remote --symref origin HEAD`; then `git checkout --force -B <branch> refs/remotes/origin/<branch>`, `git reset --hard refs/remotes/origin/<branch>` and `git clean -ffdx`. A fetch that fails fails the block, naming the tap: it's the network or the key, not a damaged clone.
 3. **The tap never goes back a version.** Where the tap's file holds `version "<v>"` newer than the release's, the release was superseded: said, and the tap left. A file of the token in the other folder (a formula where a cask is written) is refused, as the workflow refused it.
-4. **The file:** the template from the release's commit, filled with the sums (§9.4, step 8), or, for a schema 1 tag, the clone's file patched. Then `tap`'s checks: the version line, the class or cask line, the token, every Mac sum used. The size cap goes with the dispatch.
+4. **The file:** the template from the release's commit, filled with the sums (§9.4, step 8), or, for a schema 1 tag, the clone's file patched. Run alone, with no sums handed on, `tap` reads what the tag's GitHub release serves, as `github-release` reads it (§9.7): each file downloaded and summed, the archives checked against the release's checksums. A release that doesn't serve every file `github-release` uploads is refused before the tap is touched, saying to run the workflow that uploads: a missing archive as one the file would point at, the checksums alone as an upload unfinished. One listing an upload never finished is refused with the `gh release delete-asset` fix, as `github-release` refuses it. So the tap never names a file GitHub lacks, nor a sum other than the one served. A dry run of a release not yet made takes what's kept: where it's whole, before the tag; where it fits the tag, after it; else it says publishing builds the tag again, and shows the file with its sums unknown. Then `tap`'s checks: the version line, the class or cask line, the token, every Mac sum used. The size cap goes with the dispatch.
 5. **Write, then compare:** the whole file is written and staged. `git diff --cached --quiet` passing means the tap holds it already: said, and done.
 6. **A dry run** prints `git diff --cached`, then resets the clone, and pushes nothing.
 7. **Commit and push:** `git commit -m "Update <token> <formula|cask> to <version>"`, then `git push --porcelain origin HEAD:refs/heads/<branch>`.
 8. **A rejected push** (`[rejected]` for a non-fast-forward or fetch first) goes back to the fetch and reset, then 3 to 7 again: up to 5 tries in all, a second or two apart with jitter. Never a merge or a rebase. Any other push failure fails at once.
-9. **Every failure** says the release is uploaded and `press tap <version>` finishes it.
+9. **Every failure** says the release is uploaded and `press tap <version>` finishes it: run alone, it reads the sums the release serves.
 
 - **Call:** press commits and pushes as this Mac's git does: the user's name, email and signing settings, and the URL's credentials (an ssh key in the agent, or gh's credential helper). `Exec` gives git no terminal, so a credential that would ask fails at once, saying so.
 - **Call:** `ruby -c` isn't run. It needs a Ruby press doesn't own. The template is proven byte for byte when a project moves (slice M), and `tap`'s checks catch the lines the tap needs.
-- **`press check`'s tap item:** `git ls-remote --symref <url> HEAD`, which reads and changes nothing, then the template filled with stand-in sums, as today.
+- **`press check`'s tap item:** `git ls-remote --symref <url> HEAD`, which reads and changes nothing, then the template filled with stand-in sums, as today. For a pre-release it reads nothing.
 
 ### 9.7 github-release
 
-- **The repository is the project's own,** read from `git remote get-url origin`: `git@github.com:<owner>/<name>`, `ssh://git@github.com/<owner>/<name>` or `https://github.com/<owner>/<name>`, with or without `.git`. Any other is refused, naming the URL. Every `gh release` call names it with `-R <owner>/<name>`, rather than leaving gh to guess among remotes.
-- Today's rules carry over whole (§4.4 steps 1 to 6 and §8, the release review): the release must exist, with the `gh release create <tag> --verify-tag` fix, as making a release, its title and notes is the release tool's; nothing is replaced, judged by bytes; a release that lists every asset is read, never built.
+- **The repository is the project's own,** read from `git remote get-url origin`: `git@github.com:<owner>/<name>`, `ssh://git@github.com/<owner>/<name>` or `https://github.com/<owner>/<name>`, a user before the host or not, with or without `.git` and a closing `/`. Any other is refused, naming the URL: "press publishes to GitHub; origin is <url>", with the fix to point it at the project's GitHub repository. One shaped as an ssh host alias, `git@<host>:` of a host but `github.com`, is said to be one press can't read, with the fix to give origin as `git@github.com:<owner>/<name>.git`. Every `gh release` call names it with `-R <owner>/<name>`, rather than leaving gh to guess among remotes, as does every `gh` command a fix prints; `gh api` asks for the release at `repos/<owner>/<name>/releases/tags/<tag>`, the tag escaped, as it may hold a `/`.
+- Today's rules carry over whole (§4.4 steps 1 to 6 and §8, the release review): the release must exist, with the `gh release create <tag> --verify-tag -R <owner>/<name>` fix, as making a release, its title and notes is the release tool's; nothing is replaced, judged by bytes; a release that lists every asset is read, never built. A build made again is checked by the reuse rule before it goes up (§9.5); one that doesn't fit is refused, sending nothing, with the fix to check the tag didn't move as it was built, then publish again. It's left kept: the next run finds it doesn't fit and builds again.
 - It hands `tap` the sums as published: the kept archives' where they went up, or the downloaded ones' where the release served them already.
 
 ### 9.8 The slices
@@ -2047,7 +2056,7 @@ BB2, BB3 and BB4 touch disjoint files but for one line each in `internal/cli/ver
 - **Scope:**
   - `internal/cli`: `run`, `archive`, `github-release`, `tap` and `testflight`; `prepare` and `upload` go; `build` on an App Store project points to `archive`; `cli.Verbs` to match; every help by hand, at 80 columns, with its golden file.
   - `internal/pipeline`: the block table (each block's run, check items and whether it holds the work folder), `Run(ctx, j, workflow)`, `Alone(ctx, j, block)`, the check items by block (§9.3), `Check` saying the process, and the rebuild through the build workflow. `Plan`'s fixed tables, `Prepare` and `Upload` go.
-  - `internal/release`: `Upload` becomes the `github-release` block alone, naming the repository from `origin` (§9.7) and handing the published sums on in the job; `Tell` becomes the `tap` block, taking those sums, else the kept release's where it fits the tag, else refusing with `press run <publish> <version>`'s fix. `github.Client` gains `Repo`, passed as `-R`.
+  - `internal/release`: `Upload` becomes the `github-release` block alone, naming the repository from `origin` (§9.7) and handing the published sums on in the job; `Tell` becomes the `tap` block, taking those sums, else, alone, those of what the tag's GitHub release serves, read as `github-release` reads it, refusing a release that doesn't serve every file with the fix to run the workflow that uploads. `github.Client` gains `Repo`, passed as `-R`.
   - `internal/appstore`: `Upload` becomes the `testflight` block.
   - Every fix naming `press prepare` or `press upload` names the block or `press run`.
   - The smoke test: the fixture's `.press.toml` writes its own `[workflows]`; `press run` in place of `prepare`; `scripts/smoke`'s notes.
@@ -2056,12 +2065,12 @@ BB2, BB3 and BB4 touch disjoint files but for one line each in `internal/cli/ver
 - **Depends on:** BB2, BB3 and BB4.
 - **Tests:**
   - `TestRun_EachProjectEndToEnd`, a table over the schema 2 testdata, running its prepare workflow then its publish workflow through `cli.Run` on fakemac and asctest, checking exit 0, what's kept, what's uploaded and pushed, and every command's argv in order;
-  - `TestRun_ASchema1ProjectHasNoProcess`, `TestRun_AProjectWithNoProcess`, `TestRun_AWorkflowTheProcessLacksIsUsage`, `TestRun_TheVersionIsRequired`, `TestRun_ARefOnlyForAWorkflowThatBuilds`, `TestRun_DryRunOnlyForPublishingBlocks`;
-  - `TestRun_AFailureAfterTheBuildDropsWhatItBuilt`, `TestRun_RunsOnlyTheWorkflowsCheckItems`;
-  - `TestRun_ARebuildRunsTheBuildWorkflowOnTheTagsConfig`, including a schema 1 tag;
+  - `TestRun_ASchema1ProjectHasNoProcess`, `TestRun_AWorkflowTheProcessLacksIsUsage`, `TestRun_TheVersionIsRequired`, and `TestRun_Refusals`: no process, a ref for a workflow that doesn't build, `--dry-run` for one that doesn't only publish;
+  - `TestRun_AFailureAfterTheBuildDropsWhatItBuilt`, `TestRun_ChecksWhatTheWorkflowsToRunNeed`;
+  - `TestRebuild_RunsHEADsBuildWorkflowOnTheTagsConfig`, including a schema 1 tag;
   - `TestBlocksAlone_MakeWhatTheirWorkflowDoes`, `TestBuild_AnAppStoreProjectPointsToArchive`;
-  - `TestCheck_SaysTheProcessAndWhereItCameFrom`, `TestCheck_ItemsFollowTheBlocks`, `TestCheck_Schema1IsCheckedByItsRouteButTheTap`;
-  - `TestGitHubRelease_NamesTheRepositoryFromOrigin`, `TestGitHubRelease_RefusesARemoteNotOnGitHub`, `TestTap_TakesTheSumsGitHubReleasePublished`, `TestTap_AloneTakesTheKeptReleaseThatFits`, `TestTap_AloneWithNothingFittingSaysToRunPublish`;
+  - `TestCheck_SaysAProcessOfTheProjectsOwnAndItsBookkeeping`, `TestChecks_FollowTheBlocks`, `TestCheck_ASchema1ConfigIsCheckedByItsRouteButTheTap`;
+  - `TestGitHubRelease_NamesTheRepositoryFromOrigin`, `TestGitHubRelease_RefusesARemoteNotOnGitHub`, `TestTap_TakesTheSumsGitHubReleasePublished`, `TestTap_AloneTellsTheTapWhatGitHubServes`, `TestTap_AloneRefusesAReleaseNotServingEveryFile`;
   - `TestRawErrors_EveryOutsideFailureIsSaidInPresssWords` and `TestCLI_EveryVerbThroughTheRealDispatch`, over the new commands;
   - `TestHelp_PinnedText`.
 - **Decisions:** §9.3, §9.4, §9.7.

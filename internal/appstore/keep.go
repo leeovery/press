@@ -32,7 +32,7 @@ func Keep(ctx context.Context, j *job.Job) error {
 		}
 	}
 	if archive := archivePath(w.Dist, j.Project); !files.IsRegular(filepath.Join(archive, "Info.plist")) {
-		return failure.Fail(w.Dist+" holds no "+filepath.Base(archive)+" to keep", "press build archives it")
+		return failure.Fail(w.Dist+" holds no "+filepath.Base(archive)+" to keep", "press archive archives it")
 	}
 	records := []struct{ name, text string }{
 		{"commit", state.Commit},

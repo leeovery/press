@@ -33,14 +33,14 @@ func TestPrepare_AStderrWhoseReaderHasGoneStopsTheRunAsEver(t *testing.T) {
 			return b.m.Simulate(c)
 		})
 
-		code, _ := b.pressInto(ctx, brokenPipe{}, "prepare", "1.2.3")
+		code, _ := b.pressInto(ctx, brokenPipe{}, "run", "prepare", "1.2.3")
 
 		logged := strings.Split(strings.TrimSpace(readFile(t, filepath.Join(b.m.Home, "logs", "kit-1.2.3.log"))), "\n")
 		if last := logged[len(logged)-1]; code != 130 || !strings.HasPrefix(last, "press: interrupted") {
-			t.Errorf("press prepare 1.2.3, its stderr gone, then interrupted = %d, its log ending %q, want 130, the interrupt the log's last words", code, last)
+			t.Errorf("press run prepare 1.2.3, its stderr gone, then interrupted = %d, its log ending %q, want 130, the interrupt the log's last words", code, last)
 		}
 		if lock := filepath.Join(b.cache(), "kit", "lock"); files.IsRegular(lock) {
-			t.Errorf("press prepare 1.2.3, its stderr gone, left its lock %s", lock)
+			t.Errorf("press run prepare 1.2.3, its stderr gone, left its lock %s", lock)
 		}
 	})
 }
@@ -51,9 +51,7 @@ func TestPrepare_TheLogHoldsTheCommandsRunBeforeItOpened(t *testing.T) {
 		b := newBench(t)
 		projectNamed(t, "ferry", 2).on(t, b)
 
-		if code, _, stderr := b.press(t.Context(), "prepare", "1.2.3"); code != 0 {
-			t.Fatalf("press prepare 1.2.3 = %d, saying\n%s", code, stderr)
-		}
+		ran("run prepare 1.2.3")(t, b)
 
 		logged := strings.Split(readFile(t, filepath.Join(b.m.Home, "logs", "Ferry-1.2.3.log")), "\n")
 		for _, want := range []string{
@@ -61,8 +59,8 @@ func TestPrepare_TheLogHoldsTheCommandsRunBeforeItOpened(t *testing.T) {
 			"$ git show " + fakemac.Commit + ":.press.toml",
 			"$ xcodebuild -showBuildSettings -json -project Ferry.xcodeproj -scheme Ferry -configuration Release",
 		} {
-			if i := slices.Index(logged, want); i < 1 || !strings.HasPrefix(logged[0], "== press prepare 1.2.3, ") {
-				t.Errorf("the log of press prepare 1.2.3 holds %q at line %d, after %q, want it after the header", want, i, logged[0])
+			if i := slices.Index(logged, want); i < 1 || !strings.HasPrefix(logged[0], "== press run prepare 1.2.3, ") {
+				t.Errorf("the log of press run prepare 1.2.3 holds %q at line %d, after %q, want it after the header", want, i, logged[0])
 			}
 		}
 	})
