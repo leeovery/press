@@ -2,8 +2,8 @@
 
 A tag is public, and hard to take back once it's pushed. So press does the slow work, and the
 work most likely to fail, before your release tool tags. It builds, signs and notarises the
-release, checks what publishing will need, then keeps the release. If anything fails, nothing is
-public yet: you fix it and run again.
+release, and checks what publishing will need. Then it keeps the release. If anything fails,
+nothing is public yet: you fix it and run again.
 
 ## Try it
 
@@ -25,7 +25,7 @@ widget
 
 Each line is something press checked:
 
-- `checkout`: HEAD has no changes beyond the bookkeeping, and the tag `v1.4.0` isn't made yet.
+- `checkout`: the checkout has no changes beyond the bookkeeping, and the tag `v1.4.0` isn't made yet.
 - `github`: the `origin` remote names a GitHub repository, which `github-release` uploads to.
 - `tap`: the tap answers, and the formula template fills.
 - Under `the Mac`, above these: the signing keychain opens, and the App Store Connect key signs in.
@@ -58,7 +58,7 @@ fix: build the tag: press run prepare 1.4.0 v1.4.0 builds it
 ## What happens
 
 - press builds the one commit whose `.press.toml` it read, HEAD unless you give a ref, in a fresh worktree in the cache.
-- A build of HEAD refuses a checkout with changes, or HEAD moved, before it builds and again after.
+- A build of HEAD stops if the checkout has changes or HEAD has moved. It checks before it builds, and again after it builds and before it keeps.
 - `press run prepare` checks what every workflow of the process needs first, so a publishing problem stops the release before the tag.
 - `notarise` waits for Apple's verdict, so a build Apple refuses stops here, with Apple's log.
 - `keep` stores the release with its commit, and refuses a build Apple hasn't notarised since it was signed.
@@ -66,7 +66,7 @@ fix: build the tag: press run prepare 1.4.0 v1.4.0 builds it
 
 ## Good to know
 
-- A whole path, which may be a folder, may change in any way. A file with a line pattern may change only on the lines the pattern matches, and only to the release's version.
+- A whole path, which may be a folder, may change in any way. A file with a line pattern may change only on the lines the pattern matches, and only to the release's version. That file must exist at the commit built, holding a version where the pattern matches.
 - The clean check leaves the bookkeeping out too, so your release tool may write those files before `prepare` runs.
 - A line pattern holds `{version}` once, with text beside it. `.press.toml` itself can't be listed, because a change to it changes what's built.
 - The kept release fits the tag if it was built from the tag's commit or one before it. The tag must also change nothing since then beyond the bookkeeping:

@@ -1,8 +1,8 @@
 # Finishing a release: rerun only what failed
 
 When a release fails, you run again only the part that failed, and press picks up where it
-stopped. Before the tag, nothing is public: fix the problem and run `prepare` again. After the
-tag, run the publishing workflow again, or only the failed block. A rerun never replaces a file
+stopped. Before the tag, nothing is public: fix the problem and run your release tool again.
+After the tag, run the publishing workflow again, or only the failed block. A rerun never replaces a file
 already published.
 
 ## Try it
@@ -23,7 +23,7 @@ press run publish 1.4.0 --dry-run
 press tap 1.4.0
 ```
 
-The dry run starts with this line, because the GitHub release is whole:
+Because the GitHub release is whole, the dry run says, after its header:
 
 ```text
 v1.4.0 lists every asset already, so press would build and upload nothing: it never replaces a published build.
@@ -38,23 +38,15 @@ What to run depends on where the release stopped:
 | At `tap` | `press tap 1.4.0` |
 | After the tag, before publish | `press run publish 1.4.0` |
 
-Every refusal says the problem on the `press:` line, and the next step on the `fix:` line. The
-exit code says what kind of failure it was:
-
-| Code | Meaning |
-|---|---|
-| 1 | It failed |
-| 3 | A config file is wrong |
-| 4 | Apple hasn't answered yet |
-| 130 | You interrupted it |
+Most refusals say the problem on the `press:` line, and the next step on the `fix:` line.
 
 ## What happens
 
 - `github-release` uploads only the files the GitHub release doesn't list yet, so `press github-release 1.4.0` finishes a half-done upload.
-- A file the release lists already must match the kept file by its sum. If it doesn't, press refuses, and the fix gives the `gh release delete-asset` command.
+- If the release lists some of the files, each must match the kept file by its sum, and no upload may be unfinished. If not, press refuses, and the fix gives the `gh release delete-asset` command.
 - If the release lists every file, `github-release` uploads nothing, and hands `tap` the sums of the files GitHub serves.
-- `tap` writes the whole formula or cask each time, so a rerun can't apply a change twice. A tap that holds `1.4.0` already is left as it is, and so is one with a newer version.
-- If the tap moved on, a rejected push is tried again from the new tip, up to 5 times, never merged or forced.
+- `tap` writes the whole formula or cask each time. If the tap holds that exact file already, nothing is pushed, and a tap on a newer version is left as it is.
+- If the tap moved on, press tries the push again from the new tip, up to 5 tries in all. It never merges or forces.
 - `press tap 1.4.0` run alone reads the sums of what GitHub serves, and refuses until the release serves every file.
 
 ## Good to know
@@ -65,6 +57,16 @@ exit code says what kind of failure it was:
 - A pre-release, such as `1.4.1-rc.1`, never reaches the tap. The tap stays on the latest release.
 
 ## Reference
+
+The exit code says what kind of failure it was:
+
+| Code | Meaning |
+|---|---|
+| 1 | It failed |
+| 2 | The command was wrong, such as `--dry-run` on a workflow that builds |
+| 3 | A config file is wrong |
+| 4 | Apple hasn't answered yet |
+| 130 | You interrupted it |
 
 | Page | What it covers |
 |---|---|
