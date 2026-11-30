@@ -224,6 +224,109 @@ scripts/personal-data-scan  # no personal data in the files or the history
   carry, and what GitHub held at the last fetch, but not another local branch, so push from the
   branch scanned. It refuses a shallow repository.
 
+## Writing the docs
+
+The README and `docs/` are written for developers who ship Mac software outside the App Store, or
+iPhone apps to TestFlight, from their own Mac: Mac first, iOS second. These rules are the
+readme-and-docs skill's, adapted to press where this section says so. Every page keeps them, and
+a reviewer checks them. `DESIGN.md` and the `docs/phase-*.md` records are for contributors, and
+none of this applies to them. The code wins over any page: check every claim against it.
+
+1. **One idea a sentence.** Fewer than 5% of a page's sentences run over 25 words.
+2. **One topic a paragraph,** its point first, 3 to 5 sentences. No paragraph runs over 100 words.
+3. **Example first, rule after.** Show the command and what it prints, then explain.
+4. **No fact-chains.** Three or more items make a list. Conditions make an if-then table.
+5. **Name the thing.** At most one "its" a sentence, and only for the subject. Repeat the noun
+   rather than leave a pronoun to work out.
+6. **No possessive chains.** One possessive a noun phrase, and under 1.5 per 100 words on a page.
+   A single possessive that reads naturally ("the project's tag") beats "the tag of the
+   project"; a verb ("the project tags it") beats both. The limit is a ceiling, not a target:
+   never write "the X of the Y" to dodge it. Never drop the verb from a second clause.
+7. **Plain words in their usual sense:** "if", not "where"; "only", not "alone"; "because" and
+   "for example", not "as".
+8. **One term, one meaning.** Each term is defined once, in `docs/glossary.md`, and never used for
+   anything else. Use the words press's help and errors use.
+9. **Headings that inform,** the first two words carrying it. H3 at most.
+10. **The main path on the page.** Edge cases go one level down, in Reference or Troubleshooting,
+    behind a clear link.
+11. **Link to whole pages.** Never link to a heading in another file: the GitHub phone app opens
+    such a link at the top of the page.
+12. **Benefits first, and specific:** a number or something you'll see, never praise. No
+    question openers.
+13. **"You" and the active voice.** Give a condition before the instruction it governs.
+
+**On a phone,** where the pages are read in the GitHub app:
+
+- Code lines run 52 columns at most. A comment goes on a line of its own above its command, never
+  trailing it. A TOML array that runs wider is written over several lines.
+- Tables run 4 columns at most, with short cells. No `<br>`.
+- Output press prints goes in a `console` or `text` fence. A wide line there can't be rewrapped,
+  so it's a sign for a reviewer, not a failure.
+
+**The measured limits,** which the skill's meter checks, and fails a page on:
+
+| Check | Limit |
+|---|---|
+| Sentences over 25 words | under 5% of a page |
+| Paragraphs and list items | 100 words at most |
+| Possessives | under 1.5 per 100 words |
+| Links to a heading in another file | none |
+| Broken relative links | none |
+| Code lines over 52 columns | none |
+| Heading depth | H3 at most |
+
+```bash
+S=~/.claude/skills/readme-and-docs/scripts
+# Measure one page, with every offending line
+python3 -I $S/measure.py --root . \
+  docs/processes.md --detail
+```
+
+With no page named, it measures `README.md` and `docs/`: leave out the contributor records with
+`--exclude`. Fix what it flags in the prose, never by bending the prose to the meter.
+
+**Nothing personal,** as the house rules say. The docs keep placeholders of their own, apart from
+the code's, the same way on every page:
+
+- company Acme; team ID `A1B2C3D4E5`; identity `Developer ID Application: Acme Ltd (A1B2C3D4E5)`;
+- App Store Connect key ID `ABC123DEFG`, issuer `00000000-0000-0000-0000-000000000000`;
+- a command-line tool `widget`, a Mac app `Widget.app`, an iPhone app `Widget`, bundle ID
+  `com.acme.widget`;
+- GitHub repository `acme/widget`; tap `git@github.com:acme/homebrew-tap.git`;
+- versions `1.4.0` and `1.4.1`; tag `v1.4.0`.
+
+The docs name no other project of the maintainer's and not the maintainer's tap; press's own
+install line, `brew install leeovery/tools/press`, is the one exception. press knows no release
+tool, so the docs say "your release tool" and show its hooks generically. mint is named on two
+pages only: `docs/release-tool.md` and `docs/reference/environment.md`.
+
+**A feature page** runs 300 to 700 words, with headings no deeper than H2, in this order. The
+skill's "moment", a still or clip, is dropped: press has no screens to record, so no page has a
+logo, hero, screenshot or recording.
+
+- **Title:** the benefit, its first two words carrying it, as "Processes: your release steps,
+  named once in config".
+- **Opening:** 40 to 60 words on what it does for you and when you'd want it.
+- **Try it:** two to four shell commands, or a config file and the command that reads it, before
+  any rule. Each command has a comment on its own line above it.
+- **What happens:** 3 to 6 one-sentence bullets on what you'll notice, not how it's built.
+- **Good to know:** 2 to 4 bullets of limits, costs and objections.
+- **Reference:** a table of 8 rows at most, or links to the command, configuration and
+  troubleshooting pages.
+- **Related:** 2 or 3 links to other pages.
+
+**Pages by purpose:**
+
+| Page | Shape |
+|---|---|
+| README | The skill's outline, its screens section a "What it ships" table |
+| Docs index | Grouped by task; each line says what the page answers |
+| Feature page | The template above |
+| Command page | "`press <verb>`: what it's for", an example, the synopsis, a flags table |
+| Reference page | One a config file: an example, then a table of key, type and meaning |
+| Troubleshooting page | One an area: each symptom a heading, then the cause and the fix |
+| Glossary | Each term in bold, then one to three plain sentences; one meaning a term |
+
 ## Test isolation
 
 No test touches the real network, environment, home folder, config, keychains, keys or programs.
