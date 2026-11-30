@@ -15,13 +15,11 @@ import (
 
 // The shapes a version takes. A release's is 1.2.3, or 1.2.3 with a
 // pre-release suffix; an App Store project's own MARKETING_VERSION, as Apple
-// reads it, is up to three numbers. A line pattern's version slot holds
-// either, or any numbers joined by dots, with a build after, as +5, too.
+// reads it, is up to three numbers.
 const (
-	prereleasePattern = `(?:-[0-9A-Za-z.-]+)?`
-	releasePattern    = `[0-9]+\.[0-9]+\.[0-9]+` + prereleasePattern
-	marketingPattern  = `[0-9]+(?:\.[0-9]+){0,2}`
-	slotPattern       = `[0-9]+(?:\.[0-9]+)*` + prereleasePattern + `(?:\+[0-9A-Za-z.-]+)?`
+	numbersPattern   = `[0-9]+\.[0-9]+\.[0-9]+`
+	releasePattern   = numbersPattern + `(?:-[0-9A-Za-z.-]+)?`
+	marketingPattern = `[0-9]+(?:\.[0-9]+){0,2}`
 )
 
 var (

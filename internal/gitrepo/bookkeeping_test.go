@@ -53,14 +53,16 @@ func lineFileSince(path, before, after string) []runnertest.Answer {
 	)
 }
 
-// Line patterns of the Beyond tests, beside versionFile's: a version line
-// in each of a project's build settings, and a file of the version alone.
+// Line patterns of the Beyond tests, beside versionFile's: those whose text
+// after {version} closes the slot, as build settings, a package's manifest
+// and an app's Info.plist; and those with none, the slot open.
 var (
-	settings = config.Bookkeeping{Path: "project.pbxproj", Line: "MARKETING_VERSION = {version};"}
-	bare     = config.Bookkeeping{Path: "VERSION.txt", Line: "{version}"}
-	manifest = config.Bookkeeping{Path: "package.json", Line: `"version": "{version}"`}
-	plist    = config.Bookkeeping{Path: "Info.plist", Line: "<string>{version}</string>"}
-	shell    = config.Bookkeeping{Path: "env.sh", Line: "VERSION={version}"}
+	settings   = config.Bookkeeping{Path: "project.pbxproj", Line: "MARKETING_VERSION = {version};"}
+	manifest   = config.Bookkeeping{Path: "package.json", Line: `"version": "{version}"`}
+	plist      = config.Bookkeeping{Path: "Info.plist", Line: "<string>{version}</string>"}
+	shell      = config.Bookkeeping{Path: "env.sh", Line: "VERSION={version}"}
+	dockerfile = config.Bookkeeping{Path: "Dockerfile", Line: "FROM press:{version}"}
+	archive    = config.Bookkeeping{Path: "release.env", Line: "ARCHIVE=app-{version}"}
 )
 
 func TestBeyond_ATagChangingOnlyBookkeepingFits(t *testing.T) {
@@ -141,10 +143,14 @@ func TestBeyond_ALinePatternFitsItsVersionLinesSetToTheRelease(t *testing.T) {
 		before, after string
 	}{
 		{name: "one line", entry: versionFile, before: "x\nVERSION = 1.2.2\ny\n", after: "x\nVERSION = 1.2.3\ny\n"},
-		{name: "each line it matches", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = 1.2.3;\n"},
+		{name: "each line it matches", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.2.2;\nRelease\n\tMARKETING_VERSION = 1.2.2;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = 1.2.3;\n"},
+		{name: "a test target's 1.0 beside the app's version, kept", entry: settings, before: "Tests\n\tMARKETING_VERSION = 1.0;\nApp\n\tMARKETING_VERSION = 1.2.2;\n", after: "Tests\n\tMARKETING_VERSION = 1.0;\nApp\n\tMARKETING_VERSION = 1.2.3;\n"},
+		{name: "a pre-release before, the slot closed", entry: manifest, before: "{\n  \"version\": \"1.2.3-rc.1\"\n}\n", after: "{\n  \"version\": \"1.2.3\"\n}\n"},
 		{name: "lines ending in \\r\\n", entry: versionFile, before: "x\r\nVERSION = 1.2.2\r\n", after: "x\r\nVERSION = 1.2.3\r\n"},
-		{name: "the version alone", entry: bare, before: "1.2.2\n", after: "1.2.3\n"},
-		{name: "text after a version with nothing after it, kept", entry: versionFile, before: "VERSION = 1.2.2 # set by the release\n", after: "VERSION = 1.2.3 # set by the release\n"},
+		{name: "the slot open, a comment kept", entry: versionFile, before: "VERSION = 1.2.2 # set by the release\n", after: "VERSION = 1.2.3 # set by the release\n"},
+		{name: "the slot open, an image's suffix kept", entry: dockerfile, before: "FROM press:1.2.2-alpine3.19\n", after: "FROM press:1.2.3-alpine3.19\n"},
+		{name: "the slot open, an archive's name kept", entry: archive, before: "ARCHIVE=app-1.2.2-macos-arm64.zip\n", after: "ARCHIVE=app-1.2.3-macos-arm64.zip\n"},
+		{name: "the slot open, a fourth number kept", entry: versionFile, before: "VERSION = 1.2.2.5\n", after: "VERSION = 1.2.3.5\n"},
 		{name: "a slot holding other text, kept", entry: plist, before: "<string>1.2.2</string><string>YES</string>\n", after: "<string>1.2.3</string><string>YES</string>\n"},
 	}
 	for _, tt := range tests {
@@ -167,19 +173,79 @@ func TestBeyond_ALinePatternRefusesAnythingButItsVersionLinesSet(t *testing.T) {
 		name          string
 		entry         config.Bookkeeping
 		before, after string
+		// differs is where the tag's file first differs from the commit's
+		// with its versions set to 1.2.3.
+		differs string
 	}{
-		{name: "another line changed", entry: versionFile, before: "x\nVERSION = 1.2.2\ny\n", after: "z\nVERSION = 1.2.3\ny\n"},
-		{name: "another version", entry: versionFile, before: "x\nVERSION = 1.2.2\n", after: "x\nVERSION = 1.2.4\n"},
-		{name: "a version the release's is the start of", entry: manifest, before: "{\n  \"version\": \"1.2.2\"\n}\n", after: "{\n  \"version\": \"1.2.30\"\n}\n"},
-		{name: "text after a version with nothing after it, dropped", entry: shell, before: "VERSION=1.2.2; export FEATURE=on\n", after: "VERSION=1.2.3\n"},
-		{name: "text after a version with nothing after it, changed", entry: versionFile, before: "VERSION = 1.2.2 # set by the release\n", after: "VERSION = 1.2.3 # changed\n"},
-		{name: "a slot holding other text, set", entry: plist, before: "<string>1.2.2</string><string>YES</string>\n", after: "<string>1.2.3</string><string>1.2.3</string>\n"},
-		{name: "a version line emptied", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = ;\n"},
-		{name: "a version line added", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = 1.2.3;\n"},
-		{name: "a version line removed", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\n"},
-		{name: "no version line left", entry: versionFile, before: "x\nVERSION = 1.2.2\n", after: "x\nversion: 1.2.3\n"},
-		{name: "lines ending in \\r\\n, another changed", entry: versionFile, before: "x\r\nVERSION = 1.2.2\r\n", after: "z\r\nVERSION = 1.2.3\r\n"},
-		{name: "the version alone, a line added", entry: bare, before: "1.2.2\n", after: "1.2.3\nnotes\n"},
+		{
+			name: "another line changed", entry: versionFile, before: "x\nVERSION = 1.2.2\ny\n", after: "z\nVERSION = 1.2.3\ny\n",
+			differs: `its line 1 reads "z\n", where press expected "x\n"`,
+		},
+		{
+			name: "another version", entry: versionFile, before: "x\nVERSION = 1.2.2\n", after: "x\nVERSION = 1.2.4\n",
+			differs: `its line 2 reads "VERSION = 1.2.4\n", where press expected "VERSION = 1.2.3\n"`,
+		},
+		{
+			name: "a version the release's is the start of", entry: manifest, before: "{\n  \"version\": \"1.2.2\"\n}\n", after: "{\n  \"version\": \"1.2.30\"\n}\n",
+			differs: `its line 2 reads "  \"version\": \"1.2.30\"\n", where press expected "  \"version\": \"1.2.3\"\n"`,
+		},
+		{
+			name: "the slot open, the text after dropped", entry: shell, before: "VERSION=1.2.2; export FEATURE=on\n", after: "VERSION=1.2.3\n",
+			differs: `its line 1 reads "VERSION=1.2.3\n", where press expected "VERSION=1.2.3; export FEATURE=on\n"`,
+		},
+		{
+			name: "the slot open, a comment changed", entry: versionFile, before: "VERSION = 1.2.2 # set by the release\n", after: "VERSION = 1.2.3 # changed\n",
+			differs: `its line 1 reads "VERSION = 1.2.3 # changed\n", where press expected "VERSION = 1.2.3 # set by the release\n"`,
+		},
+		{
+			name: "the slot open, an image's suffix dropped", entry: dockerfile, before: "FROM press:1.2.2-alpine3.19\n", after: "FROM press:1.2.3\n",
+			differs: `its line 1 reads "FROM press:1.2.3\n", where press expected "FROM press:1.2.3-alpine3.19\n"`,
+		},
+		{
+			name: "the slot open, an archive's name dropped", entry: archive, before: "ARCHIVE=app-1.2.2-macos-arm64.zip\n", after: "ARCHIVE=app-1.2.3\n",
+			differs: `its line 1 reads "ARCHIVE=app-1.2.3\n", where press expected "ARCHIVE=app-1.2.3-macos-arm64.zip\n"`,
+		},
+		{
+			name: "the slot open, a fourth number dropped", entry: versionFile, before: "VERSION = 1.2.2.5\n", after: "VERSION = 1.2.3\n",
+			differs: `its line 1 reads "VERSION = 1.2.3\n", where press expected "VERSION = 1.2.3.5\n"`,
+		},
+		{
+			// A release after a pre-release, its file's slot open, builds again once.
+			name: "the slot open, a pre-release before", entry: versionFile, before: "VERSION = 1.2.3-rc.1\n", after: "VERSION = 1.2.3\n",
+			differs: `its line 1 reads "VERSION = 1.2.3\n", where press expected "VERSION = 1.2.3-rc.1\n"`,
+		},
+		{
+			name: "a slot holding other text, set", entry: plist, before: "<string>1.2.2</string><string>YES</string>\n", after: "<string>1.2.3</string><string>1.2.3</string>\n",
+			differs: `its line 1 reads "<string>1.2.3</string><string>1.2.3</string>\n", where press expected "<string>1.2.3</string><string>YES</string>\n"`,
+		},
+		{
+			name: "a test target's 1.0 set too", entry: settings, before: "Tests\n\tMARKETING_VERSION = 1.0;\nApp\n\tMARKETING_VERSION = 1.2.2;\n", after: "Tests\n\tMARKETING_VERSION = 1.2.3;\nApp\n\tMARKETING_VERSION = 1.2.3;\n",
+			differs: `its line 2 reads "\tMARKETING_VERSION = 1.2.3;\n", where press expected "\tMARKETING_VERSION = 1.0;\n"`,
+		},
+		{
+			name: "a version line emptied", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.2.2;\nRelease\n\tMARKETING_VERSION = 1.2.2;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = ;\n",
+			differs: `its line 4 reads "\tMARKETING_VERSION = ;\n", where press expected "\tMARKETING_VERSION = 1.2.3;\n"`,
+		},
+		{
+			name: "a version line added", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.2.2;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = 1.2.3;\n",
+			differs: `its line 3 reads "Release\n", where press expected the file to end`,
+		},
+		{
+			name: "a version line removed", entry: settings, before: "Debug\n\tMARKETING_VERSION = 1.2.2;\nRelease\n\tMARKETING_VERSION = 1.2.2;\n", after: "Debug\n\tMARKETING_VERSION = 1.2.3;\n",
+			differs: `it ends before line 3, where press expected "Release\n"`,
+		},
+		{
+			name: "no version line left", entry: versionFile, before: "x\nVERSION = 1.2.2\n", after: "x\nversion: 1.2.3\n",
+			differs: `its line 2 reads "version: 1.2.3\n", where press expected "VERSION = 1.2.3\n"`,
+		},
+		{
+			name: "lines ending in \\r\\n, another changed", entry: versionFile, before: "x\r\nVERSION = 1.2.2\r\n", after: "z\r\nVERSION = 1.2.3\r\n",
+			differs: `its line 1 reads "z\r\n", where press expected "x\r\n"`,
+		},
+		{
+			name: "the last line's ending dropped", entry: versionFile, before: "VERSION = 1.2.2\n", after: "VERSION = 1.2.3",
+			differs: `its line 1 reads "VERSION = 1.2.3", where press expected "VERSION = 1.2.3\n"`,
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -188,7 +254,7 @@ func TestBeyond_ALinePatternRefusesAnythingButItsVersionLinesSet(t *testing.T) {
 
 			why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, tt.entry))
 
-			if want := "changes " + tt.entry.Path + " beyond setting its version lines to 1.2.3"; err != nil || why != want {
+			if want := "changes " + tt.entry.Path + " beyond setting its version lines to 1.2.3: " + tt.differs; err != nil || why != want {
 				t.Errorf("Beyond() with %s, %s = %q, %v, want %q", tt.entry.Path, tt.name, why, err, want)
 			}
 		})
@@ -206,6 +272,7 @@ func TestBeyond_ALinePatternMatchingNoLineAtTheCommitBuiltDoesntFit(t *testing.T
 		{name: "an empty slot", entry: versionFile, before: "x\nVERSION = \n", after: "x\nVERSION = 1.2.3\n"},
 		{name: "an empty slot, the text after it taken", entry: manifest, before: "{\"version\": \"\", \"debug\": \"true\"}\n", after: "{\"version\": \"1.2.3\"debug\": \"true\"}\n"},
 		{name: "a slot holding a setting", entry: settings, before: "MARKETING_VERSION = $(BASE);\n", after: "MARKETING_VERSION = 1.2.3;\n"},
+		{name: "a slot holding two numbers", entry: settings, before: "MARKETING_VERSION = 1.0;\n", after: "MARKETING_VERSION = 1.2.3;\n"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -214,7 +281,7 @@ func TestBeyond_ALinePatternMatchingNoLineAtTheCommitBuiltDoesntFit(t *testing.T
 
 			why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(changelog, tt.entry))
 
-			if want := "changes " + tt.entry.Path + ", which holds no line matching " + tt.entry.Line + " at the commit built"; err != nil || why != want {
+			if want := "changes " + tt.entry.Path + ", which at the commit built holds no version where its line matches " + tt.entry.Line + " (a version, as 1.2.3)"; err != nil || why != want {
 				t.Errorf("Beyond() with %s at the commit built = %q, %v, want %q", tt.name, why, err, want)
 			}
 		})
@@ -233,7 +300,7 @@ func TestBeyond_EachLinePatternFileChangedMustFit(t *testing.T) {
 
 	why, err := gitrepo.New(fake, root).Beyond(t.Context(), commit, release(plist, versionFile))
 
-	if want := "changes VERSION beyond setting its version lines to 1.2.3"; err != nil || why != want {
+	if want := `changes VERSION beyond setting its version lines to 1.2.3: its line 1 reads "y\n", where press expected "x\n"`; err != nil || why != want {
 		t.Errorf("Beyond() with Info.plist fitting and VERSION not = %q, %v, want %q", why, err, want)
 	}
 }

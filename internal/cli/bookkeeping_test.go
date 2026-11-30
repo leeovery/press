@@ -298,7 +298,7 @@ func TestUpload_ATagChangingMoreBuildsItAgain(t *testing.T) {
 			name:        "a version file beyond its version line",
 			bookkeeping: `["CHANGELOG.md", ` + versionLine + "]",
 			set:         func(t *testing.T, b *bench) { taggedWithVersion(t, b, "y\nVERSION = 1.2.3\n") },
-			want:        "changes VERSION beyond setting its version lines to 1.2.3",
+			want:        `changes VERSION beyond setting its version lines to 1.2.3: its line 1 reads "y\n", where press expected "x\n"`,
 		},
 	}
 	for _, tt := range tests {

@@ -90,11 +90,38 @@ func (g *Repo) versionLineAlone(ctx context.Context, commit string, r Release, b
 	case !inTag:
 		return "removes " + b.Path, nil
 	case line.Count(before) == 0:
-		return fmt.Sprintf("changes %s, which holds no line matching %s at the commit built", b.Path, b.Line), nil
-	case line.WithVersion(before, r.Version) != after:
-		return fmt.Sprintf("changes %s beyond setting its version lines to %s", b.Path, r.Version), nil
+		return fmt.Sprintf("changes %s, which at the commit built holds no version where its line matches %s (a version, as 1.2.3)", b.Path, b.Line), nil
+	}
+	if want := line.WithVersion(before, r.Version); want != after {
+		return fmt.Sprintf("changes %s beyond setting its version lines to %s: %s", b.Path, r.Version, firstDifference(want, after)), nil
 	}
 	return "", nil
+}
+
+// firstDifference says where got first differs from want, line by line, each
+// line shown whole, its ending too.
+func firstDifference(want, got string) string {
+	w, g := lines(want), lines(got)
+	i := 0
+	for i < len(w) && i < len(g) && w[i] == g[i] {
+		i++
+	}
+	switch {
+	case i == len(w):
+		return fmt.Sprintf("its line %d reads %q, where press expected the file to end", i+1, g[i])
+	case i == len(g):
+		return fmt.Sprintf("it ends before line %d, where press expected %q", i+1, w[i])
+	}
+	return fmt.Sprintf("its line %d reads %q, where press expected %q", i+1, g[i], w[i])
+}
+
+// lines are text's lines, each with its ending.
+func lines(text string) []string {
+	split := strings.SplitAfter(text, "\n")
+	if split[len(split)-1] == "" {
+		split = split[:len(split)-1]
+	}
+	return split
 }
 
 // Change is how a file the bookkeeping lists with a line pattern keeps the
@@ -124,7 +151,7 @@ func (g *Repo) versionLineAloneInCheckout(ctx context.Context, b config.Bookkeep
 	case inHead && inCheckout && line.Blank(committed) == line.Blank(text):
 		return Change{}, nil
 	case inHead && inCheckout && line.Count(text) < line.Count(committed):
-		return Change{Why: lineAlone(b, "it holds fewer version lines than HEAD's"), Undo: undo}, nil
+		return Change{Why: lineAlone(b, "it holds fewer versions than HEAD's"), Undo: undo}, nil
 	case inHead && inCheckout:
 		return Change{Why: lineAlone(b, "more of it changed"), Undo: undo}, nil
 	case inHead:

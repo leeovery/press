@@ -95,6 +95,16 @@ func TestClean_ALinePatternFileMayDifferOnItsVersionLineAlone(t *testing.T) {
 			script: shows("HEAD", commit, "VERSION", "x\nVERSION = 1.2.2\ny\n"),
 		},
 		{
+			name:   "a pre-release written in its version line",
+			files:  map[string]string{"VERSION": "x\nVERSION = 1.2.3-rc.1\n"},
+			script: shows("HEAD", commit, "VERSION", "x\nVERSION = 1.2.2\n"),
+		},
+		{
+			name:   "a release written over HEAD's pre-release",
+			files:  map[string]string{"VERSION": "x\nVERSION = 1.2.3\n"},
+			script: shows("HEAD", commit, "VERSION", "x\nVERSION = 1.2.3-rc.1\n"),
+		},
+		{
 			name:   "its version line changed, its lines ending in \\r\\n",
 			files:  map[string]string{"VERSION": "x\r\nVERSION = 1.2.3\r\n"},
 			script: shows("HEAD", commit, "VERSION", "x\r\nVERSION = 1.2.2\r\n"),
@@ -173,12 +183,12 @@ func TestClean_AVersionLineEmptiedIsAChange(t *testing.T) {
 	settings := config.Bookkeeping{Path: "project.pbxproj", Line: "MARKETING_VERSION = {version};"}
 	fake := runnertest.New(t, slices.Concat(
 		[]runnertest.Answer{statusLeavingOut("", "project.pbxproj")},
-		shows("HEAD", commit, "project.pbxproj", "Debug\n\tMARKETING_VERSION = 1.0;\nRelease\n\tMARKETING_VERSION = 1.0;\n"),
+		shows("HEAD", commit, "project.pbxproj", "Debug\n\tMARKETING_VERSION = 1.2.2;\nRelease\n\tMARKETING_VERSION = 1.2.2;\n"),
 	)...)
 	g := gitrepo.New(fake, checkout(t, map[string]string{"project.pbxproj": "Debug\n\tMARKETING_VERSION = 1.2.3;\nRelease\n\tMARKETING_VERSION = ;\n"}))
 	g.LeaveOut([]config.Bookkeeping{settings})
 
-	want := gitrepo.Change{Why: "bookkeeping lets project.pbxproj change on its version line alone, and it holds fewer version lines than HEAD's", Undo: "undo or commit that change"}
+	want := gitrepo.Change{Why: "bookkeeping lets project.pbxproj change on its version line alone, and it holds fewer versions than HEAD's", Undo: "undo or commit that change"}
 	if got, err := cleanOf(t.Context(), g); err != nil || got != [2]any{false, want} {
 		t.Errorf("Clean() with Release's MARKETING_VERSION emptied = %v, %v, want a change, as %+v", got, err, want)
 	}
