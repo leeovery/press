@@ -1,16 +1,18 @@
 # Troubleshooting: notarising, Gatekeeper and the App Store Connect key
 
-These failures come from the notary service at Apple, from Gatekeeper as it checks what ships, or
-from the App Store Connect key press signs in with. The key set-up is on
+These failures come from the notary service at Apple, or from Gatekeeper as it checks what ships.
+Some come from the App Store Connect key press signs in with. The key set-up is on
 [App Store Connect key](../app-store-connect-key.md).
 
-An `app_store_connect` line under `[fixes]` in `machine.toml` adds your own fix to each failure
-about the key.
+A failure to read the key ends with a `fix:` line that points at the
+[App Store Connect key](../app-store-connect-key.md) page. An `app_store_connect` line under
+`[fixes]` in `machine.toml` puts your own fix there instead.
 
 ## No App Store Connect key at the path
 
 ```text
 press: there's no App Store Connect key to read at ~/.appstoreconnect/private_keys/AuthKey_ABC123DEFG.p8
+fix: set the App Store Connect key up as https://github.com/leeovery/press/blob/main/docs/app-store-connect-key.md says
 ```
 
 press looks for the `.p8` file named after the key ID in `account.toml`, unless `key` under
@@ -78,6 +80,7 @@ the same press command again. It sends a new submission.
 
 ```text
 press: notarytool's wait on submission 6f1c… failed after 12 seconds: …
+fix: xcrun notarytool wait 6f1c… … says when Apple has answered; running press again sends a new submission
 ```
 
 The wait ended long before its limit with no answer from Apple, most often because the network
@@ -95,6 +98,25 @@ fix: press notarise sends it
 the signature Apple saw has changed. Run `press notarise`, then `press staple` and `press verify`
 if the process holds them, then `press keep`.
 
+## stapler couldn't staple the ticket
+
+```text
+press: stapler couldn't staple Apple's ticket to …/Widget.app: …
+```
+
+Apple accepted the app, but stapler couldn't fetch its ticket. Most often the ticket hasn't
+reached the servers stapler asks yet. Wait a few minutes, then run `press staple` again.
+
+## The app has no valid ticket stapled
+
+```text
+press: …/Widget.app has no valid ticket stapled: …
+```
+
+`press verify` checks the ticket before it asks Gatekeeper. The app has no ticket, or one for
+another build of it. If `staple` didn't run, run `press staple`, then `press verify`. If the app
+was signed again after it was notarised, notarise and staple it again.
+
 ## Gatekeeper doesn't accept the app
 
 ```text
@@ -102,13 +124,9 @@ press: Gatekeeper doesn't accept Widget.app, quarantined, as notarised: …
 ```
 
 `press verify` marks a copy of the app as downloaded, the way a browser marks a file, then asks
-Gatekeeper about it. Gatekeeper refused it, for the reason after the colon.
-
-| If | Then |
-|---|---|
-| The app has no ticket | Run `press staple`, then `press verify` |
-| The app changed after it was notarised | Sign, notarise and staple it again |
-| The build was dev-signed | Build and sign it without `--dev` |
+Gatekeeper about it. The ticket checked out, but Gatekeeper refused the app for the reason after
+the colon. Put right what the reason names. Then build the app again from `press build`, so press signs,
+notarises and staples it afresh.
 
 ## Related
 

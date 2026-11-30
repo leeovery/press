@@ -104,15 +104,16 @@ once the other pushes have stopped.
 
 ```text
 press: v1.4.0 doesn't serve widget_1.4.0_darwin_amd64.tar.gz, so the tap isn't told: the formula would point at files GitHub doesn't have
+fix: press run publish 1.4.0 uploads the release and tells the tap
 ```
 
 `press tap` run by itself reads the sums of what the GitHub release serves, so it needs every
 file up first. Finish the upload with the command in the fix line, which runs `github-release`
 before the tap.
 
-If the message says `it isn't what its checksums lists`, a file on GitHub is cut short, or from
-another build. Delete it with the `gh release delete-asset` command in the fix line, and upload
-it again.
+The message may say `it isn't what its widget_1.4.0_checksums.txt lists`, naming your checksums
+file. Then a file on GitHub is cut short, or from another build. Delete it with the
+`gh release delete-asset` command in the fix line, and upload it again.
 
 ## The tap didn't change
 
@@ -138,18 +139,20 @@ The tap repository is empty. Push a first commit to it, such as a README, then r
 ## The tap's clone won't reset
 
 ```text
-press: the tap's clone, ~/Library/Caches/press/taps/homebrew-tap, won't reset: …
-fix: remove ~/Library/Caches/press/taps/homebrew-tap, and press clones the tap again
+press: the tap's clone, ~/Library/Caches/press/taps/homebrew-tap, cloned afresh, won't reset: …
+fix: put right what git says, then remove ~/Library/Caches/press/taps/homebrew-tap, and press clones the tap again
 ```
 
-press resets its clone to the tap before each push, and that failed. A damaged clone is cloned
-again once without asking. If this message comes, remove the folder, as the fix line says. The
+press resets its clone to the tap before each push. When that fails, press clones the tap again
+without asking, but only once. This message means the fresh clone failed too, so the cause is outside the
+clone: git says what it is after the colon. Put that right first, then remove the folder. The
 clone is press's own, so nothing of yours is lost.
 
 ## A file in the tap is in the way
 
 ```text
 press: the tap's Formula/widget.rb is in the way: the tap holds widget as a formula, so it can't take it as a cask too
+fix: remove Formula/widget.rb from the tap, if widget is no longer a formula
 ```
 
 The tap holds the other kind of file under the same name. If the project now ships a cask in

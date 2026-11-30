@@ -30,7 +30,7 @@ config. Set `origin` to a `github.com` URL. If `origin` is on another host altog
 
 ```text
 press: gh finds no GitHub release v1.4.0, which the release tool makes as it tags
-fix: make it, as gh release create v1.4.0 --verify-tag -R acme/widget, then …
+fix: make it, as gh release create v1.4.0 --verify-tag -R acme/widget, then …; if GitHub has it already, gh auth status says whether gh is signed in
 ```
 
 press uploads to a release your release tool makes as it tags, and makes none itself.
@@ -40,7 +40,8 @@ press uploads to a release your release tool makes as it tags, and makes none it
 | Your release tool makes no GitHub release | Have it make one, or run the command in the fix line |
 | The release exists on GitHub | Run `gh auth status`: gh may not be signed in |
 
-gh that isn't signed in can't see the release, so press reads that as no release.
+gh that isn't signed in can't see the release, so press reads that as no release. The end of the
+fix line says so too.
 
 ## No tag
 
@@ -65,13 +66,17 @@ It came from another build, for example one made on another Mac. press uploads n
 because the release would then mix two builds.
 
 If the file on GitHub is wrong, delete it with the command in the fix line, then run the command
-after it. If the release already lists every file, press refuses nothing: it uploads nothing, and
-tells the tap the sums GitHub serves.
+after it.
+
+If the release already lists every file, press refuses nothing for the kept files. It uploads
+nothing, and tells the tap the sums GitHub serves. It still checks each archive GitHub serves
+against the checksums file there, as [the tap page](tap.md) explains.
 
 ## An upload never finished
 
 ```text
 press: v1.4.0 lists widget_1.4.0_darwin_arm64.tar.gz as open, an upload never finished
+fix: where it's to go, gh release delete-asset v1.4.0 widget_1.4.0_darwin_arm64.tar.gz -R acme/widget, then …
 ```
 
 An earlier upload stopped partway, and GitHub holds only part of the file. Delete it with the
@@ -105,11 +110,14 @@ moved while press built. Check what the tag names, then run publish again.
 
 ```text
 press: v1.4.0's .press.toml tags 1.4.0 as release/v1.4.0, HEAD's as v1.4.0: the tag pattern changed since that release
+fix: publish it from a checkout of release/v1.4.0, whose .press.toml is the release's
 ```
 
-Publishing reads the `.press.toml` of the tag, and HEAD has changed it since. The same happens if
-the project moved between a Developer ID project and an App Store project. Check out the tag the
+Publishing reads the `.press.toml` of the tag, and HEAD has changed it since. Check out the tag the
 fix line names, and publish from there.
+
+If the project moved between a Developer ID project and an App Store project, press says
+`the route changed since that release`. The fix is the same: publish from a checkout of the tag.
 
 If the tag's `.press.toml` doesn't take the workflow you ran, press says
 `press can't publish v1.4.0 with publish`. The fix names the blocks to run by themselves.

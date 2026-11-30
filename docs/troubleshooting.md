@@ -7,8 +7,8 @@ for each. Search a page for the words press printed.
 ## Reading a refusal
 
 ```text
-press: the signing keychain isn't first on the keychain search list, where codesign finds its key whatever --keychain names
-fix: …
+press: the checkout has changes
+fix: press builds HEAD, so commit or remove them, or have git ignore them
 ```
 
 - The `press:` line says what went wrong, in press's words for what it was doing.
@@ -20,8 +20,9 @@ and some paths to `…`.
 
 ## The run's log
 
-Each run writes what it said to a log, with each command it ran and its output. Every command
-but `press check` names the log as it starts:
+Every run but `press version` and `press help` writes what it said to a log. The log also holds
+each command press ran, with its output. Every such command names the log as it starts, except `press check`, which
+writes one without saying so:
 
 ```text
 == press run prepare 1.4.0, Mon Nov 30 14:32:05 2026, logged to ~/Library/Logs/press/widget-1.4.0.log

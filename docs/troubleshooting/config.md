@@ -56,7 +56,7 @@ where the parser stopped. A missing quote, or a key given twice, are the usual c
 
 ```text
 press: ~/.config/press/machine.toml: schema is required
-fix: machine.toml says schema = 2 at its top
+fix: add schema = 2 at the top of machine.toml
 ```
 
 `account.toml`, `machine.toml` and `processes.toml` must each start with `schema = 2`. Add the
@@ -127,6 +127,7 @@ take these shapes:
 - `… builds and publishes, but a workflow that builds runs before the tag`
 - `… builds, so <block> needs <block> before it`
 - `… runs <block> before <block>`
+- `… holds archive, an App Store block, and widget is a Developer ID project …`
 - `… publishes, and no workflow builds and keeps`
 - `… ships a formula, and no workflow of … holds tap to push it`
 - `… holds tap, and widget has no formula or cask for it to push`
@@ -152,8 +153,8 @@ press: a ref is for a workflow that builds, and publish doesn't
 ```
 
 `--dry-run` sends nothing, so it suits only a workflow made of publishing blocks. A ref names what
-to build, so only a workflow that builds takes one. Both exit 2. Leave out the flag or the ref,
-or run a block of the workflow by itself, such as `press tap 1.4.0 --dry-run`.
+to build, so only a workflow that builds takes one. Both exit 2. Leave out the flag or the ref.
+To see what a publishing block would send, run it by itself, such as `press tap 1.4.0 --dry-run`.
 
 ## Related
 

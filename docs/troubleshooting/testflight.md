@@ -108,12 +108,13 @@ command line, or set `MARKETING_VERSION` in the project.
 ## Apple has that build number already
 
 ```text
-press: … Apple has build 2611301432 of Widget 1.4.0 already: …
+press: uploading Widget 1.4.0, build 2611301432 failed: …
+fix: Apple has build 2611301432 of 1.4.0 already: press run prepare 1.4.0 v1.4.0 archives it again under a new build number, then press run publish 1.4.0 sends it
 ```
 
 Apple refuses a build number it has seen, most often from an earlier upload of the same archive.
-press numbers each archive by the minute it began, so a new archive gets a new number. The fix line names the command that
-archives the release again under a new number, then sends it.
+press numbers each archive by the minute it began, so a new archive gets a new number. Run the
+two commands in the fix line.
 
 ## Still processing after 30 minutes
 
@@ -129,6 +130,7 @@ press waits 30 minutes for Apple, then stops and exits 4. The build is uploaded.
 
 ```text
 press: App Store Connect refused Widget 1.4.0, build 2611301432 (…) once it was uploaded, as Apple's errors above say
+fix: press run prepare 1.4.0 v1.4.0 archives it again under a new build number, then press run publish 1.4.0 sends it
 ```
 
 Apple processed the build, and refused it. press prints the errors Apple gave above this line. If
