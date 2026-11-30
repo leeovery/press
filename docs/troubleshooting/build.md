@@ -206,11 +206,12 @@ where your build sets the version of the app. If the bundle ID is wrong instead,
 
 ```text
 press: nothing is built in ~/Library/Caches/press/widget/work
-fix: press build <version> builds it
+fix: press run prepare <version> builds it
 ```
 
-A block such as `press sign` works on what an earlier block built. Run `press build 1.4.0` first,
-or run the whole workflow with `press run prepare 1.4.0`. If another version is built there, press
+A block such as `press sign` works on what an earlier block built. The fix names the workflow
+that builds, here `prepare`: run `press run prepare 1.4.0`. A project with no process is told
+`press build <version>`, and an App Store project `press archive <version>`. If another version is built there, press
 says `what's built … is 1.3.0, not 1.4.0`. The fix is the same.
 
 ## Related

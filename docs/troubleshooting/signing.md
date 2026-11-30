@@ -117,7 +117,7 @@ names must match the start of the identity.
 
 ```text
 press: the signing keychain has 2 valid Developer ID Application identities, and press signs with one
-fix: remove all but one from it. …
+fix: remove all but one from it; …
 ```
 
 press signs with exactly one identity of each kind, so it never guesses. This usually follows a
@@ -145,7 +145,7 @@ The certificate belongs to a team other than the one `team` under `[apple]` name
 
 ```text
 press: codesign didn't sign a trial copy with Developer ID Application: Acme Ltd (A1B2C3D4E5) within 30 seconds: macOS is likely asking on the Mac's screen to let codesign use the signing keychain's key
-fix: security set-key-partition-list lets it, with no dialog. …
+fix: security set-key-partition-list lets it, with no dialog; …
 ```
 
 `press check` signs a copy of a small program to prove signing asks nothing. Here macOS is asking
@@ -168,7 +168,7 @@ security set-key-partition-list \
 
 ```text
 press: codesign can't use the Developer ID Application: Acme Ltd (A1B2C3D4E5) key in the signing keychain (errSecInternalComponent): its partition list likely doesn't let codesign use it with no dialog, which a session over SSH can't show
-fix: security set-key-partition-list lets it. …
+fix: security set-key-partition-list lets it; …
 ```
 
 This is the same problem as the dialog above, said by codesign at once. Run the

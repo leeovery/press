@@ -129,9 +129,9 @@ Each `[[app]]` is a Mac app the project builds:
 at `{out}`, which is `{dir}/Widget.app`. The built app's bundle ID must be `identifier`, and its
 `CFBundleShortVersionString` the version, less any pre-release suffix.
 
-An app with `embed` ships only inside the binary. press signs it as it builds it, then zips it
+An app with `embed` ships only inside the binary. press signs it once it's built, then zips it
 into the worktree at the `embed` path before the binary builds. `embed` is a path in the
-repository.
+repository. press refuses an app with `embed` in a project with no `[binary]` to ship it inside.
 
 Each `[[app.inside]]` is a part of the app. press signs the parts in the order listed and doesn't
 sort them, so list the deepest first:

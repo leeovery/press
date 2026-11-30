@@ -145,6 +145,15 @@ fix: name one it has: prepare, publish
 `press run` takes a workflow name from the process. The name is misspelt, or the process doesn't
 hold it. This is a usage error, so press exits 2 and prints the help for `press run`.
 
+## The version came first
+
+```text
+press: 1.4.0 is a version, and press run takes a workflow first
+fix: name the workflow first, as press run prepare 1.2.3
+```
+
+The workflow comes before the version: `press run prepare 1.4.0`. This is a usage error too.
+
 ## --dry-run or a ref the workflow doesn't take
 
 ```text
