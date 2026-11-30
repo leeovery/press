@@ -11,7 +11,8 @@ press: ~/.config/press/account.toml: unknown key apple.teams
 ```
 
 press names `.press.toml` by where it read it. `press check` and `press run` read it from the
-commit HEAD names, as `HEAD:.press.toml`, or from the ref given, such as `main:.press.toml`.
+commit HEAD names, as `HEAD:.press.toml`. `press run` given a ref reads that ref's, such as
+`main:.press.toml`.
 Publishing after the tag reads it from the tag, as `v1.4.0:.press.toml`. A block that runs alone
 on your checkout gives the full path of the file.
 

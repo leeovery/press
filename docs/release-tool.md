@@ -44,7 +44,7 @@ takes the notes from the tag, so `gh` asks for none.
 
 - `press check` runs first and changes nothing. A keychain that won't open stops the release in seconds, and so does a missing key.
 - `press run prepare` builds and keeps the release, and stops your tool before the tag if anything fails.
-- Your tool then tags `v1.4.0`, after any commit of its own, such as the changelog. It pushes the tag, and makes the GitHub release if the process runs `github-release`.
+- Your tool then tags `v1.4.0`, after any commit of its own, such as the changelog. It pushes the tag, and makes the GitHub release if the process runs `github-release` or `tap`.
 - `press run publish` uploads the kept release to that GitHub release, then pushes the formula or cask to your tap. An App Store project publishes with `testflight` instead, and needs no GitHub release.
 - Each hook passes the version as an argument. press reads none of the variables a release tool sets, so `$MINT_NEW_VERSION` reaches press only through the hook.
 
@@ -64,7 +64,7 @@ takes the notes from the tag, so `gh` asks for none.
   `VERSION` stands for the `version_file` in `.mint.toml`. If that file holds more than the version, list it as `{ path, line }`, with the `version_pattern` as the line. That works only if the pattern holds `{version}` once, with text beside it; otherwise list the file whole. The file must already exist, holding a version, when `prepare` builds.
 
 - Make `press run prepare` the last `pre_tag` command. A command before it that leaves files makes `prepare` refuse the checkout. mint commits what the commands after it leave, beyond the bookkeeping, so publish builds the tag again.
-- If the process runs `github-release`, your tool makes the GitHub release, and press uploads to it. With mint, keep `publish` on. If no GitHub release exists, press refuses, and the `fix:` line gives the `gh release create` command.
+- If the process runs `github-release` or `tap`, your tool makes the GitHub release, and press uploads to it. With mint, keep `publish` on. If no GitHub release exists, press refuses, and the `fix:` line gives the `gh release create` command.
 - press expects the tag `v{version}`, unless `.press.toml` names another `tag` pattern. Your tool must make that tag. mint does, with the default `tag_prefix` of `v`.
 
 ## Reference

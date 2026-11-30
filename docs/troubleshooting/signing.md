@@ -34,7 +34,8 @@ password file, the message adds `nor in` and the path, straight after `isn't set
 
 This happens most often in a release tool's hook, or over SSH, where the variable you set in your
 own shell isn't passed on. Write the password in a password file, and name it as `password_file`
-under `[signing]` in `machine.toml`. press reads the file if the variable is unset, or its password doesn't open the keychain.
+under `[signing]` in `machine.toml`. press reads the file if the variable is unset, or its
+password doesn't open the keychain.
 
 If the file is named already, check that it exists at that path, because a missing file gives the
 same message. Then check that it's a zsh file that sets the variable, such as

@@ -208,20 +208,21 @@ where your build sets the version of the app. If the bundle ID is wrong instead,
 
 ```text
 press: nothing is built in ~/Library/Caches/press/widget/work
-fix: press run prepare <version> builds it
+fix: press build <version>, then each block on to press keep, builds it
 ```
 
-A block such as `press sign` works on what an earlier block built. The fix names the workflow
-that builds, here `prepare`: run `press run prepare 1.4.0`. An App Store project with a process
-is told its build workflow the same way. A project with no process is told one of these:
+A block such as `press sign` works on what an earlier block built. Run alone, it names the
+blocks that build, whether or not the project has a process:
 
 | If the project is | The fix starts |
 |---|---|
 | A Developer ID project | `press build <version>, then each block on to press keep,` |
 | An App Store project | `press archive <version>, then press keep,` |
 
-If another version is built there, press says `what's built … is 1.3.0, not 1.4.0`. Its fix
-names the real version, such as `press run prepare 1.4.0 builds it`.
+A `press run` of a workflow that doesn't build is told the workflow that does, such as
+`press run prepare <version> builds it`. If another version is built there, press says
+`what's built … is 1.3.0, not 1.4.0`. Its fix names the version you gave, such as
+`press run prepare 1.4.0 builds it`.
 
 ## Related
 

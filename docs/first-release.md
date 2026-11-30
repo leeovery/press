@@ -15,7 +15,7 @@ two hooks to your release tool. Every later release is then one run of your rele
    press needs Xcode's command-line tools, Go for this project, and `gh` signed in to GitHub.
 
 2. Save the App Store Connect key press notarises with, following
-   [App Store Connect key](app-store-connect-key.md).
+   [App Store Connect key](app-store-connect-key.md). Leave its `press check` for step 7.
 
 3. Write `~/.config/press/account.toml`, with your team, the key and your tap:
 
@@ -36,7 +36,8 @@ two hooks to your release tool. Every later release is then one run of your rele
    `[tap]` is only for a project that ships a formula or cask. The tap repository must exist with
    a first commit, because press refuses an empty one.
 
-4. Put your Developer ID in a signing keychain: [Signing keychain](signing-keychain.md) shows how.
+4. Put your Developer ID identity, or for an iPhone app your Apple Development one, in a
+   signing keychain: [Signing keychain](signing-keychain.md) shows how.
    Leave its `press check` for step 7.
 
 5. Copy the whole `processes.toml` example from [Processes](processes.md), `schema = 2`
@@ -44,7 +45,7 @@ two hooks to your release tool. Every later release is then one run of your rele
    pick its `go-tool` process. For an iPhone app, take the process and `.press.toml` from
    [TestFlight](testflight.md); for a Mac app, from [Mac apps](mac-apps.md).
 
-6. Write `.press.toml` at the top of the project:
+6. For a command-line tool, write `.press.toml` at the top of the project:
 
    ```toml
    schema = 2

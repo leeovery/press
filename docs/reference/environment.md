@@ -82,7 +82,7 @@ mint runs each hook with `sh -c`, so the shell fills `$MINT_NEW_VERSION` before 
 press reads no `MINT_*` variable itself. Any other release tool calls the same three commands
 with its own version.
 
-The GitHub release is needed only if the process runs `github-release`. An App Store project
+The GitHub release is needed only if the process runs `github-release` or `tap`. An App Store project
 publishes with `testflight`, and needs no GitHub release.
 
 | Hook | Command | Runs |

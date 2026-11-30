@@ -68,13 +68,13 @@ fills it from a template in your repository and pushes it to the tap.
 **Gatekeeper**: The macOS check that decides whether downloaded software may open. `press verify`
 asks Gatekeeper about a copy marked as downloaded, the way a browser marks a file.
 
-**Hook**: A command your release tool runs at a set point in each release. press needs three:
-`press check <version>` early on, `press run prepare <version>` before the tag, and
-`press run publish <version>` after it.
+**Hook**: A command your release tool runs at a set point in each release. press needs two:
+`press run prepare <version>` before the tag, and `press run publish <version>` after it.
+A third, `press check <version>`, checks early, before your tool changes anything.
 
 **Identity**: A signing certificate with its private key, in the signing keychain. A Developer ID
 project signs with a `Developer ID Application` identity, and an App Store project with an
-`Apple Development` one. press signs with exactly one of each kind.
+`Apple Development` one. The keychain must hold exactly one valid identity of the kind the project signs with.
 
 **Kept release**: What `press keep` stores once a release is built and checked: what ships, and the
 commit it came from. Publishing blocks send it. A later keep prunes it once it's over 30 days old.
@@ -126,7 +126,7 @@ nothing but publishing blocks.
 `press build 1.4.0 main`. Only a block or workflow that builds takes one.
 
 **Release tool**: The tool you already use to bump the version, commit and tag. For a process
-that runs `github-release`, it also makes the GitHub release. Its hooks call `press run prepare`
+that runs `github-release` or `tap`, it also makes the GitHub release. Its hooks call `press run prepare`
 before the tag and `press run publish` after it.
 
 **Schema**: The version of a config file's layout, given as `schema = 2` at its top. A schema 1
@@ -153,7 +153,8 @@ as `packaging/homebrew/widget.rb`. Its placeholders take double braces, such as 
 
 **Token**: The name of a formula or cask file in the tap, such as `widget` for
 `Formula/widget.rb`. It's the project `name` unless the output gives `token`. press also makes
-short-lived sign-in tokens from the App Store Connect key, always called sign-in tokens.
+short-lived sign-in tokens from the App Store Connect key, always called sign-in tokens. A
+GitHub token, which press never needs, is always called that.
 
 **Version**: The version of a release, such as `1.4.0` or `1.4.1-rc.1`, given on the command line.
 press reads it from nowhere else, and a command that needs one refuses to run without it.

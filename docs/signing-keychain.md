@@ -12,8 +12,8 @@ Developer ID identity from Keychain Access as a `.p12` file, with its private ke
 you give the `.p12` there is `P12_PASSWORD` below.
 
 1. Choose a password for the keychain, and write it in a password file, such as
-   `~/.config/press/signing.zsh`. press reads it if `APPLE_SIGNING_PASSWORD` is unset, or its password
-   doesn't open the keychain, at your desk or over SSH. The file holds one line:
+   `~/.config/press/signing.zsh`. press reads it if `APPLE_SIGNING_PASSWORD` is unset, or its
+   password doesn't open the keychain, at your desk or over SSH. The file holds one line:
 
 ```zsh
 APPLE_SIGNING_PASSWORD='choose-a-password'
