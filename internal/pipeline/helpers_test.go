@@ -52,6 +52,11 @@ internal_only = true
 `
 )
 
+// withTag is a schema 2 project's config, text, with its tag pattern.
+func withTag(text, pattern string) string {
+	return strings.Replace(text, "\n", "\ntag = \""+pattern+"\"\n", 1)
+}
+
 // now is when every test's run is.
 var now = time.Date(2026, 11, 26, 9, 30, 0, 0, time.UTC)
 

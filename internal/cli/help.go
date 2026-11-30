@@ -22,11 +22,11 @@ Usage:
   press version                    print press's version
   press help [<verb>]              this help, or a verb's
 
-The version is MINT_NEW_VERSION's where none is given, its tag
-MINT_VERSION_TAG's, else v<version>. A project says what press builds in
-.press.toml. account.toml and machine.toml, in ~/.config/press or the folder
-PRESS_CONFIG_DIR names, say whose accounts press releases for and how this
-Mac signs.
+The version is the one given on the command line, its tag the project's tag
+pattern filled with it: v<version> where it names none. A project says what
+press builds in .press.toml. account.toml and machine.toml, in ~/.config/press
+or the folder PRESS_CONFIG_DIR names, say whose accounts press releases for
+and how this Mac signs.
 
 An App Store project archives with Xcode and exports an .ipa: prepare builds
 and keeps it, and upload sends it to TestFlight. sign, notarise, staple,

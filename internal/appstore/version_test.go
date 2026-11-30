@@ -1,32 +1,37 @@
 package appstore_test
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/leeovery/press/internal/appstore"
 )
 
-func TestReleaseVersion_GivenElseMintsElseTheProjectsOwnWithNoTag(t *testing.T) {
+func TestReleaseVersion_GivenElseTheProjectsOwnWithNoTag(t *testing.T) {
 	t.Parallel()
+	mints := map[string]string{"MINT_NEW_VERSION": "9.9.9", "MINT_VERSION_TAG": "release-9.9.9"}
+	tagged := strings.Replace(ferry, `name = "Ferry"`, `name = "Ferry"`+"\ntag = \"ferry-{version}\"", 1)
 	tests := []struct {
 		name             string
+		project          string
 		given            string
 		env              map[string]string
 		wantVersion, tag string
 	}{
-		{name: "given", given: "1.2.3", env: map[string]string{"MINT_NEW_VERSION": "9.9.9"}, wantVersion: "1.2.3", tag: "v1.2.3"},
-		{name: "mint's", env: map[string]string{"MINT_NEW_VERSION": "1.3.0", "MINT_VERSION_TAG": "release-1.3.0"}, wantVersion: "1.3.0", tag: "release-1.3.0"},
-		{name: "a pre-release", given: "1.3.0-rc.1", wantVersion: "1.3.0-rc.1", tag: "v1.3.0-rc.1"},
-		{name: "the project's own", wantVersion: "1.2"},
+		{name: "given", project: ferry, given: "1.2.3", env: mints, wantVersion: "1.2.3", tag: "v1.2.3"},
+		{name: "given, by the project's tag pattern", project: tagged, given: "1.2.3", wantVersion: "1.2.3", tag: "ferry-1.2.3"},
+		{name: "a pre-release", project: ferry, given: "1.3.0-rc.1", wantVersion: "1.3.0-rc.1", tag: "v1.3.0-rc.1"},
+		{name: "the project's own", project: ferry, wantVersion: "1.2"},
+		{name: "the project's own, mint's ignored", project: ferry, env: mints, wantVersion: "1.2"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			m, s := newMac(t, ferry)
 			j, _ := newJob(t, m, s, tt.env)
-			use(t, j, ferry)
+			use(t, j, tt.project)
 
-			v, tag, err := appstore.ReleaseVersion(t.Context(), j, tt.given)
+			v, tag, err := appstore.ReleaseVersion(t.Context(), j, "prepare", tt.given)
 
 			if err != nil || v != tt.wantVersion || tag != tt.tag {
 				t.Errorf("ReleaseVersion(%q) = %q, %q, %v, want %q, %q", tt.given, v, tag, err, tt.wantVersion, tt.tag)
@@ -41,7 +46,7 @@ func TestReleaseVersion_TheProjectsOwnIsReadInTheCheckout(t *testing.T) {
 	j, _ := newJob(t, m, s, nil)
 	use(t, j, ferry)
 
-	if _, _, err := appstore.ReleaseVersion(t.Context(), j, ""); err != nil {
+	if _, _, err := appstore.ReleaseVersion(t.Context(), j, "prepare", ""); err != nil {
 		t.Fatalf("ReleaseVersion() error = %v", err)
 	}
 
@@ -52,7 +57,7 @@ func TestReleaseVersion_TheProjectsOwnIsReadInTheCheckout(t *testing.T) {
 
 func TestReleaseVersion_Refusals(t *testing.T) {
 	t.Parallel()
-	const fix = "mint gives it as MINT_NEW_VERSION; by hand, give it, as press prepare 1.2.3"
+	const fix = "give it, as press upload 1.2.3"
 	tests := []struct {
 		name      string
 		given     string
@@ -73,7 +78,7 @@ func TestReleaseVersion_Refusals(t *testing.T) {
 			j, _ := newJob(t, m, s, nil)
 			use(t, j, ferry)
 
-			_, _, err := appstore.ReleaseVersion(t.Context(), j, tt.given)
+			_, _, err := appstore.ReleaseVersion(t.Context(), j, "upload", tt.given)
 
 			refusedWith(t, err, tt.wantWhat, tt.wantFix)
 		})
@@ -87,7 +92,7 @@ func TestReleaseVersion_SettingsXcodebuildCantReadFail(t *testing.T) {
 	j, _ := newJob(t, m, s, nil)
 	use(t, j, ferry)
 
-	_, _, err := appstore.ReleaseVersion(t.Context(), j, "")
+	_, _, err := appstore.ReleaseVersion(t.Context(), j, "prepare", "")
 
 	refusedWith(t, err, `xcodebuild can't read the build settings of Ferry.xcodeproj's scheme Ferry: xcodebuild: error: The project named "Ferry" does not contain a scheme named "Ferry". The "-list" option can be used to find the names of the schemes in the project.`, "")
 }

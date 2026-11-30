@@ -145,7 +145,7 @@ func CheckApp(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 	}
 	release := j.Version
 	if release == "" {
-		own, err := marketingVersion(j.Project, s)
+		own, err := marketingVersion("check", j.Project, s)
 		if err != nil {
 			return nil, err
 		}

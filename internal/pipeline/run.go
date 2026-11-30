@@ -54,13 +54,11 @@ func (t tables) check(ctx context.Context, j *job.Job) error {
 	if err := headProjectIfAny(ctx, j); err != nil {
 		return err
 	}
-	v, tag := version.Resolve(j.Version, j.Getenv)
-	if v != "" {
-		if err := version.Check(v); err != nil {
+	if j.Version != "" {
+		if err := tagVersion(j, "check"); err != nil {
 			return err
 		}
 	}
-	j.Version, j.Tag = v, tag
 	if err := openLog(j, logs.AnnounceNothing, "check"); err != nil {
 		return err
 	}
@@ -91,16 +89,16 @@ func headProjectIfAny(ctx context.Context, j *job.Job) error {
 }
 
 func (t tables) prepare(ctx context.Context, j *job.Job) error {
-	if err := t.buildable(ctx, j); err != nil {
+	if err := t.buildable(ctx, j, "prepare"); err != nil {
 		return err
 	}
 	return t.run(ctx, j)
 }
 
-// buildable readies j to build the version it asks for from its ref: the
-// commit the ref names, that commit's config, the version resolved and the
-// release's log open.
-func (t tables) buildable(ctx context.Context, j *job.Job) error {
+// buildable readies j, for verb, to build the version it asks for from its
+// ref: the commit the ref names, that commit's config, the version resolved
+// and the release's log open.
+func (t tables) buildable(ctx context.Context, j *job.Job, verb string) error {
 	if err := needProject(j); err != nil {
 		return err
 	}
@@ -115,7 +113,7 @@ func (t tables) buildable(ctx context.Context, j *job.Job) error {
 		return err
 	}
 	useProject(j, p)
-	if err := resolveVersion(ctx, j); err != nil {
+	if err := resolveVersion(ctx, j, verb); err != nil {
 		return err
 	}
 	return openLog(j, logs.AnnounceHeader, "")
@@ -166,7 +164,7 @@ func drop(ctx context.Context, j *job.Job) {
 
 func (t tables) alone(ctx context.Context, j *job.Job, verb Verb) error {
 	if verb == VerbBuild {
-		if err := t.buildable(ctx, j); err != nil {
+		if err := t.buildable(ctx, j, string(verb)); err != nil {
 			return err
 		}
 		return t.step(ctx, j, verb)
@@ -289,7 +287,7 @@ func uploadable(ctx context.Context, j *job.Job) error {
 		return err
 	}
 	useProject(j, p)
-	if err := resolveVersion(ctx, j); err != nil {
+	if err := resolveVersion(ctx, j, "upload"); err != nil {
 		return err
 	}
 	if err := useTagConfig(ctx, j); err != nil {
@@ -301,8 +299,8 @@ func uploadable(ctx context.Context, j *job.Job) error {
 // useTagConfig has j use the config of j.Tag, and its commit, where it
 // names one holding a .press.toml; else the checkout's config, and no
 // commit, as the Python press had it. A tag whose config ships by another
-// route than the checkout's is refused: its version and tag were resolved
-// the checkout's route's way.
+// route than the checkout's, or tags the version otherwise, is refused: its
+// version and tag were resolved the checkout's way.
 func useTagConfig(ctx context.Context, j *job.Job) error {
 	commit, text, err := tagConfig(ctx, j)
 	if err != nil || commit == "" {
@@ -316,6 +314,12 @@ func useTagConfig(ctx context.Context, j *job.Job) error {
 		return failure.Fail(
 			fmt.Sprintf("%s's .press.toml ships by the %s route, the checkout's by the %s route: the route changed since that release, so press can't tell its version and tag the checkout's way", j.Tag, p.Route(), j.Project.Route()),
 			"upload it from a checkout of "+j.Tag+", whose .press.toml is the release's",
+		)
+	}
+	if theirs := version.Tag(p.Tag, j.Version); theirs != j.Tag {
+		return failure.Fail(
+			fmt.Sprintf("%s's .press.toml tags %s as %s, the checkout's as %s: the tag pattern changed since that release", j.Tag, j.Version, theirs, j.Tag),
+			"upload it from a checkout of "+theirs+", whose .press.toml is the release's",
 		)
 	}
 	useProject(j, p)
@@ -364,7 +368,7 @@ func cantRebuild(ctx context.Context, j *job.Job) error {
 	case j.Tag == "":
 		return failure.Fail("the release has no tag, so press can't build it again", "name the release, as press upload <version>, so press knows its tag")
 	case !tagged:
-		return failure.Fail("there's no tag "+j.Tag+", so press can't build the release again", "name a version mint has tagged")
+		return failure.Fail("there's no tag "+j.Tag+", so press can't build the release again", "name a version that's tagged; a release tagged before .press.toml's tag pattern changed uploads from a checkout of its tag")
 	}
 	return failure.Fail(j.Tag+" has no .press.toml, so press can't build it again: the checkout's isn't the config it was released with", "")
 }
@@ -408,22 +412,28 @@ func useProject(j *job.Job, p config.Project) {
 	j.Work = work.New(j.Machine.Cache, p.Name)
 }
 
-// resolveVersion resolves the version and tag j is of: given, else mint's;
-// for an App Store project, else the project's own, with no tag.
-func resolveVersion(ctx context.Context, j *job.Job) error {
+// resolveVersion resolves the version and tag j is of, given to verb: the
+// version given, tagged by the project's tag pattern; for an App Store
+// project given none, the project's own, with no tag.
+func resolveVersion(ctx context.Context, j *job.Job, verb string) error {
 	if j.Project.Route() == config.RouteAppStore {
-		v, tag, err := appstore.ReleaseVersion(ctx, j, j.Version)
+		v, tag, err := appstore.ReleaseVersion(ctx, j, verb, j.Version)
 		if err != nil {
 			return err
 		}
 		j.Version, j.Tag = v, tag
 		return nil
 	}
-	v, tag := version.Resolve(j.Version, j.Getenv)
-	if err := version.Check(v); err != nil {
+	return tagVersion(j, verb)
+}
+
+// tagVersion refuses j's version where it isn't one press releases, given
+// to verb, and tags it by the project's tag pattern.
+func tagVersion(j *job.Job, verb string) error {
+	if err := version.Required(verb, j.Version); err != nil {
 		return err
 	}
-	j.Version, j.Tag = v, tag
+	j.Tag = version.Tag(j.Project.Tag, j.Version)
 	return nil
 }
 
