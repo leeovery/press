@@ -48,10 +48,10 @@ slice brings this file up to date as it lands.
   `processes.toml`, each read strictly: the first unknown key in the file, or a value of the
   wrong type, is refused. It owns the blocks' names (`Block`), so a file naming none press has
   is refused as it's read; what each block does and needs is `internal/process`'s.
-- `internal/version`: versions and tags, mint's among them, and `Tag`, a project's tag pattern
-  filled; `Line`, a `bookkeeping` line pattern, which blanks the version from the lines it
-  matches and says whether they hold the release's; plain and marketing versions; build
-  numbers. (§9: the version only as given.)
+- `internal/version`: versions, only ever the one given on the command line, and `Tag`, a
+  project's tag pattern filled, `v<version>` for schema 1; `Line`, a `bookkeeping` line
+  pattern, which blanks the version from the lines it matches and says whether they hold the
+  release's; plain and marketing versions; build numbers.
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
   ignored paths, diffs; the project's `bookkeeping` (§9.5), which the clean check leaves out
   (`LeaveOut`) and a tag may change since a build it reuses (`Beyond`). Every git command runs
@@ -259,11 +259,12 @@ Releases are the maintainer's alone: never tag or release. press ships through m
 0.1.0.
 
 - `.mint.toml`'s hooks run plain `press`, whichever is on `PATH`: `press check` in preflight;
-  in pre_tag `scripts/gated`, then `go run ./cmd/press check`, so the checkout's own press
-  checks its release before it ships, then `scripts/smoke`, then `press prepare`; `press
-  upload` in post_release. mint only warns when post_release fails, so `press upload
-  <version>`, run by hand, finishes the release. The Go press reads no mint variable, so its
-  hook passes the version: `go run ./cmd/press check "$MINT_NEW_VERSION"` (slice BB4).
+  in pre_tag `scripts/gated`, then `go run ./cmd/press check "$MINT_NEW_VERSION"`, so the
+  checkout's own press checks its release before it ships, given the version, as the Go press
+  reads no mint variable (mint runs hooks with `sh -c`, so the variable expands), then
+  `scripts/smoke`, then `press prepare`; `press upload` in post_release. The plain `press`
+  hooks are the Python press's, which reads mint's variables itself. mint only warns when
+  post_release fails, so `press upload <version>`, run by hand, finishes the release.
 - Today's Python press releases the first Go press, 0.1.0, from `.press.toml` in schema 1, the
   bootstrap form, released with `./release --set-version 0.1.0` (plain `./release` would
   bump the untagged repo to 0.0.1), and tells the tap through its `update-formula.yml`, whose

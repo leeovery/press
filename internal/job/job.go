@@ -56,7 +56,7 @@ type Job struct {
 	// Memo holds what the run reads once, every copy of the job sharing it;
 	// nil holds nothing.
 	Memo *Memo
-	// Version is the version given, "" for mint's, until the verb resolves
+	// Version is the version given, "" for none, until the verb resolves
 	// it; Tag is its tag, "" for none.
 	Version, Tag string
 	// Ref is the ref to build, "" for HEAD.
