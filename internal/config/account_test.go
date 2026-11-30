@@ -304,6 +304,9 @@ func TestDir_IsPressConfigDirsElseTheConfigFolder(t *testing.T) {
 			if got := config.Dir(getenv, "/Users/someone"); got != tt.want {
 				t.Errorf("Dir(PRESS_CONFIG_DIR=%q) = %s, want %s", tt.given, got, tt.want)
 			}
+			if got, named := config.Folder(getenv, "/Users/someone"); got != tt.want || named != (tt.given != "") {
+				t.Errorf("Folder(PRESS_CONFIG_DIR=%q) = %s, %t, want %s, %t", tt.given, got, named, tt.want, tt.given != "")
+			}
 		})
 	}
 }

@@ -9,9 +9,11 @@ import (
 	"slices"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/format"
 	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/keychain"
 	"github.com/leeovery/press/internal/logs"
@@ -201,8 +203,36 @@ func (j *Job) TagRelease() gitrepo.Release {
 // StepFunc is a step: what a verb does to a project.
 type StepFunc func(ctx context.Context, j *Job) error
 
-// Finding is a line press check says of what it found: its label, then its
-// text.
+// Finding is a line press check says of what it found, as press agent says
+// a fact: its label, indented as deep as it sits under another, then its
+// text, "" for a label alone.
 type Finding struct {
 	Label, Text string
+}
+
+// findingColumn is where a finding's text starts.
+const findingColumn = 20
+
+// Lines are f as press check and press agent lay it out: its label in a
+// column of its own, two spaces in, then its text, wrapped within width
+// under its first line; with width 0, one line, as press check says it.
+func (f Finding) Lines(width int) []string {
+	lead := "  " + f.Label
+	if f.Text == "" {
+		return []string{lead}
+	}
+	lead += strings.Repeat(" ", max(findingColumn-utf8.RuneCountInString(lead), 2))
+	if width == 0 {
+		return []string{lead + f.Text}
+	}
+	room := utf8.RuneCountInString(lead)
+	wrapped := format.Wrap(f.Text, max(width-room, 20))
+	for i := range wrapped {
+		if i == 0 {
+			wrapped[i] = lead + wrapped[i]
+			continue
+		}
+		wrapped[i] = strings.Repeat(" ", room) + wrapped[i]
+	}
+	return wrapped
 }

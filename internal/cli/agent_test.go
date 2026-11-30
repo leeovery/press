@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -40,10 +41,16 @@ checksums = "widget_{version}_checksums.txt"
 // ~/.config/press, and is what it printed, what it said and its exit code.
 func agentOn(t *testing.T, m *fakemac.Mac, dir string, args ...string) (stdout, stderr string, code int) {
 	t.Helper()
+	return agentWith(t, m, dir, nil, args...)
+}
+
+// agentWith is agentOn, press's environment env.
+func agentWith(t *testing.T, m *fakemac.Mac, dir string, env map[string]string, args ...string) (stdout, stderr string, code int) {
+	t.Helper()
 	var out, errOut bytes.Buffer
 	code = cli.Run(t.Context(), cli.Process{
 		Args:   append([]string{"agent"}, args...),
-		Getenv: func(string) string { return "" },
+		Getenv: func(name string) string { return env[name] },
 		Home:   m.Home,
 		Temp:   t.TempDir(),
 		Dir:    dir,
@@ -172,30 +179,94 @@ func TestAgent_InAProjectSaysItAsPressCheckReadsIt(t *testing.T) {
 		"    prepare         build, sign, notarise, staple, verify, package, sum, keep\n" +
 		"    publish         github-release, tap\n" +
 		"  order rules       kept\n" +
-		"  outputs           formula widget, from packaging/homebrew/widget.rb\n" +
 		"  tag               v{version}\n" +
 		"  bookkeeping       CHANGELOG.md\n" +
+		"  outputs           formula widget, from packaging/homebrew/widget.rb\n" +
 		"\n"
 	if got := header(t, stdout); code != 0 || got != want || stderr != "" {
 		t.Errorf("press agent in widget's checkout = %d, saying %q, printing\n%s\nwant 0, nothing said, and\n%s", code, stderr, got, want)
 	}
 }
 
-func TestAgent_AProcessBreakingTheOrderRulesGetsItsRefusal(t *testing.T) {
+func TestAgent_AProjectsProcessPressRefusesSaysItsRefusal(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// processes is processes.toml, "" for none.
+		processes string
+		project   string
+		want      string
+	}{
+		{
+			name: "a workflow breaking an order rule", processes: "schema = 2\n",
+			project: strings.Replace(widget, "process = \"go-tool\"\n", "", 1) + "\n[workflows]\nprepare = [\"build\", \"sign\", \"keep\"]\n",
+			want: "  route             Developer ID\n" +
+				"  process           HEAD:.press.toml: workflows.prepare builds, so keep needs\n" +
+				"                    sum before it\n" +
+				"                    fix: add sum to workflows.prepare, before keep\n" +
+				"  tag               v{version}\n",
+		},
+		{
+			name: "a process processes.toml lacks", processes: "schema = 2\n\n[ios-app]\nprepare = [\"archive\", \"keep\"]\n", project: widget,
+			want: "  route             Developer ID\n" +
+				"  process           ~/.config/press/processes.toml has no process go-tool, which\n" +
+				"                    HEAD:.press.toml names\n" +
+				"                    fix: it has ios-app: name one of them, or add [go-tool] to it\n" +
+				"  tag               v{version}\n",
+		},
+		{
+			name: "no processes.toml", project: widget,
+			want: "  route             Developer ID\n" +
+				"  process           HEAD:.press.toml names process go-tool, and ~/.config/press\n" +
+				"                    has no processes.toml\n",
+		},
+		{
+			name: "a processes.toml press refuses", processes: "schema = 2\n\n[go-tool]\nprepare = []\n", project: widget,
+			want: "  route             Developer ID\n" +
+				"  process           ~/.config/press/processes.toml: go-tool.prepare holds no\n" +
+				"                    block: give at least one\n" +
+				"  tag               v{version}\n",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			b := newBench(t)
+			processes := filepath.Join(b.m.Home, ".config", "press", "processes.toml")
+			if err := os.Remove(processes); err != nil {
+				t.Fatal(err)
+			}
+			if tt.processes != "" {
+				writeFile(t, processes, tt.processes)
+			}
+			b.m.Repo.Track(".press.toml", tt.project)
+
+			stdout, _, code := agentOn(t, b.m, b.m.Repo.Root)
+
+			// The test's home is longer than a real one, so its lines wrap
+			// elsewhere: the words are compared.
+			got := strings.Join(strings.Fields(strings.ReplaceAll(header(t, stdout), b.m.Home, "~")), " ")
+			if want := strings.Join(strings.Fields(tt.want), " "); code != 0 || !strings.Contains(got, want) {
+				t.Errorf("press agent in a project with %s = %d, printing\n%s\nwant 0, and among it\n%s", tt.name, code, header(t, stdout), tt.want)
+			}
+		})
+	}
+}
+
+func TestAgent_AConfigNotYetCommittedSaysToCommitIt(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)
-	ownWorkflows := strings.Replace(widget, "process = \"go-tool\"\n", "", 1) + "\n[workflows]\nprepare = [\"build\", \"sign\", \"keep\"]\n"
-	b.m.Repo.Track(".press.toml", ownWorkflows)
+	b.m.Repo.Write(".press.toml", widget)
 
 	stdout, _, code := agentOn(t, b.m, b.m.Repo.Root)
 
-	want := "  process           its own [workflows], from .press.toml\n" +
-		"    prepare         build, sign, keep\n" +
-		"  order rules       HEAD:.press.toml: workflows.prepare builds, so keep needs\n" +
-		"                    sum before it\n" +
-		"                    fix: add sum to workflows.prepare, before keep\n"
-	if got := header(t, stdout); code != 0 || !strings.Contains(got, want) {
-		t.Errorf("press agent in a project whose workflow breaks an order rule = %d, printing\n%s\nwant 0, and among it\n%s", code, got, want)
+	want := "This project\n" +
+		"  project           HEAD has no .press.toml, so press can't build it\n" +
+		"                    fix: commit .press.toml: press reads it from the commit it\n" +
+		"                    builds\n" +
+		"\n"
+	if got := header(t, stdout); code != 0 || !strings.HasSuffix(got, want) {
+		t.Errorf("press agent with .press.toml not committed = %d, printing\n%s\nwant 0, ending\n%s", code, got, want)
 	}
 }
 
@@ -264,16 +335,34 @@ func TestAgent_HelpNamesEveryTopic(t *testing.T) {
 	}
 }
 
-func TestAgent_ChangesNothing(t *testing.T) {
+func TestAgent_RunsOnlyGitsReadsAndChangesNothing(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)
 	b.m.Repo.Track(".press.toml", widget)
+	config := filepath.Join(b.m.Home, ".config", "press")
+	writeFile(t, filepath.Join(config, "signing.zsh"), "SIGNING_PASSWORD='"+fakemac.Password+"'\n")
+	writeFile(t, filepath.Join(config, "machine.toml"), "schema = 2\n\n[signing]\npassword_variable = \"SIGNING_PASSWORD\"\npassword_file = \"~/.config/press/signing.zsh\"\n")
 	before := tree(t, b.m.Home)
 
-	_, _, code := agentOn(t, b.m, b.m.Repo.Root)
+	stdout, _, code := agentWith(t, b.m, b.m.Repo.Root, map[string]string{"SIGNING_PASSWORD": fakemac.Password})
 
 	if after := tree(t, b.m.Home); code != 0 || after != before {
 		t.Errorf("press agent = %d, leaving the home folder\n%s\nwant 0, and it as it was\n%s", code, after, before)
+	}
+	if strings.Contains(stdout, fakemac.Password) {
+		t.Errorf("press agent printed the keychain's password:\n%s", stdout)
+	}
+	if withheld := b.m.Withheld(); !slices.Equal(withheld, []string{"SIGNING_PASSWORD"}) {
+		t.Errorf("press agent withheld %q from its commands, want the password's variable", withheld)
+	}
+	ran := b.m.Commands()
+	if len(ran) == 0 {
+		t.Fatal("press agent ran no command, want git's reads of the project")
+	}
+	for _, c := range ran {
+		if c.Name != "git" || (c.Args[0] != "rev-parse" && c.Args[0] != "show") {
+			t.Errorf("press agent ran %v, want only git's reads", c)
+		}
 	}
 }
 

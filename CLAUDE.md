@@ -38,10 +38,12 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
   children still get the default; the log is written before stderr.
 - `internal/cli`: the cobra commands, their flags and arguments, each calling `cli.Verbs`; the
   one renderer of errors (`Show`); the help, written by hand to fit 80 columns.
-- `internal/guide`: what `press agent` prints for an agent setting press up or changing a
-  release: the guide and its topics, text files built in, found by the start of their names,
-  within 80 columns, each TOML example a whole file press's own readers accept (its tests prove
-  it); and the layout of the facts it opens with, which `internal/cli` reads, never writing.
+- `internal/guide`: the guide `press agent` prints for an agent setting press up or changing a
+  release, and its topics: text files built in, found by the start of their names, within 80
+  columns, each TOML example a whole file press's own readers accept and each template one
+  `internal/tap` fills (its tests prove both). The facts it opens with are `internal/cli`'s,
+  read, never written, and worded and laid out as press check's findings (`job.Finding.Lines`,
+  `pipeline.ConfigFindings`, `ProcessFindings`, `TagFindings`).
 - `internal/failure`: typed errors (`failure.Error{Kind, What, Fix, Err}`) and `ExitCode`, the one
   table of exit codes: 0 done, 1 failed, 2 usage, 3 config, 4 waiting, 130 interrupted; `Doc`,
   the address of a user docs page a fix points at, each page it names checked to be in `docs/`.
@@ -49,7 +51,7 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
 - `internal/runner`: the one place a process starts (`Command`, `Result`, `Runner`, `Withholder`,
   `Exec`, `WithLog`, `Must`); `internal/runner/runnertest` is its scripted fake for unit tests.
 - `internal/files`: what a path on disk is, for code that looks before it reads.
-- `internal/format` words values (durations, times); `internal/shell` quotes a command line as a
+- `internal/format` words values (durations, times), and wraps text (`Wrap`); `internal/shell` quotes a command line as a
   shell reads it, and splits one as Python's `shlex` does. Each is the one owner of its words.
 - `internal/buildinfo`: the version, stamped with `-ldflags "-X …/internal/buildinfo.Version=…"`.
 - `internal/config`: `.press.toml` in schemas 1 and 2, `account.toml`, `machine.toml` and

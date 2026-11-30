@@ -48,8 +48,9 @@ by its name alone.
   to see when Apple answers, then run the same press command again, which
   sends a new submission. Nothing is wrong with the build.
 - testflight waits 30 minutes on Apple's processing. The build is
-  uploaded: run press testflight <version> later, which asks App Store
-  Connect first and never sends the build twice.
+  uploaded: run again later the command the fix names, the one that ran,
+  as press run publish 1.4.1 or press testflight 1.4.1. It asks App Store
+  Connect first, and never sends the build twice.
 
 ## Rerunning only what failed
 

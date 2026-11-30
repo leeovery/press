@@ -58,7 +58,7 @@ publish = ["github-release"]
 kind = "go"
 identifier = "com.acme.widget"
 targets = ["darwin/arm64", "darwin/amd64"]
-build = 'go build -o {out} ./cmd/widget'
+build = 'go build -ldflags "-X main.version={version}" -o {out} ./cmd/widget'
 version = "{version}"
 
 [package]
@@ -98,7 +98,8 @@ The blocks, in the order they run:
   and the tag's GitHub release, made by the release tool.
 - tap: [tap] in account.toml, an [output.formula] or [output.cask], and
   its template committed.
-- archive: Xcode, and the Apple Development identity in the keychain.
+- archive: Xcode, the Apple Development identity in the keychain, and the
+  project's DEVELOPMENT_TEAM set to account.toml's team.
 - testflight: the app in App Store Connect, under its bundle ID.
 
 A workflow that builds holds, before each block, the blocks it needs:

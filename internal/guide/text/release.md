@@ -39,7 +39,29 @@ post_release = [
 - mint only warns when post_release fails: run press run publish
   <version> by hand then.
 
-Any other release tool runs the same three commands in the same places.
+## Without a release tool
+
+Any other release tool runs the same three commands in the same places. A
+person with none may keep a short script that does what a release tool
+does around press's hooks, and nothing more: it builds, signs and uploads
+nothing itself. Save it as release, executable, and run ./release 1.4.0:
+
+    #!/bin/sh
+    set -e
+    v="$1"
+    # Check the Mac, the config and the checkout
+    press check "$v"
+    # Build, sign, notarise and keep
+    press run prepare "$v"
+    # Tag, push, and make the GitHub release
+    git tag -a "v$v" -m "v$v"
+    git push origin HEAD "v$v"
+    gh release create "v$v" --verify-tag --notes-from-tag
+    # Upload the release, then tell the tap
+    press run publish "$v"
+
+Running it tags and publishes: write it, but run it only when the person
+asks for a release.
 
 ## What prepare does
 
@@ -50,9 +72,11 @@ HEAD, or the ref given after the version, in a fresh worktree of that one
 commit, with that commit's .press.toml:
 
 - it refuses a checkout with changes beyond the bookkeeping, and a tag
-  already made;
-- the blocks sign, notarise, check and package what's built, and keep
-  stores it in the cache with its commit;
+  already made, but for an App Store project's tag at HEAD;
+- in a Developer ID project the blocks sign, notarise, check and package
+  what's built; in an App Store project Xcode archives it, and may create
+  certificates and profiles in the account with the App Store Connect
+  key. keep stores it in the cache with its commit;
 - if a block fails once the build began, press removes what that run
   built, and nothing is public: fix it, and run the release tool again.
 

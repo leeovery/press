@@ -9,7 +9,7 @@ import (
 	"github.com/leeovery/press/internal/files"
 )
 
-func TestIsRegular_IsAFileOrALinkToOne(t *testing.T) {
+func TestIsRegularAndExists_SayWhatsAtAPath(t *testing.T) {
 	t.Parallel()
 	dir := t.TempDir()
 	file := filepath.Join(dir, "file")
@@ -25,15 +25,15 @@ func TestIsRegular_IsAFileOrALinkToOne(t *testing.T) {
 		t.Fatal(err)
 	}
 	tests := []struct {
-		name string
-		path string
-		want bool
+		name         string
+		path         string
+		want, exists bool
 	}{
-		{name: "a file", path: file, want: true},
-		{name: "a link to a file", path: filepath.Join(dir, "to-file"), want: true},
-		{name: "a folder", path: filepath.Join(dir, "folder")},
-		{name: "a link to a folder", path: filepath.Join(dir, "to-folder")},
-		{name: "a link to nothing", path: filepath.Join(dir, "to-nothing")},
+		{name: "a file", path: file, want: true, exists: true},
+		{name: "a link to a file", path: filepath.Join(dir, "to-file"), want: true, exists: true},
+		{name: "a folder", path: filepath.Join(dir, "folder"), exists: true},
+		{name: "a link to a folder", path: filepath.Join(dir, "to-folder"), exists: true},
+		{name: "a link to nothing", path: filepath.Join(dir, "to-nothing"), exists: true},
 		{name: "nothing", path: filepath.Join(dir, "missing")},
 	}
 	for _, tt := range tests {
@@ -42,6 +42,9 @@ func TestIsRegular_IsAFileOrALinkToOne(t *testing.T) {
 
 			if got := files.IsRegular(tt.path); got != tt.want {
 				t.Errorf("IsRegular(%s) = %v, want %v", tt.path, got, tt.want)
+			}
+			if got := files.Exists(tt.path); got != tt.exists {
+				t.Errorf("Exists(%s) = %v, want %v", tt.path, got, tt.exists)
 			}
 		})
 	}

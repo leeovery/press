@@ -13,7 +13,8 @@ gh signed in to GitHub.
 The person makes it: in App Store Connect, Users and Access, then
 Integrations, a team key with Admin access. Apple lets them download its
 .p8 once. Ask them for the key ID and the issuer ID the page shows, and
-where the .p8 is. Then put it where press looks, named by the key ID:
+where the .p8 is. Then put it where press looks, named by the key ID, on
+this Mac alone; never print it, copy it into another file, or commit it:
 
     mkdir -p ~/.appstoreconnect/private_keys
     mv ~/Downloads/AuthKey_ABC123DEFG.p8 \
@@ -45,8 +46,9 @@ url = "git@github.com:acme/homebrew-tap.git"
   lower-case UUID.
 - `key = "<path>"` under [app_store_connect] names a .p8 elsewhere: by
   default press reads ~/.appstoreconnect/private_keys/AuthKey_<key_id>.p8.
-- [tap] is only for a project that ships a formula or cask. The tap's
-  repository must exist with a first commit. press pushes to it as this
+- [tap] is only for a project that ships a formula or cask. The person
+  creates the tap's repository, with a first commit: press refuses an
+  empty one. press pushes to it as this
   Mac's git user, with the keys git already uses: no token. Formulas go in
   Formula/<token>.rb and casks in Casks/<token>.rb, unless `formula` or
   `cask` under [tap] says otherwise.
@@ -61,16 +63,21 @@ which it unlocks with a password so codesign never shows a dialog.
 
 The person does these, and tells you when they're done:
 
+- creates the certificate, if the account has none: Developer ID
+  Application, or Apple Development for an iPhone app. That needs the
+  right role in the Apple Developer account;
 - exports the Developer ID Application identity from Keychain Access as a
   .p12, with its private key, giving the .p12 a password; for an iPhone
   app, the Apple Development identity too, or only that;
 - chooses the keychain's password, and writes it in the password file,
-  ~/.config/press/signing.zsh, a file of this one line:
+  signing.zsh in the config folder, ~/.config/press unless
+  PRESS_CONFIG_DIR names another, a file of this one line:
 
     APPLE_SIGNING_PASSWORD='the-password-they-chose'
 
 You write machine.toml, naming the password file, and make the file the
-person's alone (`chmod 600 ~/.config/press/signing.zsh`):
+person's alone (`chmod 600 ~/.config/press/signing.zsh`). With
+PRESS_CONFIG_DIR set, both go in that folder instead:
 
 ```toml machine.toml
 schema = 2
@@ -86,7 +93,9 @@ and [folders], only if they aren't the defaults.
 
 The commands that make the keychain take the passwords, so the person runs
 them, in a terminal of their own. Give them these; the -s line must name
-every keychain the line before it lists, after "$KC":
+every keychain the line before it lists, after "$KC". For an iPhone app,
+the person imports the Apple Development .p12 the same way, before the
+last command, or only that one:
 
     source ~/.config/press/signing.zsh
     KC=~/Library/Keychains/signing.keychain-db
@@ -98,6 +107,10 @@ every keychain the line before it lists, after "$KC":
       ~/Library/Keychains/login.keychain-db
     read -rs P12_PASSWORD
     security import DeveloperID.p12 -k "$KC" \
+      -P "$P12_PASSWORD" -T /usr/bin/codesign
+    # For an iPhone app: its own .p12, its own password
+    read -rs P12_PASSWORD
+    security import AppleDevelopment.p12 -k "$KC" \
       -P "$P12_PASSWORD" -T /usr/bin/codesign
     security set-key-partition-list -S apple-tool:,apple: -s \
       -k "$APPLE_SIGNING_PASSWORD" "$KC"
@@ -135,8 +148,9 @@ iPhone apps, skip it, and run press check in the project instead.
 
 ## Another Mac
 
-Copy account.toml and processes.toml as they are, and the .p8 into
-~/.appstoreconnect/private_keys. The keychain is made anew on each Mac,
+Copy account.toml and processes.toml as they are. The person copies the
+.p8 into ~/.appstoreconnect/private_keys there. The keychain is made anew
+on each Mac,
 from the .p12, with its own password file, and machine.toml is each Mac's
 own. Then press check there.
 

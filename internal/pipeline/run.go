@@ -777,14 +777,19 @@ func checkoutProject(j *job.Job) (config.Project, error) {
 }
 
 // projectAt is the config of commit in repo, the commit ref names, said as
-// ref's.
+// ref's. Each caller that reads HEAD has found .press.toml in the checkout
+// first, so HEAD without one is a config not yet committed.
 func projectAt(ctx context.Context, repo *gitrepo.Repo, commit, ref string) (config.Project, error) {
 	text, found, err := repo.Show(ctx, commit, configFile)
 	if err != nil {
 		return config.Project{}, err
 	}
 	if !found {
-		return config.Project{}, &failure.Error{Kind: failure.KindConfig, What: ref + " has no .press.toml, so press can't build it"}
+		refusal := &failure.Error{Kind: failure.KindConfig, What: ref + " has no .press.toml, so press can't build it"}
+		if ref == "HEAD" {
+			refusal.Fix = "commit .press.toml: press reads it from the commit it builds"
+		}
+		return config.Project{}, refusal
 	}
 	return config.LoadProject(ref+":"+configFile, []byte(text))
 }
@@ -861,7 +866,7 @@ func runChecks(ctx context.Context, j *job.Job, items []CheckItem, say func(stri
 				say(header(j, item.Section))
 				headed[item.Section] = true
 			}
-			say(fmt.Sprintf("  %-18s%s", f.Label, f.Text))
+			say(f.Lines(0)[0])
 		}
 	}
 	return nil

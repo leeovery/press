@@ -43,9 +43,9 @@ This project
     prepare         build, sign, notarise, staple, verify, package, sum, keep
     publish         github-release, tap
   order rules       kept
-  outputs           formula widget, from packaging/homebrew/widget.rb
   tag               v{version}
   bookkeeping       CHANGELOG.md
+  outputs           formula widget, from packaging/homebrew/widget.rb
 ```
 
 The guide follows the facts, and ends with the list of topics.
@@ -83,8 +83,9 @@ Without a topic, press reads the config and changes nothing:
   process against the order rules.
 - It needs no config, so it runs on a Mac that press isn't set up on yet.
 
-Each example in the guide is a whole file that press accepts as written, and a test proves it. So
-the guide always matches the press you have installed.
+Each config example in the guide is a whole file. A test proves that press accepts each one as
+written, and that each formula or cask template fills. The guide ships inside press, so it
+describes the press you have installed.
 
 If you give a topic that matches no name, or matches more than one, `press agent` exits 2. The
 `fix:` line then lists the topics. Otherwise `press agent` exits 0, even when the facts show a

@@ -16,6 +16,13 @@ func IsRegular(path string) bool {
 	return err == nil && info.Mode().IsRegular()
 }
 
+// Exists reports whether anything is at path, a link that leads nowhere
+// among it.
+func Exists(path string) bool {
+	_, err := os.Lstat(path)
+	return !errors.Is(err, fs.ErrNotExist)
+}
+
 // Parents are the folders path, relative, is in, outermost first.
 func Parents(path string) []string {
 	var out []string

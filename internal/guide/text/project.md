@@ -39,8 +39,10 @@ checksums = "widget_{version}_checksums.txt"
   gets GOOS, GOARCH and CGO_ENABLED. It fills {version}, {out}, {dir},
   {temp} and {team}, as an app's build does, and {os} and {arch}; any
   other braces are refused, so write $VAR, never ${VAR}.
-- version is exactly what `widget --version` prints; version_flags names
-  other flags. press runs the binary for this Mac's chip to check it.
+- version is exactly what `widget --version` prints on stdout, so the
+  build must stamp the version in, as -ldflags does here; version_flags
+  names other flags. press runs the binary for this Mac's chip to check
+  it, and refuses one that prints anything else.
 - targets also take linux/arm64 and linux/amd64, shipped unsigned on the
   GitHub release. kind = "other" builds in any language; tags and cgo are
   for kind = "go" alone.
@@ -109,8 +111,9 @@ name = "Widget-{version}.zip"
 - build is a list of commands, run in turn; the app must land at {out},
   {dir}/Widget.app, its CFBundleShortVersionString the version, less any
   pre-release suffix, and its bundle ID identifier.
-- [[app.inside]] are the parts signed before the app, in the order listed,
-  deepest first. entitlements is a file in the repository.
+- [[app.inside]] are the parts signed before the app, in the order
+  listed: press doesn't sort them, so list the deepest first. entitlements
+  is a file in the repository.
 - A cask takes one archive, holding an app that isn't embedded: no {os} or
   {arch} in its name. Without checksums, each archive gets a .sha256 of its
   own, kept and never uploaded.
@@ -167,10 +170,15 @@ checksums = "widget_{version}_checksums.txt"
 [output.formula]
 ```
 
-Have git ignore the embed path: the zip appears there during the build,
-and a go binary built beside a change git sees is refused. The formula's
-template is the Go tool's. An app without embed beside a [binary] ships
-as itself in each archive instead, and the formula installs it.
+Keep the embed path untracked, and have git ignore it: the zip appears
+there during the build, and a go binary built beside a change git sees is
+refused. Never commit a placeholder zip there, as overwriting a tracked
+file is a change too; keep a local copy, ignored, for your own go build
+and go test. The formula's template is the Go tool's.
+
+An app without embed beside a [binary] ships as itself in each archive
+instead; the formula installs it only if its template says so, as with
+`prefix.install "Widget.app"`.
 
 ## An iPhone app, to TestFlight
 
@@ -191,10 +199,13 @@ path = "Widget.xcodeproj/project.pbxproj"
 line = "MARKETING_VERSION = {version}"
 ```
 
-- archive builds the Release configuration with MARKETING_VERSION set to
-  the version, the build number the minute it began in UTC; Xcode signs
-  with the Apple Development identity and the App Store Connect key.
-- The app must exist in App Store Connect already, under its bundle ID.
+- archive builds the Release configuration in a fresh worktree, with
+  MARKETING_VERSION set to the version less any pre-release suffix, and
+  the build number the minute it began in UTC. Xcode signs with the Apple
+  Development identity and the App Store Connect key.
+- The project's DEVELOPMENT_TEAM must be account.toml's apple.team.
+- The person creates the app's record in App Store Connect, under its
+  bundle ID, before the first release: press creates no app.
   press submits nothing for review, and sets no tester groups.
 - internal_only marks the build for internal testing only.
 - [xcode] and [output.testflight] each need the other. No [package] or
@@ -237,8 +248,10 @@ name = "Widget-{version}.zip"
   a local settings file, copied from the checkout into the worktree. Each
   must be in the checkout, untracked and ignored.
 - name names the cache folder and the logs, and the binary: letters,
-  digits, `.`, `_` and `-`. A token, which names the tap's file, is
-  lower-case letters, digits and `-`: give `token` if name isn't one.
+  digits, `.`, `_` and `-`, starting with a letter or digit. A token, which
+  names the tap's file, is lower-case letters, digits and `-`: give
+  `token` if name isn't one. A formula's token starts with a letter, as
+  Homebrew's class for it must.
 
 ## Schema 1 to schema 2
 
@@ -252,7 +265,7 @@ name = "widget"
 [binary]
 identifier = "com.acme.widget"
 targets = ["darwin/arm64", "darwin/amd64"]
-build = 'go build -o {out} ./cmd/widget'
+build = 'go build -ldflags "-X main.version={version}" -o {out} ./cmd/widget'
 version = "{version}"
 
 [package]
@@ -274,7 +287,7 @@ process = "go-tool"
 kind = "go"
 identifier = "com.acme.widget"
 targets = ["darwin/arm64", "darwin/amd64"]
-build = 'go build -o {out} ./cmd/widget'
+build = 'go build -ldflags "-X main.version={version}" -o {out} ./cmd/widget'
 version = "{version}"
 
 [package]
@@ -290,6 +303,11 @@ checksums = "widget_{version}_checksums.txt"
   at packaging/homebrew/<token>.rb: schema 1 patched the tap's file, and
   schema 2 fills a template.
 - Make each entitlements and embed a path in the repository.
+- Schema 2 builds in a fresh worktree, not the checkout: list each file
+  git ignores that the build reads, as a local .xcconfig, under
+  worktree_include.
+- Schema 1's `repo` under [tap] was never used: the tap is account.toml's
+  [tap]. A project that pushed to another tap points account.toml at it.
 - Turn [appstore], with project, scheme and internal_only, into [xcode]
   and [output.testflight].
 - Add process, or [workflows], for press run, and the hooks of press

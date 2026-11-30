@@ -1,12 +1,11 @@
 package cli
 
 import (
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
-	"io/fs"
-	"os"
 	"path/filepath"
 	"strings"
 
@@ -18,6 +17,7 @@ import (
 	"github.com/leeovery/press/internal/files"
 	"github.com/leeovery/press/internal/gitrepo"
 	"github.com/leeovery/press/internal/guide"
+	"github.com/leeovery/press/internal/job"
 	"github.com/leeovery/press/internal/pipeline"
 	"github.com/leeovery/press/internal/process"
 	"github.com/leeovery/press/internal/runner"
@@ -47,14 +47,39 @@ func newAgentCommand(do verbFunc, out io.Writer) *cobra.Command {
 }
 
 func (v verbs) Agent(ctx context.Context, _ Call) error {
-	_, err := io.WriteString(v.p.Stdout, guide.Header(v.agentFacts(ctx)...)+guide.Guide())
+	_, err := io.WriteString(v.p.Stdout, header(v.agentFacts(ctx))+guide.Guide())
 	return err
 }
 
-// mac is what press agent read of this Mac's config: each file, or the
-// refusal press gives it.
+// agentTitle is the first line press agent prints.
+const agentTitle = "press agent: how an agent sets up and changes a release through press"
+
+// section is a heading of press agent's facts, and the facts under it.
+type section struct {
+	heading string
+	facts   []job.Finding
+}
+
+// header is the facts as press agent opens with them: its title, then each
+// section's heading and facts, laid out as press check lays out what it
+// found, wrapped within the guide's width, and a blank line after each.
+func header(sections []section) string {
+	lines := []string{agentTitle, ""}
+	for _, s := range sections {
+		lines = append(lines, s.heading)
+		for _, f := range s.facts {
+			lines = append(lines, f.Lines(guide.Width)...)
+		}
+		lines = append(lines, "")
+	}
+	return strings.Join(lines, "\n") + "\n"
+}
+
+// mac is what press agent read of this Mac's config: the folder, whether
+// PRESS_CONFIG_DIR named it, and each file, or the refusal press gives it.
 type mac struct {
 	dir                                  string
+	named                                bool
 	account                              config.Account
 	machine                              config.Machine
 	processes                            config.Processes
@@ -64,36 +89,35 @@ type mac struct {
 // agentFacts are this Mac's facts, then the project's where press runs in
 // one: read, never written, and never failing as a whole. A part press
 // can't read says so in press's words, and the rest is said all the same.
-func (v verbs) agentFacts(ctx context.Context) []guide.Section {
+func (v verbs) agentFacts(ctx context.Context) []section {
 	p := v.p
-	m := mac{dir: config.Dir(p.Getenv, p.Home)}
+	var m mac
+	m.dir, m.named = config.Folder(p.Getenv, p.Home)
 	m.account, m.accountErr = config.LoadAccount(m.dir, p.Home)
 	m.machine, m.machineErr = config.LoadMachine(m.dir, p.Home)
 	m.processes, m.processesErr = config.LoadProcesses(m.dir)
-	return []guide.Section{
-		{Heading: "This Mac", Facts: v.macFacts(m)},
-		{Heading: "This project", Facts: v.projectFacts(ctx, m)},
+	return []section{
+		{heading: "This Mac", facts: v.macFacts(m)},
+		{heading: "This project", facts: v.projectFacts(ctx, m)},
 	}
 }
 
 // macFacts are press's version, the config folder, and what each of its
 // files says.
-func (v verbs) macFacts(m mac) []guide.Fact {
-	facts := []guide.Fact{{Label: "press", Text: buildinfo.Version}, {Label: "config folder", Text: v.configFolder(m.dir)}}
+func (v verbs) macFacts(m mac) []job.Finding {
+	facts := []job.Finding{{Label: "press", Text: buildinfo.Version}, {Label: "config folder", Text: v.configFolder(m)}}
 	facts = append(facts, v.accountFacts(m)...)
 	facts = append(facts, v.machineFacts(m)...)
-	return append(facts, v.processesFacts(m)...)
+	return append(facts, processesFacts(m)...)
 }
 
-// configFolder says dir, the config folder, and where it came from.
-func (v verbs) configFolder(dir string) string {
-	said := v.shown(dir)
-	if v.p.Getenv("PRESS_CONFIG_DIR") != "" {
-		said += ", from PRESS_CONFIG_DIR"
-	} else {
-		said += ", the default"
+// configFolder says m's config folder, and where it came from.
+func (v verbs) configFolder(m mac) string {
+	said := v.shown(m.dir) + ", the default"
+	if m.named {
+		said = v.shown(m.dir) + ", from PRESS_CONFIG_DIR"
 	}
-	if info, err := os.Stat(dir); err != nil || !info.IsDir() {
+	if !files.Exists(m.dir) {
 		said += ", not there yet"
 	}
 	return said
@@ -101,7 +125,7 @@ func (v verbs) configFolder(dir string) string {
 
 // accountFacts say account.toml: its team, key and tap, and whether the
 // key's file is there, never reading it; or press's refusal of it.
-func (v verbs) accountFacts(m mac) []guide.Fact {
+func (v verbs) accountFacts(m mac) []job.Finding {
 	const label = "account.toml"
 	if m.accountErr != nil {
 		return refused(label, filepath.Join(m.dir, label), m.accountErr)
@@ -113,20 +137,20 @@ func (v verbs) accountFacts(m mac) []guide.Fact {
 	} else {
 		text += ", no tap"
 	}
-	return []guide.Fact{{Label: label, Text: text}, {Label: "key file", Text: v.there(a.ASC.Path)}}
+	return []job.Finding{{Label: label, Text: text}, {Label: "key file", Text: v.there(a.ASC.Path)}}
 }
 
 // machineFacts say machine.toml: the signing keychain and whether its file
 // is there, the password's variable by name alone, its file, and the logs
 // folder; or press's refusal of it.
-func (v verbs) machineFacts(m mac) []guide.Fact {
+func (v verbs) machineFacts(m mac) []job.Finding {
 	const label = "machine.toml"
 	path := filepath.Join(m.dir, label)
 	if m.machineErr != nil {
 		return refused(label, path, m.machineErr)
 	}
 	said := "schema 2"
-	if !isThere(path) {
+	if !files.Exists(path) {
 		said = "missing: every key takes its default"
 	}
 	mc := m.machine
@@ -136,7 +160,7 @@ func (v verbs) machineFacts(m mac) []guide.Fact {
 	} else {
 		password += ", and no password file"
 	}
-	return []guide.Fact{
+	return []job.Finding{
 		{Label: label, Text: said},
 		{Label: "keychain", Text: v.there(mc.Keychain)},
 		{Label: "password", Text: password},
@@ -146,28 +170,31 @@ func (v verbs) machineFacts(m mac) []guide.Fact {
 
 // processesFacts say processes.toml: each process, its workflows and their
 // blocks; or press's refusal of it.
-func (v verbs) processesFacts(m mac) []guide.Fact {
+func processesFacts(m mac) []job.Finding {
 	const label = "processes.toml"
 	ps := m.processes
 	switch {
 	case m.processesErr != nil:
 		return refused(label, filepath.Join(m.dir, label), m.processesErr)
 	case !ps.Found:
-		return []guide.Fact{{Label: label, Text: "missing: only a project that names a process needs it"}}
+		return []job.Finding{{Label: label, Text: "missing: only a project that names a process needs it"}}
 	case len(ps.Named) == 0:
-		return []guide.Fact{{Label: label, Text: "schema 2, and no process"}}
+		return []job.Finding{{Label: label, Text: "schema 2, and no process"}}
 	}
-	facts := []guide.Fact{{Label: label, Text: "schema 2"}}
+	facts := []job.Finding{{Label: label, Text: "schema 2"}}
 	for _, proc := range ps.Named {
-		facts = append(facts, guide.Fact{Label: "  " + proc.Name})
-		facts = append(facts, workflowFacts("    ", proc.Workflows)...)
+		facts = append(facts, job.Finding{Label: "  " + proc.Name})
+		for _, w := range proc.Workflows {
+			facts = append(facts, pipeline.WorkflowFinding("    ", w.Name, w.Blocks))
+		}
 	}
 	return facts
 }
 
-// projectFacts say the project press runs in, read as press check reads
-// it, and whether its process keeps the order rules; or why there's none.
-func (v verbs) projectFacts(ctx context.Context, m mac) []guide.Fact {
+// projectFacts say the project press runs in, read and worded as press
+// check reads and words it, and whether its process keeps the order rules;
+// or why there's none.
+func (v verbs) projectFacts(ctx context.Context, m mac) []job.Finding {
 	const label = "project"
 	variable := config.DefaultPasswordVariable
 	if m.machineErr == nil {
@@ -182,54 +209,46 @@ func (v verbs) projectFacts(ctx context.Context, m mac) []guide.Fact {
 	case err != nil:
 		return refused(label, "", err)
 	case !found:
-		return []guide.Fact{{Label: label, Text: "none: " + v.shown(v.p.Dir) + " is in no git checkout"}}
+		return []job.Finding{{Label: label, Text: "none: " + v.shown(v.p.Dir) + " is in no git checkout"}}
 	}
 	p, commit, err := pipeline.HeadProject(ctx, repo)
 	switch {
 	case err != nil:
 		return refused(label, "", err)
 	case p.IsZero():
-		return []guide.Fact{{Label: label, Text: "none: " + v.shown(repo.Root) + " has no .press.toml"}}
+		return []job.Finding{{Label: label, Text: "none: " + v.shown(repo.Root) + " has no .press.toml"}}
 	}
-	facts := []guide.Fact{
-		{Label: "name", Text: p.Name},
-		{Label: "config", Text: fmt.Sprintf("schema %d from HEAD, %s: %s", p.Schema, gitrepo.Short(commit), p.Describe())},
-		{Label: "route", Text: p.Route().String()},
+	facts := []job.Finding{{Label: "name", Text: p.Name}}
+	facts = append(facts, pipeline.ConfigFindings(p, "HEAD", commit)...)
+	facts = append(facts, job.Finding{Label: "route", Text: p.Route().String()})
+	if p.Schema == 2 {
+		facts = append(facts, v.processFacts(p, m)...)
 	}
-	facts = append(facts, v.processFacts(p, m)...)
+	facts = append(facts, pipeline.TagFindings(p, cmp.Or(p.Tag, version.DefaultTag))...)
 	return append(facts, outputFacts(p)...)
 }
 
-// processFacts say p's process, where it came from and its workflows, and
-// whether it keeps the order rules for p, or the refusal it gets.
-func (v verbs) processFacts(p config.Project, m mac) []guide.Fact {
+// processFacts say p's process, as press check says it, and that it keeps
+// the order rules for p; or the refusal press check would give it.
+func (v verbs) processFacts(p config.Project, m mac) []job.Finding {
 	const label = "process"
-	switch {
-	case p.Schema == 1:
-		return []guide.Fact{{Label: label, Text: "none: schema 1 has none, so each block runs alone; press run needs schema 2"}}
-	case p.Process == "" && p.Workflows == nil:
-		return []guide.Fact{{Label: label, Text: "none: press run has nothing to run"}}
-	}
-	facts := []guide.Fact{{Label: label, Text: "its own [workflows], from .press.toml"}}
-	workflows := p.Workflows
-	if p.Process != "" {
-		facts = []guide.Fact{{Label: label, Text: p.Process + ", from " + v.shown(m.processes.Path)}}
-		named, _ := m.processes.Find(p.Process)
-		workflows = named.Workflows
-	}
-	facts = append(facts, workflowFacts("  ", workflows)...)
-	const rules = "order rules"
 	if m.processesErr != nil {
-		return append(facts, guide.Fact{Label: rules, Text: "not checked, as processes.toml is refused"})
+		return refused(label, "", m.processesErr)
 	}
-	if _, err := process.Resolve(p, m.processes); err != nil {
-		return append(facts, refused(rules, "", err)...)
+	proc, err := process.Resolve(p, m.processes)
+	if err != nil {
+		return refused(label, "", err)
 	}
-	return append(facts, guide.Fact{Label: rules, Text: "kept"})
+	facts := pipeline.ProcessFindings(proc, v.p.Home)
+	if proc.IsZero() {
+		return facts
+	}
+	return append(facts, job.Finding{Label: "order rules", Text: "kept"})
 }
 
-// outputFacts say where p ships, its tag pattern, and its bookkeeping.
-func outputFacts(p config.Project) []guide.Fact {
+// outputFacts say where p ships: its formula or cask, from its template,
+// and TestFlight.
+func outputFacts(p config.Project) []job.Finding {
 	var outputs []string
 	if tap := p.Outputs.Tap(); tap != nil {
 		from := "the tap's own file, patched, as schema 1 does"
@@ -248,70 +267,43 @@ func outputFacts(p config.Project) []guide.Fact {
 	if len(outputs) == 0 {
 		outputs = []string{"none"}
 	}
-	facts := make([]guide.Fact, 0, len(outputs)+2)
+	facts := make([]job.Finding, len(outputs))
 	for i, o := range outputs {
-		label := ""
-		if i == 0 {
-			label = "outputs"
-		}
-		facts = append(facts, guide.Fact{Label: label, Text: o})
+		facts[i] = job.Finding{Text: o}
 	}
-	tag := p.Tag
-	if tag == "" {
-		tag = version.DefaultTag
-	}
-	facts = append(facts, guide.Fact{Label: "tag", Text: tag})
-	if len(p.Bookkeeping) > 0 {
-		paths := make([]string, len(p.Bookkeeping))
-		for i, b := range p.Bookkeeping {
-			paths[i] = b.Path
-		}
-		facts = append(facts, guide.Fact{Label: "bookkeeping", Text: strings.Join(paths, ", ")})
-	}
-	return facts
-}
-
-// workflowFacts say each of workflows and its blocks, indented by indent.
-func workflowFacts(indent string, workflows []config.Workflow) []guide.Fact {
-	facts := make([]guide.Fact, len(workflows))
-	for i, w := range workflows {
-		facts[i] = guide.Fact{Label: indent + w.Name, Text: config.JoinBlocks(w.Blocks)}
-	}
+	facts[0].Label = "outputs"
 	return facts
 }
 
 // refused is the fact label says where press refuses what it is, path,
 // with the refusal's fix under it: "missing", where path isn't there, and
 // without the path where the refusal starts with it, as label names it.
-func refused(label, path string, err error) []guide.Fact {
+func refused(label, path string, err error) []job.Finding {
 	said := err.Error()
 	switch {
 	case path == "":
-	case !isThere(path):
+	case !files.Exists(path):
 		said = "missing"
 	default:
 		said = strings.TrimPrefix(said, path+": ")
 	}
-	facts := []guide.Fact{{Label: label, Text: said}}
+	facts := []job.Finding{{Label: label, Text: said}}
 	if e, ok := errors.AsType[*failure.Error](err); ok && e.Fix != "" {
-		facts = append(facts, guide.Fact{Text: "fix: " + e.Fix})
+		facts = append(facts, job.Finding{Text: "fix: " + e.Fix})
 	}
 	return facts
 }
 
 // there says path, and whether a file is there, never reading it.
 func (v verbs) there(path string) string {
-	if files.IsRegular(path) {
+	switch {
+	case files.IsRegular(path):
 		return v.shown(path) + ", there"
+	case files.Exists(path):
+		return v.shown(path) + ", which isn't a file"
 	}
 	return v.shown(path) + ", not there"
 }
 
 // shown is path as press says it, from ~/ where it's in the home folder.
 func (v verbs) shown(path string) string { return config.ShownPath(path, v.p.Home) }
-
-// isThere reports whether anything is at path.
-func isThere(path string) bool {
-	_, err := os.Lstat(path)
-	return !errors.Is(err, fs.ErrNotExist)
-}

@@ -16,6 +16,7 @@ import (
 	"github.com/leeovery/press/internal/config"
 	"github.com/leeovery/press/internal/failure"
 	"github.com/leeovery/press/internal/process"
+	"github.com/leeovery/press/internal/tap"
 )
 
 // texts are the names of every file built in: the guide's and each topic's.
@@ -139,27 +140,34 @@ func TestEveryPageCitedIsInTheDocs(t *testing.T) {
 	}
 }
 
-// example is a TOML example in the guide: the file it's shown as, where
-// it's from, and its text.
+// example is an example in the guide: its language, the file it's shown
+// as, where it's from, its text, and the .press.toml shown last before it
+// in its file, "" for none.
 type example struct {
-	file, from, text string
+	lang, file, from, text, project string
 }
 
-// fence opens a TOML example, naming the file it's shown as.
-var fence = regexp.MustCompile("^```toml(?: (\\S+))?$")
+// fence opens an example, naming its language and the file it's shown as.
+var fence = regexp.MustCompile("^```(toml|ruby)(?: (\\S+))?$")
 
-// examples are every TOML example in the guide's files.
-func examples(t *testing.T) []example {
+// examples are every example in the guide's files, of lang.
+func examples(t *testing.T, lang string) []example {
 	t.Helper()
 	var found []example
 	for _, name := range texts() {
 		var open *example
+		project := ""
 		for i, line := range strings.Split(read(name), "\n") {
 			switch m := fence.FindStringSubmatch(line); {
 			case m != nil:
-				open = &example{file: m[1], from: name + ".md:" + strconv.Itoa(i+1)}
+				open = &example{lang: m[1], file: m[2], from: name + ".md:" + strconv.Itoa(i+1), project: project}
 			case open != nil && line == "```":
-				found = append(found, *open)
+				if open.file == ".press.toml" {
+					project = open.text
+				}
+				if open.lang == lang {
+					found = append(found, *open)
+				}
 				open = nil
 			case open != nil:
 				open.text += line + "\n"
@@ -167,7 +175,7 @@ func examples(t *testing.T) []example {
 		}
 	}
 	if len(found) == 0 {
-		t.Fatal("the guide has no TOML example, so this test checks nothing")
+		t.Fatalf("the guide has no %s example, so this test checks nothing", lang)
 	}
 	return found
 }
@@ -178,7 +186,7 @@ func examples(t *testing.T) []example {
 // what press reads.
 func TestEveryTOMLExampleIsAcceptedAsWritten(t *testing.T) {
 	t.Parallel()
-	all := examples(t)
+	all := examples(t, "toml")
 	var processes []config.Processes
 	for _, ex := range all {
 		if ex.file == "processes.toml" {
@@ -240,5 +248,32 @@ func checkProject(t *testing.T, ex example, processes []config.Processes) {
 	}
 	if _, err := process.Resolve(p, ps); err != nil {
 		t.Errorf("%s's process breaks the order rules: %v", ex.from, err)
+	}
+}
+
+// Every formula or cask template in the guide fills, through press's own
+// renderer, for the .press.toml shown before it: its kind's lines are
+// there, and it holds every placeholder that project's archives fill.
+func TestEveryTemplateFillsForTheProjectBeforeIt(t *testing.T) {
+	t.Parallel()
+	for _, ex := range examples(t, "ruby") {
+		t.Run(ex.from, func(t *testing.T) {
+			t.Parallel()
+			p, err := config.LoadProject(".press.toml", []byte(ex.project))
+			if err != nil {
+				t.Fatalf("%s follows no .press.toml press reads: %v", ex.from, err)
+			}
+			out := p.Outputs.Tap()
+			if out == nil {
+				t.Fatalf("%s follows a .press.toml that ships no formula or cask", ex.from)
+			}
+			sums := map[string]string{}
+			for _, a := range p.Archives("1.4.1") {
+				sums[tap.SumName(a)] = strings.Repeat("0", 64)
+			}
+			if _, err := tap.Render(*out, ex.text, tap.Values{Version: "1.4.1", Sums: sums}); err != nil {
+				t.Errorf("%s, the %s of %s, doesn't fill: %v", ex.from, out.Kind, p.Name, err)
+			}
+		})
 	}
 }

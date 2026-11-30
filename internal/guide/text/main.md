@@ -14,6 +14,12 @@ from their release tool's hooks.
 
 ## How press thinks
 
+- A project takes one of two routes. A Developer ID project ships a
+  command-line tool, a Mac app or both outside the App Store, signed with
+  a Developer ID and notarised by Apple. An App Store project is an
+  iPhone app that Xcode archives for App Store Connect, and ships to
+  TestFlight.
+
 - Blocks are commands. Each step of a release is a block, and each block is
   a press command of the same name that also runs alone. A Developer ID
   project's blocks run in this order:
@@ -27,7 +33,9 @@ from their release tool's hooks.
   ordered list of blocks, and `press run <workflow> <version>` runs one.
   The process is one processes.toml names, which .press.toml picks by name
   (`process = "go-tool"`), or the project's own `[workflows]`. press holds
-  no process of its own.
+  no process of its own. The order rules say which lists press accepts:
+  each block in its route's order, a workflow that builds holding what its
+  blocks need, and no workflow that both builds and publishes.
 
 - The release tool tags, and press does the rest. The person's release
   tool bumps the version, commits, tags and makes the GitHub release. Its
@@ -37,12 +45,19 @@ from their release tool's hooks.
     press run prepare "$VERSION"    last, before the tag
     press run publish "$VERSION"    after the tag
 
-  prepare builds, signs, notarises and keeps the release; publish uploads
-  it. The names prepare and publish are the process's, not press's.
+  prepare builds the release in a fresh worktree, in the project's work
+  folder in the cache, and keeps it: the kept release is what ships, with
+  the commit it came from. publish sends the kept release. The names
+  prepare and publish are the process's, not press's.
 
-- No project keeps a release script. There is no block that runs a command
-  of your own, by design. A step press has no block for, such as writing
-  the changelog, belongs to the release tool.
+- Bookkeeping is the files the release tool changes between prepare and
+  the tag, such as the changelog, listed in .press.toml. The kept release
+  still fits a tag that changed them since the build; a change to anything
+  else makes publish build the tag again.
+
+- Steps press has no block for, such as writing the changelog, belong to
+  the release tool, never to a block or a script of your own: there is no
+  block that runs a command of your own, by design.
 
 - The version comes only from the command line. press reads no variable a
   release tool sets.
@@ -77,22 +92,32 @@ The config folder is ~/.config/press, or the folder PRESS_CONFIG_DIR names.
    for real unless the person asks you to: they publish, and what's
    published stays. The publishing blocks are github-release, tap and
    testflight; a workflow that holds one, as publish does, publishes.
-   prepare publishes nothing, but it sends the build to Apple's notary
-   service and may wait an hour: say so before you run it.
+   prepare publishes nothing, but say what it does before you run it. In a
+   Developer ID project it sends the build to Apple's notary service, and
+   may wait up to an hour. In an App Store project Xcode archives it, and
+   may create certificates and provisioning profiles in the person's
+   account, signed in with the App Store Connect key.
 
 2. Never put a secret on a command line, in .press.toml, account.toml,
    machine.toml or processes.toml, or in anything you print. The signing
    keychain's password lives in the password file, or the variable
-   machine.toml names, and the person puts it there. Never print, copy or
-   commit the .p8 key or a .p12.
+   machine.toml names, and the person puts it there. Never print, copy into
+   another file, or commit the .p8 key or a .p12. Moving the .p8 the person
+   downloaded into ~/.appstoreconnect/private_keys on this Mac is fine; the
+   person copies it to another Mac.
 
 3. Some steps only the person can take. Ask for each, say exactly what to
    do, and wait:
-   - exporting the Developer ID, or Apple Development, identity from
-     Keychain Access as a .p12, with its private key;
+   - creating the Developer ID or Apple Development certificate, which
+     needs the right role in the Apple account;
+   - exporting the identity from Keychain Access as a .p12, with its
+     private key;
    - making the App Store Connect key, and downloading its .p8;
-   - choosing the signing keychain's password, and writing it in the
-     password file;
+   - choosing the signing keychain's password, writing it in the password
+     file, and running the keychain's `security` commands, which hold the
+     passwords (press agent setup has them);
+   - creating the app's record in App Store Connect, for an iPhone app;
+   - creating the tap's repository, with a first commit;
    - signing gh in to GitHub, with `gh auth login`.
 
 4. processes.toml is shared by every project, on every Mac. Change a
@@ -100,18 +125,24 @@ The config folder is ~/.config/press, or the folder PRESS_CONFIG_DIR names.
    one project differently, add a process of its own, or give the project
    its own `[workflows]`.
 
-5. Never write a script in place of a block, and never wrap press in one.
-   If press has no block for a step, the step belongs to the release tool's
-   hooks. The build commands in .press.toml only build: press signs,
-   notarises, packages and ships what they make.
+5. Never write a script that stands in for a block, or does what press
+   does: building, signing, notarising, packaging or uploading. A person
+   with no release tool may keep a short release script that runs the
+   hooks' commands, tags, pushes and makes the GitHub release, as press
+   agent release shows; nothing more.
 
 6. Read the `fix:` line first. press says what's wrong on a `press:` line
    and how to put it right on the `fix:` line under it, often as the exact
-   command. Do what it says; never change the config only to slip past a
+   command. Do what it says, but where the fix deletes something, as
+   `gh release delete-asset`, `git tag -d` or an identity taken out of the
+   keychain, or where it publishes, tell the person and wait for their
+   go-ahead, as rule 1 does. Never change the config only to slip past a
    check.
 
 7. Never touch what press keeps for itself: the work folders, the kept
-   releases and press's own clone of the tap, in the cache folder.
+   releases and press's own clone of the tap, in the cache folder. Where a
+   `fix:` line says to remove press's clone of the tap, say so to the
+   person first; press clones the tap again.
 
 ## After any change, check it
 
@@ -125,8 +156,9 @@ Commit what you changed in the project, then:
     # Once prepare has kept 1.4.1: what publishing would send
     press run publish 1.4.1 --dry-run
 
-press check changes nothing. Outside a project it checks Developer ID
-signing, so on a Mac that ships only iPhone apps, run it in the project
-alone. A publishing block run alone takes --dry-run too, as
-press tap 1.4.1 --dry-run. Then run press agent again: its facts show what
-press reads now.
+press check builds and publishes nothing: it unlocks the keychain, signs a
+trial copy, signs in to Apple, and writes a log. Outside a project it
+checks Developer ID signing, so on a Mac that ships only iPhone apps, run
+it in the project alone. A publishing block run alone takes --dry-run too,
+as press tap 1.4.1 --dry-run. Then run press agent again: its facts show
+what press reads now.

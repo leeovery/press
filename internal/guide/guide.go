@@ -1,6 +1,6 @@
 // Package guide is what press agent prints: the guide for an agent about to
 // set press up on a Mac, or set up or change a project's release through
-// it; its topics, each in depth; and the layout of the facts it opens with.
+// it; and its topics, each in depth, found by the start of their names.
 // The text is built into press, from the files in text, so it's always
 // right for the press installed: a change to how press works changes them
 // in the same commit.
@@ -10,9 +10,9 @@ import (
 	"embed"
 	"fmt"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/leeovery/press/internal/failure"
+	"github.com/leeovery/press/internal/format"
 )
 
 //go:embed text/*.md
@@ -81,7 +81,7 @@ func Find(given string) (Topic, error) {
 // text, then the topics, a line each, and how to ask for one.
 func Guide() string {
 	lines := []string{"## Topics", ""}
-	lines = append(lines, Wrap("Each goes deeper than this guide, with whole examples press accepts as written. press agent <topic> prints one, found by the start of its name, as press agent fail does.", Width)...)
+	lines = append(lines, format.Wrap("Each goes deeper than this guide, with whole examples press accepts as written. press agent <topic> prints one, found by the start of its name, as press agent fail does.", Width)...)
 	lines = append(lines, "")
 	for _, t := range Topics {
 		lines = append(lines, bullet(t.Name+": "+t.About)...)
@@ -100,7 +100,7 @@ func inWords(names []string, last string) string {
 // bullet is text as an item of a list: wrapped within Width after a dash,
 // its lines after the first indented under its text.
 func bullet(text string) []string {
-	wrapped := Wrap(text, Width-2)
+	wrapped := format.Wrap(text, Width-2)
 	for i := range wrapped {
 		lead := "  "
 		if i == 0 {
@@ -109,25 +109,6 @@ func bullet(text string) []string {
 		wrapped[i] = lead + wrapped[i]
 	}
 	return wrapped
-}
-
-// Wrap is text's words in lines of width columns at most, but for a word
-// wider than that, a path or an address, which is never cut.
-func Wrap(text string, width int) []string {
-	var lines []string
-	line := ""
-	for word := range strings.FieldsSeq(text) {
-		switch {
-		case line == "":
-			line = word
-		case utf8.RuneCountInString(line)+1+utf8.RuneCountInString(word) <= width:
-			line += " " + word
-		default:
-			lines = append(lines, line)
-			line = word
-		}
-	}
-	return append(lines, line)
 }
 
 // read is the file text/<name>.md, which the package's tests prove is there
