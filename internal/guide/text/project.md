@@ -300,8 +300,8 @@ checksums = "widget_{version}_checksums.txt"
 - Add `schema = 2`, and `kind = "go"` to [binary]. Its tags and
   version_flags carry over as they are.
 - List bookkeeping, which schema 1 had no key for: the files the release
-  tool commits between prepare and the tag. press agent release says
-  which, for mint .mint.toml among them.
+  tool commits between prepare and the tag. press agent release names
+  them; with mint, .mint.toml is one.
 - Turn [tap] into [output.formula] or [output.cask], and commit the tap's
   current file, its version and sums made placeholders, as the template
   at packaging/homebrew/<token>.rb: schema 1 patched the tap's file, and

@@ -62,9 +62,12 @@ fix: set DEVELOPMENT_TEAM in its build settings
 ```
 
 The project and `account.toml` must name one team. Set the team in the target settings in Xcode,
-or correct `team` in `account.toml`. If a file in `worktree_include` sets the team, such as a
-local `.xcconfig`, press first checks that the file is in your checkout. A missing file is
-reported as `which isn't in the checkout`, not as this team mismatch.
+or correct `team` in `account.toml`.
+
+If a file in `worktree_include` sets the team, such as a local `.xcconfig`, check that the file
+is in your checkout. `press check`, `press run prepare` and `press archive` check the file first,
+and report a missing one as `which isn't in the checkout`. `press testflight`, and a workflow that
+only publishes, don't: there a missing file shows as this team mismatch.
 
 ## The scheme sets no bundle ID
 

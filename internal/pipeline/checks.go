@@ -281,12 +281,17 @@ func checkCheckoutItem(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 }
 
 // checkIncludesThere refuses a worktree_include file missing from the
-// checkout before any item reads the checkout's build settings: such a file
-// can set them, as a git-ignored xcconfig sets DEVELOPMENT_TEAM, so without
-// it a later item would blame the settings it left unset.
+// checkout, or a link there that doesn't resolve, before any item reads the
+// checkout's build settings: such a file can set them, as a git-ignored
+// xcconfig sets DEVELOPMENT_TEAM, so without it a later item would blame
+// the settings it left unset.
 func checkIncludesThere(_ context.Context, j *job.Job) ([]job.Finding, error) {
 	for _, path := range j.Project.WorktreeInclude {
-		if _, err := includeInfo(j.Repo.Root, path); err != nil {
+		info, err := includeInfo(j.Repo.Root, path)
+		if err != nil {
+			return nil, err
+		}
+		if err := checkResolves(j.Repo.Root, path, info); err != nil {
 			return nil, err
 		}
 	}

@@ -202,10 +202,7 @@ func checkInclude(ctx context.Context, j *job.Job, path string) error {
 	if !ignored {
 		return failure.Fail("worktree_include lists "+path+", which git doesn't ignore", "add it to .gitignore: go stamps a build beside an untracked file git doesn't ignore as modified")
 	}
-	if info.Mode()&fs.ModeSymlink != 0 {
-		return checkLink(j.Repo.Root, path)
-	}
-	return nil
+	return checkResolves(j.Repo.Root, path, info)
 }
 
 // includeInfo is the worktree_include path in the checkout at root, refused
@@ -216,6 +213,15 @@ func includeInfo(root, path string) (fs.FileInfo, error) {
 		return nil, failure.Fail("worktree_include lists "+path+", which isn't in the checkout", "the build copies it from the checkout into the worktree, so put it there")
 	}
 	return info, nil
+}
+
+// checkResolves refuses path in the checkout at root, info its Lstat, where
+// it's a link that wouldn't resolve from the worktree.
+func checkResolves(root, path string, info fs.FileInfo) error {
+	if info.Mode()&fs.ModeSymlink != 0 {
+		return checkLink(root, path)
+	}
+	return nil
 }
 
 // checkLink refuses the link path in the checkout at root where it wouldn't
