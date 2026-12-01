@@ -63,7 +63,7 @@ takes the notes from the tag, so `gh` asks for none.
 
   `VERSION` stands for the `version_file` in `.mint.toml`. If that file holds more than the version, list it as `{ path, line }`, with the `version_pattern` as the line. That works only if the pattern holds `{version}` once, with text beside it; otherwise list the file whole. The file must already exist, holding a version, when `prepare` builds.
 
-  List `.mint.toml` even if your past release commits never touched it. On a release you attend, mint makes a commit of `.mint.toml` alone whenever its exclusion check records an answer. That commit, "release-notes path answers", lands after `pre_tag`, so after `prepare`, and before the tag. If `.mint.toml` isn't listed, publish builds the tag again after the push.
+  List `.mint.toml` even if your past release commits never touched it. On a release you attend, mint makes a commit that holds only `.mint.toml` whenever its exclusion check records an answer. That commit, "release-notes path answers", lands after `pre_tag`, so after `prepare`, and before the tag. If `.mint.toml` isn't listed, publish builds the tag again after the push.
 
 - Make `press run prepare` the last `pre_tag` command. A command before it that leaves files makes `prepare` refuse the checkout. mint commits what the commands after it leave, beyond the bookkeeping, so publish builds the tag again.
 - If the process runs `github-release` or `tap`, your tool makes the GitHub release, and press uploads to it. With mint, keep `publish` on. If no GitHub release exists, press refuses, and the `fix:` line gives the `gh release create` command.

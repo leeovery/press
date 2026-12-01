@@ -67,8 +67,8 @@ or correct `team` in `account.toml`.
 If a file in `worktree_include` sets the team, such as a local `.xcconfig`, check that the file
 is in your checkout. `press check`, `press run prepare` and `press archive` check the file first,
 and report a missing one as `which isn't in the checkout`. `press testflight`, and a workflow that
-only publishes, read the project's settings without that check, so a missing file shows there as
-a wrong setting, such as the bundle ID.
+only publishes, don't check the team, and upload the archive already kept. There a missing file
+shows only if it also sets the bundle ID, as a wrong bundle ID.
 
 ## The scheme sets no bundle ID
 
