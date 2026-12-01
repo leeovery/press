@@ -3,7 +3,7 @@
 schema = 2
 name = "press"
 process = "go-tool"
-bookkeeping = ["CHANGELOG.md"]
+bookkeeping = ["CHANGELOG.md", ".mint.toml"]
 
 [binary]
 kind = "go"
