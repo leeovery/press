@@ -132,3 +132,10 @@ Press was built and passed every check, but its process was still Lee's, baked i
 - **Already in kit-config (pushed), to be replaced by `apple-signing`:**
   - the `apple-development` step and its declaration;
   - press reading the development identity from the signing keychain.
+- **1 Dec: the Go press is live everywhere.**
+  - **The release that started it:** 0.1.0, released by the Python press, brought the building blocks and the docs, and the repo went public.
+  - **Every project moved onto it the same day.** kit, mint, press, sitrep, spaceman, stitch, switchboard, terrace and Ferry went to schema 2. Portal and tick left their own build scripts and GoReleaser.
+  - **The old routes are gone:** the Python press from kit-config and the Mac, and the tap's old update routes.
+  - **0.2.0,** press's first release through itself, dropped schema 1.
+  - **First releases:** sitrep 0.13.4, Ferry 0.3.2, mint 0.3.0 and press 0.2.0 have already gone through it. Each other project's next release is its first.
+  - **Left over from earlier:** the `apple-development` step above went when `apple-signing` replaced it, and phase 1's cleanup list is done.

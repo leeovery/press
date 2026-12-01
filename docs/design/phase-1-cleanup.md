@@ -17,4 +17,4 @@ Lee, 26 Nov: "let's do cleanup where appropriate. I don't want a load of old shi
 | `DEVELOPER_ID_P12_PASSWORD`, `NOTARYTOOL_PASSWORD`, `COMPOSER_PAT`, `RESEND_API_KEY_*` in `~/.secrets.zsh` | Removed with `kit reconcile … --remove` after each proof. | 26 Nov |
 | Homelab's `Mini/harvest` field and `~/.config/homelab/creds/harvest.json` | Deleted and trashed; Harvest reads Example Secrets' copy. | 26 Nov |
 | The GitHub composer token (printed into an agent's output on 26 Nov) | Rotate: a new token on GitHub, into Example Secrets `GitHub/composer-token`, old one revoked. | dropped, 26 Nov: Lee chose not to rotate it |
-| `~/.phase1-work` (old Developer ID .p12, new key, .p8 copy) | Delete once everything above is done. | pending |
+| `~/.phase1-work` (old Developer ID .p12, new key, .p8 copy) | Delete once everything above is done. | done: on no Mac (checked on the Studio and the Mac mini, 1 Dec) |
