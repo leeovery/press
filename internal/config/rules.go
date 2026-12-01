@@ -9,7 +9,7 @@ import (
 	"github.com/leeovery/press/internal/shell"
 )
 
-// The rules both schemas hold a project to, said in today's words.
+// The rules a project is held to.
 var (
 	nameRule        = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9._-]*$`)
 	placeholderRule = regexp.MustCompile(`\{([^{}]*)\}`)
@@ -132,8 +132,7 @@ func checkApps(d *doc, apps []App) {
 }
 
 // checkAppPaths refuses an app whose entitlements, a part's, or the zip it's
-// embedded as, isn't a path in the repository. Schema 1 accepts them, as
-// the Python press did.
+// embedded as, isn't a path in the repository.
 func checkAppPaths(d *doc, apps []App) {
 	for i, a := range apps {
 		key := "app[" + strconv.Itoa(i) + "]"

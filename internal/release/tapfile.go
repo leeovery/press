@@ -27,10 +27,9 @@ const standInVersion = "0.0.0"
 const standInSum = "0000000000000000000000000000000000000000000000000000000000000000"
 
 // CheckTap is the check item that the tap can be told: the template, read
-// from the commit to build, fills, or, for schema 1, the tap's own file is
-// patched; and the tap answers git, which reads and changes nothing, so no
-// clone is made. A pre-release, which the tap isn't told of, asks none of
-// it.
+// from the commit to build, fills; and the tap answers git, which reads and
+// changes nothing, so no clone is made. A pre-release, which the tap isn't
+// told of, asks none of it.
 func CheckTap(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 	out := j.Project.Outputs.Tap()
 	if out == nil {
@@ -43,23 +42,18 @@ func CheckTap(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 	if err != nil {
 		return nil, err
 	}
-	if err := tap.CheckToken(*out); err != nil {
+	f := tapFile{out: *out, path: to.File(out.Kind, out.Token), commit: cmp.Or(j.Commit, "HEAD")}
+	values, err := valuesOf(j.Project, cmp.Or(j.Version, standInVersion), func(string) (string, error) { return standInSum, nil })
+	if err != nil {
 		return nil, err
 	}
-	f := tapFile{out: *out, path: to.File(out.Kind, out.Token), commit: cmp.Or(j.Commit, "HEAD")}
-	if out.Template != "" {
-		values, err := valuesOf(j.Project, cmp.Or(j.Version, standInVersion), func(string) (string, error) { return standInSum, nil })
-		if err != nil {
-			return nil, err
-		}
-		if _, err := f.render(ctx, j, values); err != nil {
-			return nil, err
-		}
+	if _, err := f.render(ctx, j, values); err != nil {
+		return nil, err
 	}
 	if _, err := taprepo.Reach(ctx, j.Runner, to); err != nil {
 		return nil, err
 	}
-	return []job.Finding{{Label: "tap", Text: to.Shown() + ", " + f.does()}}, nil
+	return []job.Finding{{Label: "tap", Text: to.Shown() + ", " + f.path + " from " + f.out.Template}}, nil
 }
 
 // accountTap is the account's tap, which a project shipping out needs.
@@ -75,20 +69,11 @@ func accountTap(j *job.Job, out config.TapOutput) (config.Tap, error) {
 }
 
 // tapFile is the file a tap is to hold for a project's output, at path in
-// the tap: its template, read from commit, rendered; or, where it has none,
-// as schema 1 has none, the file the tap holds, patched.
+// the tap: its template, read from commit, rendered.
 type tapFile struct {
 	out    config.TapOutput
 	path   string
 	commit string
-}
-
-// does says how the file is made, as press check says it.
-func (f tapFile) does() string {
-	if f.out.Template == "" {
-		return "patches " + f.path
-	}
-	return f.path + " from " + f.out.Template
 }
 
 // render is the template, read from the commit, filled with values.

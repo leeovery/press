@@ -1,8 +1,7 @@
 # `.press.toml`: what a project builds and ships
 
 The project's config file, at the top of its repository. It says what press builds, where the
-release ships, and which process the project takes. This page covers schema 2, and schema 1 in a
-short last section.
+release ships, and which process the project takes. press reads schema 2 only.
 
 ## Example
 
@@ -43,7 +42,7 @@ names the key. A string, when given, can't be empty.
 
 | Key | Type | Default | Meaning |
 |---|---|---|---|
-| `schema` | integer | none: schema 1 | `2` |
+| `schema` | integer | required | `2` |
 | `name` | string | required | Names the project |
 | `process` | string | none | A process in `processes.toml` |
 | `[workflows]` | table | none | The project's own process |
@@ -278,40 +277,6 @@ one with `github-release`.
 press checks the keys and tables on this page as it reads the file. It checks the process
 later, at `press check`, `press run` or a publishing block run alone, by the rules on
 [`processes.toml`](processes-toml.md).
-
-## Schema 1
-
-A `.press.toml` with no `schema` key is schema 1, the layout press read before processes. press
-still reads it, so an old tag builds again:
-
-- It has no process: each block runs alone, and `press run` needs schema 2.
-- Its tag is always `v{version}`, and it has no `bookkeeping` or `worktree_include`.
-- It takes `name`, `[[app]]`, `[binary]` and `[package]`. Its `[binary]` is always a go build,
-  with no `kind` or `cgo`.
-- `[tap]` takes the place of an output. Its `kind` is `formula` or `cask`. press reads its `repo`
-  but doesn't use it.
-- Its formula or cask has no template: press updates the version and sums in the file the tap
-  already holds.
-- An App Store project writes `[appstore]`, which holds `project`, `scheme` and
-  `internal_only`. press archives it in your checkout rather than a worktree.
-
-To move a project to schema 2:
-
-- Add `schema = 2` at the top.
-- Add `kind = "go"` to `[binary]`, where schema 2 requires it. Its `tags` and `version_flags`
-  carry over as they are.
-- List `bookkeeping`, which schema 1 had no key for: the files your release tool commits between
-  `prepare` and the tag. [Your release tool](../release-tool.md) lists them.
-- Turn `[tap]` into `[output.formula]` or `[output.cask]`. Commit its template at
-  `packaging/homebrew/<token>.rb`, because schema 2 fills a template rather than the tap's file.
-- Make each `entitlements` and `embed` a path in the repository.
-- List in `worktree_include` each ignored file the build reads, such as a local `.xcconfig`.
-  Schema 2 builds in a fresh worktree, not in your checkout.
-- Check the tap. The Python press used the `repo` of a schema 1 `[tap]`, and press no longer
-  uses it. The tap is `[tap]` in `account.toml`, which serves every project on the Mac.
-- Turn `[appstore]` into `[xcode]` and `[output.testflight]`.
-- To use `press run`, add `process` or `[workflows]`. Without either, each block still runs
-  alone.
 
 ## Related
 

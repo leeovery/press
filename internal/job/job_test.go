@@ -64,8 +64,8 @@ func TestSaid_IsTheCommandRunGivenItsArguments(t *testing.T) {
 
 func TestBuilds_IsTheWorkflowsThatBuildElseTheRoutesBlocksAlone(t *testing.T) {
 	t.Parallel()
-	app := config.Project{Schema: 2, Xcode: &config.Xcode{Project: "Ferry.xcodeproj", Scheme: "Ferry"}}
-	tool := config.Project{Schema: 2, Binary: &config.Binary{Kind: config.BinaryKindGo}}
+	app := config.Project{Name: "Ferry", Xcode: &config.Xcode{Project: "Ferry.xcodeproj", Scheme: "Ferry"}}
+	tool := config.Project{Name: "kit", Binary: &config.Binary{Kind: config.BinaryKindGo}}
 	release := flow("release", config.BlockBuild, config.BlockSign, config.BlockKeep)
 	building := flow("make", config.BlockBuild, config.BlockSign)
 	ship := flow("ship", config.BlockNotarise, config.BlockVerify, config.BlockPackage, config.BlockSum, config.BlockKeep)
@@ -106,7 +106,7 @@ func flow(name string, blocks ...config.Block) process.Workflow {
 
 func TestBuildWorkflow_IsTheProcesssWhereTheTagsConfigTakesIt(t *testing.T) {
 	t.Parallel()
-	tool := config.Project{Name: "kit", Schema: 2, Binary: &config.Binary{Kind: config.BinaryKindGo}}
+	tool := config.Project{Name: "kit", Binary: &config.Binary{Kind: config.BinaryKindGo}}
 	prepare := flow("prepare", config.BlockBuild, config.BlockSign, config.BlockNotarise, config.BlockVerify, config.BlockPackage, config.BlockSum, config.BlockKeep)
 	proc := process.Process{Source: "/Users/someone/.config/press/processes.toml", Name: "go-tool", Workflows: []process.Workflow{prepare, flow("publish", config.BlockGitHubRelease)}}
 	j := &job.Job{Project: tool, Process: proc, Version: "1.2.3", Tag: "v1.2.3", Command: "github-release"}
@@ -118,7 +118,7 @@ func TestBuildWorkflow_IsTheProcesssWhereTheTagsConfigTakesIt(t *testing.T) {
 
 func TestBuildWorkflow_RefusedSayingHowToBuildByHand(t *testing.T) {
 	t.Parallel()
-	tool := config.Project{Name: "kit", Schema: 2, Binary: &config.Binary{Kind: config.BinaryKindGo}}
+	tool := config.Project{Name: "kit", Binary: &config.Binary{Kind: config.BinaryKindGo}}
 	app := tool
 	app.Apps = []config.App{{Path: "Kit.app"}}
 	// HEAD's process ships no app, so its prepare staples nothing.
@@ -134,10 +134,6 @@ func TestBuildWorkflow_RefusedSayingHowToBuildByHand(t *testing.T) {
 		{
 			name: "no process", project: tool,
 			wantWhat: "kit's .press.toml at HEAD has no process with a workflow that builds and keeps, so press can't build v1.2.3 again",
-		},
-		{
-			name: "a schema 1 checkout", project: tool, process: process.Process{Schema: 1},
-			wantWhat: "kit's .press.toml at HEAD is schema 1, which has no process, so press can't build v1.2.3 again",
 		},
 		{
 			name: "a tag's config that asks more of the build workflow", project: app, process: goTool,

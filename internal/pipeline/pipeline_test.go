@@ -25,9 +25,6 @@ import (
 	"github.com/leeovery/press/internal/work"
 )
 
-// stitchV1 is a schema 1 project's config, which has no process.
-const stitchV1 = "name = \"stitch\"\n\n[binary]\nidentifier = \"com.example.stitch\"\ntargets = [\"darwin/arm64\", \"darwin/amd64\"]\nbuild = \"go build -o {out} ./cmd/stitch\"\nversion = \"{version}\"\n\n[package]\nname = \"stitch_{version}_{os}_{arch}.tar.gz\"\n"
-
 // prepare are the go-tool process's prepare workflow's blocks; goTool the
 // blocks of all its workflows.
 var (
@@ -479,11 +476,6 @@ func TestRun_Refusals(t *testing.T) {
 		wantFix  string
 	}{
 		{
-			name: "schema 1", project: stitchV1, workflow: "prepare", version: "1.2.3", wantCode: 3,
-			wantWhat: "HEAD:.press.toml is schema 1, which has no process: press run needs schema 2",
-			wantFix:  "move it to schema 2, naming a process or writing [workflows] (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md); or run its blocks alone, from press build <version>",
-		},
-		{
 			name: "no process", project: processless(kit), workflow: "prepare", version: "1.2.3", wantCode: 3,
 			wantWhat: "HEAD:.press.toml has no process, so press run has nothing to run",
 			wantFix:  `name one in processes.toml, as process = "go-tool", or write [workflows] of its own (https://github.com/leeovery/press/blob/main/docs/reference/processes-toml.md)`,
@@ -677,46 +669,46 @@ func TestRun_BuildsTheCommitWhoseConfigItRead(t *testing.T) {
 	}
 }
 
-// oldKitV1 is kit's config at an old tag, in schema 1.
-const oldKitV1 = "name = \"oldkit\"\n\n[binary]\nidentifier = \"com.example.kit.cli\"\ntargets = [\"darwin/arm64\", \"darwin/amd64\"]\nbuild = \"go build -o {out} ./cmd/kit\"\nversion = \"{version}\"\n\n[package]\nname = \"kit_{version}_{os}_{arch}.tar.gz\"\n"
-
 func TestRebuild_RunsHEADsBuildWorkflowOnTheTagsConfig(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name   string
-		tagged string
-	}{
-		{name: "a schema 2 tag", tagged: strings.Replace(processless(kit), `name = "kit"`, `name = "oldkit"`, 1)},
-		{name: "a schema 1 tag", tagged: oldKitV1},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			m := fakemac.New(t, t.TempDir())
-			j, _ := newJob(t, m, kit, nil)
-			old := m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": tt.tagged})
-			m.Repo.Tags["v1.0.0"] = old
-			j.Version, j.Command = "1.0.0", "github-release"
-			r, s := &recorder{}, newSeen()
-			tables := r.tables(s.of(config.BlockBuild), nil)
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, kit, nil)
+	tagged := strings.Replace(processless(kit), `name = "kit"`, `name = "oldkit"`, 1)
+	old := m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": tagged})
+	m.Repo.Tags["v1.0.0"] = old
+	j.Version, j.Command = "1.0.0", "github-release"
+	r, s := &recorder{}, newSeen()
+	tables := r.tables(s.of(config.BlockBuild), nil)
 
-			if err := pipeline.Publishable(t.Context(), j, config.BlockGitHubRelease); err != nil {
-				t.Fatalf("Publishable(1.0.0) error = %v", err)
-			}
-			if err := tables.Rebuild(t.Context(), j); err != nil {
-				t.Fatalf("Rebuild() error = %v", err)
-			}
-
-			want := append([]string{"checks of " + config.JoinBlocks(prepare)}, blockNames(prepare)...)
-			if !slices.Equal(r.ran, want) {
-				t.Errorf("Rebuild() ran %q, want HEAD's process's build workflow, checking what it needs, %q", r.ran, want)
-			}
-			built := s.jobs[config.BlockBuild]
-			if built.Project.Name != "oldkit" || built.Commit != old || built.Ref != "v1.0.0" || built.Tag != "" || !s.held[config.BlockBuild] {
-				t.Errorf("the rebuild built %s of %s, ref %q, tag %q, the work folder held: %v; want oldkit of %s, ref v1.0.0, untagged, held", built.Project.Name, built.Commit, built.Ref, built.Tag, s.held[config.BlockBuild], old)
-			}
-		})
+	if err := pipeline.Publishable(t.Context(), j, config.BlockGitHubRelease); err != nil {
+		t.Fatalf("Publishable(1.0.0) error = %v", err)
 	}
+	if err := tables.Rebuild(t.Context(), j); err != nil {
+		t.Fatalf("Rebuild() error = %v", err)
+	}
+
+	want := append([]string{"checks of " + config.JoinBlocks(prepare)}, blockNames(prepare)...)
+	if !slices.Equal(r.ran, want) {
+		t.Errorf("Rebuild() ran %q, want HEAD's process's build workflow, checking what it needs, %q", r.ran, want)
+	}
+	built := s.jobs[config.BlockBuild]
+	if built.Project.Name != "oldkit" || built.Commit != old || built.Ref != "v1.0.0" || built.Tag != "" || !s.held[config.BlockBuild] {
+		t.Errorf("the rebuild built %s of %s, ref %q, tag %q, the work folder held: %v; want oldkit of %s, ref v1.0.0, untagged, held", built.Project.Name, built.Commit, built.Ref, built.Tag, s.held[config.BlockBuild], old)
+	}
+}
+
+func TestPublishable_ATagWithASchema1ConfigIsRefused(t *testing.T) {
+	t.Parallel()
+	const old = "name = \"kit\"\n\n[binary]\nidentifier = \"com.example.kit.cli\"\ntargets = [\"darwin/arm64\", \"darwin/amd64\"]\nbuild = \"go build -o {out} ./cmd/kit\"\nversion = \"{version}\"\n\n[package]\nname = \"kit_{version}_{os}_{arch}.tar.gz\"\n"
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newJob(t, m, kit, nil)
+	m.Repo.Tags["v1.0.0"] = m.Repo.Child(fakemac.Commit, strings.Repeat("b", 40), map[string]string{".press.toml": old})
+	j.Version, j.Command = "1.0.0", "github-release"
+
+	err := pipeline.Publishable(t.Context(), j, config.BlockGitHubRelease)
+
+	refusedWith(t, err, "v1.0.0:.press.toml: schema is missing, and press reads schema 2 only, so this press can't build or publish v1.0.0",
+		"release the project's next version on schema 2, as press agent project shows (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)")
 }
 
 func TestRebuild_WithNoTagsCommitSaysWhy(t *testing.T) {
@@ -1376,34 +1368,6 @@ func TestCheck_OutsideAProjectChecksTheMacAlone(t *testing.T) {
 	}
 	if !exists(filepath.Join(j.Machine.Logs, "press-check-20261126-093000.log")) {
 		t.Error("Check() outside a project didn't log to press's own check log")
-	}
-}
-
-func TestCheck_ASchema1ConfigIsCheckedByItsRouteButTheTap(t *testing.T) {
-	t.Parallel()
-	m := fakemac.New(t, t.TempDir())
-	signsATrialCopy(m)
-	j, said := newJob(t, m, stitchV1, nil)
-
-	if err := checking(fakes()).Check(t.Context(), j); err != nil {
-		t.Fatalf("Check() error = %v", err)
-	}
-
-	for _, want := range []string{
-		"  config            schema 1 from HEAD, aaaaaaa: stitch for darwin/arm64, darwin/amd64",
-		"  config            schema 1: its blocks run alone, as before; press run needs schema 2 (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)",
-		"  checkout          clean at aaaaaaa",
-		"  github            example/example, from origin",
-		"  notarytool        signs in with App Store Connect key KEY1234567",
-	} {
-		if !slices.Contains(said.lines(), want) {
-			t.Errorf("Check() said\n%s\nwant %q among it", strings.Join(said.lines(), "\n"), want)
-		}
-	}
-	if slices.ContainsFunc(said.lines(), func(line string) bool {
-		return strings.HasPrefix(line, "  tap ") || strings.HasPrefix(line, "  process ")
-	}) {
-		t.Errorf("Check() of schema 1 said\n%s\nwant no process, and no tap, which the Python press tells", strings.Join(said.lines(), "\n"))
 	}
 }
 

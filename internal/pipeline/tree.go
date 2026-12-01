@@ -25,10 +25,9 @@ import (
 
 // inTree is build run on a fresh work folder holding j.Commit, the commit
 // whose config j has: a worktree of it, given the checkout's
-// worktree_include files, or, for a schema 1 App Store project, the
-// checkout itself. A build of HEAD refuses a checkout whose tag wouldn't be
-// what's built, before and after: an include git doesn't ignore is said as
-// such first, as it's an untracked file too.
+// worktree_include files. A build of HEAD refuses a checkout whose tag
+// wouldn't be what's built, before and after: an include git doesn't ignore
+// is said as such first, as it's an untracked file too.
 func inTree(build job.StepFunc) job.StepFunc {
 	return func(ctx context.Context, j *job.Job) error {
 		if err := refuseTree(ctx, j); err != nil {
@@ -55,22 +54,15 @@ type beforeSetUpError struct{ error }
 func (e beforeSetUpError) Unwrap() error { return e.error }
 
 // refuseTree refuses a build of j before anything of its own is in the work
-// folder: an App Store project's of a ref, an include the build can't have,
-// or, for a build of HEAD, a checkout whose tag wouldn't be what's built.
+// folder: an include the build can't have, or, for a build of HEAD, a
+// checkout whose tag wouldn't be what's built.
 func refuseTree(ctx context.Context, j *job.Job) error {
-	p, head := j.Project, j.Ref == ""
-	if p.BuildInCheckout && !head {
-		return failure.Fail(
-			"an App Store project is archived from the checkout, where its gitignored settings are, so not from "+j.Ref,
-			"check out "+j.Ref+", then run press there",
-		)
-	}
-	for _, path := range p.WorktreeInclude {
+	for _, path := range j.Project.WorktreeInclude {
 		if err := checkInclude(ctx, j, path); err != nil {
 			return err
 		}
 	}
-	if !head {
+	if j.Ref != "" {
 		return nil
 	}
 	if _, err := checkCheckout(ctx, j); err != nil {
@@ -97,16 +89,14 @@ func setUp(ctx context.Context, j *job.Job) error {
 	if p.Route() == config.RouteAppStore {
 		state.BuildNumber = version.BuildNumber(j.Now())
 	}
-	if !p.BuildInCheckout {
-		if err := j.Repo.WorktreeAdd(ctx, w.Tree, j.Commit); err != nil {
-			return err
-		}
-		included, err := include(j.Repo.Root, w.Tree, p.WorktreeInclude)
-		if err != nil {
-			return err
-		}
-		state.Included = included
+	if err := j.Repo.WorktreeAdd(ctx, w.Tree, j.Commit); err != nil {
+		return err
 	}
+	included, err := include(j.Repo.Root, w.Tree, p.WorktreeInclude)
+	if err != nil {
+		return err
+	}
+	state.Included = included
 	return w.Save(state)
 }
 

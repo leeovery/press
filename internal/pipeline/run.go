@@ -78,17 +78,13 @@ func (t tables) check(ctx context.Context, j *job.Job) error {
 }
 
 // checked is what press check checks of j: outside a project, the Mac, as
-// the Developer ID route's blocks need it; a schema 1 project by its route,
-// but for the tap, which the Python press tells; a schema 2 project by the
-// blocks of its process, its checkout and worktree files alone where it has
-// none.
+// the Developer ID route's blocks need it; a project by the blocks of its
+// process, its checkout and worktree files alone where it has none.
 func checked(j *job.Job) Scope {
 	p := j.Project
 	switch {
 	case p.IsZero():
 		return ScopeOf(p, butTheTap(process.Chain(config.RouteDeveloperID)))
-	case p.Schema == 1:
-		return ScopeOf(p, butTheTap(process.Chain(p.Route())))
 	case j.Process.IsZero():
 		return Scope{Project: p, Builds: true}
 	}
@@ -254,19 +250,8 @@ func runnable(ctx context.Context, j *job.Job, name string) (process.Workflow, e
 }
 
 // processOf is p's process, refused where p has none for press run to run:
-// schema 1, or schema 2 naming no process and writing no workflows.
+// it names no process and writes no workflows.
 func processOf(p config.Project, ps config.Processes) (process.Process, error) {
-	if p.Schema == 1 {
-		first := config.BlockBuild
-		if p.Route() == config.RouteAppStore {
-			first = config.BlockArchive
-		}
-		return process.Process{}, &failure.Error{
-			Kind: failure.KindConfig,
-			What: p.Source + " is schema 1, which has no process: press run needs schema 2",
-			Fix:  fmt.Sprintf("move it to schema 2, naming a process or writing [workflows] (%s); or run its blocks alone, from press %s <version>", failure.Doc("reference/press-toml.md"), first),
-		}
-	}
 	proc, err := process.Resolve(p, ps)
 	if err != nil {
 		return process.Process{}, err
@@ -636,7 +621,7 @@ func useTagConfig(ctx context.Context, j *job.Job, whose string) error {
 	if err != nil || commit == "" {
 		return err
 	}
-	p, err := config.LoadProject(j.Tag+":"+configFile, []byte(text))
+	p, err := config.LoadAt(j.Tag, []byte(text))
 	if err != nil {
 		return err
 	}
@@ -785,7 +770,8 @@ func checkoutProject(j *job.Job) (config.Project, error) {
 
 // projectAt is the config of commit in repo, the commit ref names, said as
 // ref's: refused where the commit holds none, saying to commit it where
-// that's HEAD and the checkout holds one.
+// that's HEAD and the checkout holds one. Another ref's can't be rewritten,
+// so an old schema there is refused as LoadAt says.
 func projectAt(ctx context.Context, repo *gitrepo.Repo, commit, ref string) (config.Project, error) {
 	text, found, err := repo.Show(ctx, commit, configFile)
 	if err != nil {
@@ -797,6 +783,9 @@ func projectAt(ctx context.Context, repo *gitrepo.Repo, commit, ref string) (con
 			refusal.Fix = "commit .press.toml: press reads it from the commit it builds"
 		}
 		return config.Project{}, refusal
+	}
+	if ref != "HEAD" {
+		return config.LoadAt(ref, []byte(text))
 	}
 	return config.LoadProject(ref+":"+configFile, []byte(text))
 }

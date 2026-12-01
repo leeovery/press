@@ -14,7 +14,7 @@ command (`build`, `sign`, `notarise`, `staple`, `verify`, `package`, `sum`, `kee
 of blocks in config (`processes.toml`, or the project's own `[workflows]`), run by `press run
 <workflow> <version>`. Press holds no process of its own, knows no release tool and reads no
 `MINT_*` variable; a release tool's hook passes the version, as `press run prepare
-"$MINT_NEW_VERSION"`. A schema 1 `.press.toml` has no process: its blocks run alone.
+"$MINT_NEW_VERSION"`.
 
 - `docs/design/design.md` holds the decisions; `docs/design/phase-2-plan.md` is the build plan
   the Go press follows, slice by slice. Where this file and the plan differ, this file says why.
@@ -55,12 +55,12 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
   quotes a command line as a shell reads it, and splits one as Python's `shlex` does. Each is the
   one owner of its words.
 - `internal/buildinfo`: the version, stamped with `-ldflags "-X …/internal/buildinfo.Version=…"`.
-- `internal/config`: `.press.toml` in schemas 1 and 2, `account.toml`, `machine.toml` and
+- `internal/config`: `.press.toml`, in schema 2 only, `account.toml`, `machine.toml` and
   `processes.toml`, each read strictly: the first unknown key in the file, or a value of the
   wrong type, is refused. It owns the blocks' names (`Block`), so a file naming none press has
   is refused as it's read; what each block does and needs is `internal/process`'s.
 - `internal/version`: versions, only ever the one given on the command line, and `Tag`, a
-  project's tag pattern filled, `v<version>` for schema 1; `Line`, a `bookkeeping` line
+  project's tag pattern filled; `Line`, a `bookkeeping` line
   pattern, which sets or blanks the version on the lines it matches; plain and marketing
   versions; build numbers.
 - `internal/gitrepo`: git: show, commits, cleanliness, tags, ancestry, worktrees, tracked and
@@ -102,8 +102,8 @@ of blocks in config (`processes.toml`, or the project's own `[workflows]`), run 
   those of what the tag's GitHub release serves, its formula or cask pushed through
   `internal/taprepo`, never dispatched; the version the tap's file holds, never GitHub's latest
   release, keeps it from going back.
-- `internal/tap`: rendering templates, patching schema 1 tap files, the checks Homebrew needs of
-  a tap's file, and the version one holds.
+- `internal/tap`: rendering templates, the checks Homebrew needs of a tap's file, and the
+  version one holds.
 - `internal/github`: gh: the project's releases and their assets, on the repository `origin`
   names (`RepoOf`), which every call gives gh with `-R`.
 - `internal/process`: each block's route, its chain's order and its needs, as data; `Resolve`,
@@ -214,9 +214,8 @@ scripts/personal-data-scan  # no personal data in the files or the history
   and a renderer that isn't text shows it its own way.
   An outside tool's failure is said inside press's words (`runner.Must`). Wrap with `%w`, handle
   an error once, and pin whole messages in tests.
-- **Schema 1 is frozen.** Code that reads it changes only to fix a bug proven against a real old
-  tag. Schema 2 keys are only ever added, never renamed, once a project uses it: until then
-  decision 11 redefines it in place (§9.2).
+- **Schema 2 keys are only ever added, never renamed,** once a project uses it: until then
+  decision 11 redefines it in place (§9.2). A `.press.toml` in any other schema is refused.
 - **No defaults built into press, and no block that runs an arbitrary shell command** (decision
   11): a process is the user's config, never press's code, so per-project scripts don't creep
   back.

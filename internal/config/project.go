@@ -1,5 +1,5 @@
-// Package config reads press's files: a project's .press.toml, in schema 1 or
-// 2, into the one Project either gives, and account.toml and machine.toml.
+// Package config reads press's files: a project's .press.toml, in schema 2,
+// account.toml, machine.toml and processes.toml.
 // Each is read strictly: what's unknown, missing or wrong is refused with the
 // file and the key named.
 package config
@@ -12,11 +12,8 @@ import (
 	"github.com/leeovery/press/internal/failure"
 )
 
-// Project is what a project builds and ships, as its .press.toml says, in
-// either schema.
+// Project is what a project builds and ships, as its .press.toml says.
 type Project struct {
-	// Schema is the file's schema, 1 or 2; 0 is no project.
-	Schema int
 	// Source is the file as messages name it: a path, or <ref>:.press.toml.
 	Source string
 	// Name names the project's cache folder and logs.
@@ -29,16 +26,12 @@ type Project struct {
 	Xcode           *Xcode
 	Package         *Package
 	Outputs         Outputs
-	// BuildInCheckout is a schema 1 App Store project's: it archives in the
-	// checkout, where its gitignored settings are, and refuses a ref.
-	BuildInCheckout bool
 	// Process names the process in processes.toml the project takes, "" where
 	// it writes its own Workflows or has none.
 	Process string
 	// Workflows are the project's own, in place of a named process.
 	Workflows []Workflow
-	// Tag is the release's tag, with {version} in it once; "" for schema 1,
-	// whose tag is v<version>.
+	// Tag is the release's tag, with {version} in it once.
 	Tag string
 	// Bookkeeping are the files a release may change between the build and
 	// the tag.
@@ -165,8 +158,7 @@ type TapOutput struct {
 	// Token names the tap's file, at the path the account's tap gives its
 	// kind.
 	Token string
-	// Template is the tap file, with placeholders, in the commit built; ""
-	// for schema 1's patch mode, which changes the tap's own file.
+	// Template is the tap file, with placeholders, in the commit built.
 	Template string
 }
 
@@ -206,10 +198,26 @@ func (r Route) String() string {
 	return "Route(" + strconv.Itoa(int(r)) + ")"
 }
 
-// LoadProject reads a .press.toml, text, as source names it: schema 2 where
-// it says schema = 2, schema 1 where it says no schema, refused where it says
-// another.
+// LoadProject reads a .press.toml, text, as source names it, from the
+// checkout or HEAD, where it can be rewritten: refused unless it says
+// schema = 2.
 func LoadProject(source string, text []byte) (Project, error) {
+	return loadProject(source, text, refuseOld)
+}
+
+// LoadAt reads the .press.toml of ref, a commit other than HEAD, as a tag,
+// whose file can't change: one older than schema 2 is refused saying this
+// press can't build or publish ref.
+func LoadAt(ref string, text []byte) (Project, error) {
+	return loadProject(ref+":"+configFile, text, func(d *doc, said string) {
+		d.failFix("release the project's next version on schema 2, as press agent project shows ("+failure.Doc("reference/press-toml.md")+")",
+			"schema is %s, and press reads schema 2 only, so this press can't build or publish %s", said, ref)
+	})
+}
+
+// loadProject reads text, as source names it, refusing a schema older than
+// 2, said as missing or its number, with old.
+func loadProject(source string, text []byte, old func(d *doc, said string)) (Project, error) {
 	d, root, err := parse(source, text)
 	if err != nil {
 		return Project{}, err
@@ -219,25 +227,31 @@ func LoadProject(source string, text []byte) (Project, error) {
 	case d.err != nil:
 		return Project{}, d.err
 	case !given:
-		return loadSchema1(d, root)
-	case schema == 2:
+		old(d, "missing")
+	case schema > 2:
+		refuseNewer(d, schema)
+	case schema < 2:
+		old(d, strconv.FormatInt(schema, 10))
+	default:
 		return loadSchema2(d, root)
 	}
-	refuseSchema(d, schema)
 	return Project{}, d.err
 }
 
-// refuseSchema refuses a file's schema that isn't 2.
-func refuseSchema(d *doc, schema int64) {
-	if schema > 2 {
-		d.failFix("brew upgrade leeovery/tools/press", "schema %d is newer than this press reads (1 and 2)", schema)
-		return
-	}
-	d.fail("schema must be 2; a .press.toml without one is schema 1")
+// refuseOld refuses a .press.toml that can be rewritten whose schema, as
+// said, is older than 2 or missing.
+func refuseOld(d *doc, said string) {
+	d.failFix("rewrite it in schema 2, as press agent project shows ("+failure.Doc("reference/press-toml.md")+")", "schema is %s, and press reads schema 2 only", said)
 }
 
-// IsZero reports whether p is no project, as outside one.
-func (p Project) IsZero() bool { return p.Schema == 0 }
+// refuseNewer refuses a file's schema newer than 2.
+func refuseNewer(d *doc, schema int64) {
+	d.failFix("brew upgrade leeovery/tools/press", "schema is %d, newer than the schema 2 this press reads", schema)
+}
+
+// IsZero reports whether p is no project, as outside one: every project read
+// has a name.
+func (p Project) IsZero() bool { return p.Name == "" }
 
 // Route is how p ships.
 func (p Project) Route() Route {

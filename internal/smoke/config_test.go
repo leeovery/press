@@ -245,3 +245,24 @@ func TestEnv_LeavesOutTheVariablesWithheld(t *testing.T) {
 		t.Errorf("Env(…, EXAMPLE_PASSWORD) = %q, want %q", got, want)
 	}
 }
+
+func TestBeforeSchema2_IsAFileThisPressRefusesForItsSchema(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name, text string
+		want       bool
+	}{
+		{name: "no schema", text: "name = \"kit\"\n", want: true},
+		{name: "schema 1", text: "schema = 1\nname = \"kit\"\n", want: true},
+		{name: "schema 2", text: "schema = 2\nname = \"kit\"\n"},
+		{name: "not TOML", text: "[binary\n"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			if got := smoke.BeforeSchema2(tt.text); got != tt.want {
+				t.Errorf("BeforeSchema2(%q) = %v, want %v", tt.text, got, tt.want)
+			}
+		})
+	}
+}

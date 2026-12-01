@@ -717,10 +717,6 @@ func TestUpload_AnUploadAppleRefusedAloneIsntSentAgain(t *testing.T) {
 	}{
 		{name: "a release not yet tagged", project: ferry, fix: renumber},
 		{name: "a release tagged", project: ferry, tagged: true, fix: "press run prepare 1.2.3 v1.2.3 archives it again under a new build number, then press run publish 1.2.3 sends it"},
-		{
-			name: "a schema 1 release tagged", project: ferryV1, tagged: true,
-			fix: "check out v1.2.3, then press archive 1.2.3, then press keep, archives it again under a new build number and press testflight 1.2.3 sends it",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -877,11 +873,6 @@ func TestUpload_NothingKeptThatFitsIsRefused(t *testing.T) {
 			name: "a release not yet tagged", project: ferry,
 			wantWhat: "nothing kept to upload, as <kept> has no Ferry.xcarchive",
 			wantFix:  "press run prepare 1.2.3 builds it",
-		},
-		{
-			name: "a schema 1 release tagged", project: ferryV1, tagged: true,
-			wantWhat: "nothing kept fits v1.2.3, as <kept> has no Ferry.xcarchive: a schema 1 App Store project is archived from the checkout",
-			wantFix:  "check out v1.2.3, then press archive 1.2.3, then press keep, builds it and press testflight 1.2.3 uploads it",
 		},
 	}
 	for _, tt := range tests {

@@ -18,16 +18,8 @@ import (
 
 // Embed signs the embedded app built at built inside out, with a secure
 // timestamp, and zips it into the tree at its embed path, for the binaries
-// built after it to hold. The build says it did. An embed path out of the
-// tree, which schema 1 reads as it's given, is refused before anything is
-// signed.
+// built after it to hold. The build says it did.
 func Embed(ctx context.Context, j *job.Job, app config.App, built string) error {
-	if !filepath.IsLocal(app.Embed) {
-		return failure.Fail(
-			fmt.Sprintf(".press.toml embeds %s at %s, which isn't a path in the repository", app.Path, app.Embed),
-			"embed it at a path in the repository, with no .. in it",
-		)
-	}
 	s, err := signer(ctx, j)
 	if err != nil {
 		return err

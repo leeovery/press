@@ -58,7 +58,7 @@ runs. Until it ends, press refuses another command of the project that needs the
 `press check` still runs, and so does a publishing block run alone, unless it builds the tag again.
 
 An App Store project has no `build` block: [`press archive`](archive.md) builds it. `press build`
-needs no process, so a schema 1 project can run it too. It logs to the release's
+needs no process, so a project with none can run it too. It logs to the release's
 log. [Commands](../commands.md) lists the exit codes: a missing or malformed version exits 2.
 
 ## Related

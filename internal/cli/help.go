@@ -60,7 +60,7 @@ quietly first what they need. The workflow that builds and keeps runs
 before the tag, so it checks what every workflow of the process needs,
 publishing after the tag among it; any other checks what its own blocks
 need. The process is the one .press.toml names in processes.toml, or its
-own [workflows]; a schema 1 .press.toml has none.
+own [workflows].
 
 The version is required. A ref, after it, is for a workflow that builds,
 which builds the ref with the ref's config. A workflow that builds holds the
@@ -131,10 +131,9 @@ old.
 const archiveHelp = `Usage: press archive [<version> [<ref>]]
 
 The archive block alone: archives an App Store project's HEAD, or the ref,
-with Xcode in a worktree of its own, and exports an .ipa. A schema 1
-.press.toml archives in the checkout instead, and takes no ref. With no
-version, it's a test build of the project's own MARKETING_VERSION, with no
-tag. A ref comes only after a version.
+with Xcode in a worktree of its own, and exports an .ipa. With no version,
+it's a test build of the project's own MARKETING_VERSION, with no tag. A ref
+comes only after a version.
 `
 
 const githubReleaseHelp = `Usage: press github-release <version> [--dry-run]

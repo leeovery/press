@@ -40,8 +40,7 @@ under its bundle ID. press submits nothing for review.
 
 Before it sends, press reads the tag's `.press.toml` and checks the kept release holds the version
 and fits the tag. With no tag yet, it uploads a kept release that holds the version. If nothing kept
-fits, press builds the tag again in a worktree with the build workflow, then uploads that. A schema
-1 project can't be built again this way: check out the tag and archive it there.
+fits, press builds the tag again in a worktree with the build workflow, then uploads that.
 
 `press testflight` refuses a Developer ID project, which `github-release` publishes.
 

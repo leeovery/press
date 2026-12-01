@@ -117,7 +117,7 @@ func one(t *testing.T, pattern string) string {
 	return matched[0]
 }
 
-func TestSmoke_V1Sweep(t *testing.T) {
+func TestSmoke_Sweep(t *testing.T) {
 	m := realMac(t)
 	m.optIn(t, "SMOKE_SWEEP")
 
@@ -131,7 +131,7 @@ func TestSmoke_V1Sweep(t *testing.T) {
 // buildsItsLatestRelease fails unless the checkout's press builds the
 // project in repo's latest release tag, from that tag's own config, with
 // its route's block, build or archive; a tag from before the project had
-// one is skipped.
+// one, or whose config is older than schema 2, is skipped.
 func buildsItsLatestRelease(t *testing.T, m *mac, repo string) {
 	t.Helper()
 	tags := m.run(t, runner.Command{Name: "git", Args: []string{
@@ -145,7 +145,11 @@ func buildsItsLatestRelease(t *testing.T, m *mac, repo string) {
 		t.Skipf("%s: %s holds no .press.toml, so its first release through press is still to come", repo, tag)
 	}
 	source := tag + ":.press.toml"
-	p := loadProject(t, source, m.run(t, runner.Command{Name: "git", Args: []string{"-C", repo, "show", source}}).Stdout)
+	text := m.run(t, runner.Command{Name: "git", Args: []string{"-C", repo, "show", source}}).Stdout
+	if smoke.BeforeSchema2(text) {
+		t.Skipf("%s: %s's .press.toml is older than schema 2, so its first release on schema 2 is still to come", repo, tag)
+	}
+	p := loadProject(t, source, text)
 	m.clearsWork(t, repo, p.Name)
 
 	block := config.BlockBuild

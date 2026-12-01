@@ -68,7 +68,6 @@ func TestTag_IsTheProjectsPatternFilled(t *testing.T) {
 		{name: "the default", pattern: version.DefaultTag, version: "1.2.3", want: "v1.2.3"},
 		{name: "a pattern of the project's", pattern: "release/{version}-final", version: "1.2.3-rc.1", want: "release/1.2.3-rc.1-final"},
 		{name: "the version alone", pattern: "{version}", version: "0.1.0", want: "0.1.0"},
-		{name: "schema 1's, which gives none", pattern: "", version: "1.2.3", want: "v1.2.3"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -200,15 +199,5 @@ func TestNewer_ComparesByNumbersThenAReleaseOverItsPreRelease(t *testing.T) {
 				t.Errorf("Newer(%q, %q) = %v, want %v", tt.a, tt.b, got, tt.want)
 			}
 		})
-	}
-}
-
-func TestTagPattern_IsTheProjectsElseTheDefault(t *testing.T) {
-	t.Parallel()
-	if got := version.TagPattern(""); got != version.DefaultTag {
-		t.Errorf("TagPattern(\"\") = %q, want %q", got, version.DefaultTag)
-	}
-	if got := version.TagPattern("release/v{version}"); got != "release/v{version}" {
-		t.Errorf("TagPattern(release/v{version}) = %q, want it as given", got)
 	}
 }

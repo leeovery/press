@@ -663,31 +663,6 @@ func TestTree_AFileGitIgnoresIsNoChange(t *testing.T) {
 	}
 }
 
-func TestTree_AV1AppStoreProjectArchivesInTheCheckout(t *testing.T) {
-	t.Parallel()
-	v1 := "name = \"Ferry\"\n\n[appstore]\nproject = \"Ferry.xcodeproj\"\nscheme = \"Ferry\"\n"
-	m := fakemac.New(t, t.TempDir())
-	j, _ := newJob(t, m, v1, nil)
-	buildable(t, j, v1)
-	b := &built{}
-
-	if err := pipeline.InTree(b.build)(t.Context(), j); err != nil {
-		t.Fatalf("a schema 1 App Store build error = %v", err)
-	}
-	if exists(j.Work.Tree) || len(m.Argvs("git")) == 0 {
-		t.Error("a schema 1 App Store build made a worktree")
-	}
-	for _, argv := range m.Argvs("git") {
-		if argv[1] == "worktree" && argv[2] == "add" {
-			t.Errorf("a schema 1 App Store build ran %q", argv)
-		}
-	}
-
-	j.Ref = "v1.0.0"
-	err := pipeline.InTree(b.build)(t.Context(), j)
-	refusedWith(t, err, "an App Store project is archived from the checkout, where its gitignored settings are, so not from v1.0.0", "check out v1.0.0, then run press there")
-}
-
 func mkdir(t *testing.T, path string, mode os.FileMode) {
 	t.Helper()
 	if err := os.Mkdir(path, mode); err != nil {

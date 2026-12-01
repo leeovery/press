@@ -17,22 +17,17 @@ import (
 	"github.com/leeovery/press/internal/xcode"
 )
 
-// Build archives the app in the worktree, or a schema 1 project's in the
-// checkout, at the version with the build's number, signed from the signing
-// keychain; refuses, and removes, an archive that isn't what press asked
-// for or that another key than the check's signed; and exports an .ipa
-// beside it.
+// Build archives the app in the worktree, at the version with the build's
+// number, signed from the signing keychain; refuses, and removes, an
+// archive that isn't what press asked for or that another key than the
+// check's signed; and exports an .ipa beside it.
 func Build(ctx context.Context, j *job.Job) error {
 	p, w := j.Project, j.Work
 	state, err := numbered(j)
 	if err != nil {
 		return err
 	}
-	dir := w.Tree
-	if p.BuildInCheckout {
-		dir = j.Repo.Root
-	}
-	bundle, err := bundleOf(ctx, j, dir)
+	bundle, err := bundleOf(ctx, j, w.Tree)
 	if err != nil {
 		return err
 	}
@@ -40,7 +35,7 @@ func Build(ctx context.Context, j *job.Job) error {
 	if err != nil {
 		return err
 	}
-	x, number, archive := xcodebuild(j, dir), state.BuildNumber, archivePath(w.Dist, p)
+	x, number, archive := xcodebuild(j, w.Tree), state.BuildNumber, archivePath(w.Dist, p)
 	j.Log.Sayf("Archiving %s %s, build %s, from %s", p.Name, j.Version, number, j.Commit)
 	err = x.Archive(ctx, xcode.ArchiveArgs{
 		Project: p.Xcode.Project, Scheme: p.Xcode.Scheme,

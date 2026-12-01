@@ -144,12 +144,8 @@ func (j *Job) buildsAlone(args ...string) string {
 func (j *Job) BuildWorkflow() (process.Workflow, error) {
 	w, ok := j.Process.BuildWorkflow()
 	if !ok {
-		lacks := "has no process with a workflow that builds and keeps"
-		if j.Process.Schema == 1 {
-			lacks = "is schema 1, which has no process"
-		}
 		return process.Workflow{}, failure.Fail(
-			j.Project.Name+"'s .press.toml at HEAD "+lacks+", so press can't build "+j.Tag+" again",
+			j.Project.Name+"'s .press.toml at HEAD has no process with a workflow that builds and keeps, so press can't build "+j.Tag+" again",
 			j.Builds(j.Version, j.Tag)+" builds the tag; then "+j.Said(j.Version)+" publishes it",
 		)
 	}

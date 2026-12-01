@@ -5,7 +5,7 @@ quietly first what they need. The workflow that builds and keeps runs
 before the tag, so it checks what every workflow of the process needs,
 publishing after the tag among it; any other checks what its own blocks
 need. The process is the one .press.toml names in processes.toml, or its
-own [workflows]; a schema 1 .press.toml has none.
+own [workflows].
 
 The version is required. A ref, after it, is for a workflow that builds,
 which builds the ref with the ref's config. A workflow that builds holds the

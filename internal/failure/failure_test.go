@@ -24,7 +24,7 @@ func TestExitCode_MapsEachKind(t *testing.T) {
 		{name: "no error", err: nil, want: 0},
 		{name: "a failure", err: failure.Fail("the signing keychain won't open", ""), want: 1},
 		{name: "a usage error", err: failure.Usagef("a ref comes after a version"), want: 2},
-		{name: "a config error", err: failure.Configf(".press.toml", "schema 3 is newer than this press reads (1 and 2)"), want: 3},
+		{name: "a config error", err: failure.Configf(".press.toml", "schema is 3, newer than the schema 2 this press reads"), want: 3},
 		{name: "a wait run out", err: failure.Waitingf("xcrun notarytool wait 1 picks it up", "Apple hasn't finished notarising"), want: 4},
 		{name: "an interrupt", err: failure.Interrupted(errors.New("signal: killed")), want: 130},
 		{name: "a wrapped cancel", err: fmt.Errorf("can't archive the app: %w", context.Canceled), want: 130},

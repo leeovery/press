@@ -50,60 +50,36 @@ func TestEmbed_ASignedAppIsZippedIntoTheTree(t *testing.T) {
 	}
 }
 
-func TestEmbed_RefusesAZipThatWouldBeWrittenOutOfTheTree(t *testing.T) {
+func TestEmbed_RefusesAZipThatWouldBeWrittenThroughALink(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name string
-		// embed is the app's embed path; link, where it isn't "", a folder
-		// the tree holds as a link to a folder out of it.
-		embed, link string
-		wantWhat    string
-		wantFix     string
-		wantSigned  bool
-	}{
-		{
-			name: "a path up out of the tree, as schema 1 reads it", embed: "../elsewhere/Switchboard.app.zip",
-			wantWhat: ".press.toml embeds Switchboard.app at ../elsewhere/Switchboard.app.zip, which isn't a path in the repository",
-			wantFix:  "embed it at a path in the repository, with no .. in it",
-		},
-		{
-			name: "a folder the tree holds as a link", embed: "internal/notify/app/Switchboard.app.zip", link: "internal/notify",
-			wantWhat:   "the worktree holds internal/notify as a link, which zipping into internal/notify/app/Switchboard.app.zip would write through",
-			wantFix:    "make internal/notify a folder in the repository, not a link",
-			wantSigned: true,
-		},
+	m := fakemac.New(t, t.TempDir())
+	j, _ := newSigningJob(t, m, switchboardProject)
+	app := j.Project.Embedded()[0]
+	app.Embed = "internal/notify/app/Switchboard.app.zip"
+	built := filepath.Join(j.Work.Embedded, app.Path)
+	layApp(t, built, app, j.Version)
+	outside := t.TempDir()
+	if err := os.MkdirAll(filepath.Join(j.Work.Tree, "internal"), 0o755); err != nil {
+		t.Fatal(err)
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			m := fakemac.New(t, t.TempDir())
-			j, _ := newSigningJob(t, m, switchboardProject)
-			app := j.Project.Embedded()[0]
-			app.Embed = tt.embed
-			built := filepath.Join(j.Work.Embedded, app.Path)
-			layApp(t, built, app, j.Version)
-			outside := t.TempDir()
-			if err := os.MkdirAll(filepath.Join(j.Work.Tree, filepath.Dir(tt.link)), 0o755); err != nil {
-				t.Fatal(err)
-			}
-			if tt.link != "" {
-				if err := os.Symlink(outside, filepath.Join(j.Work.Tree, tt.link)); err != nil {
-					t.Fatal(err)
-				}
-			}
+	if err := os.Symlink(outside, filepath.Join(j.Work.Tree, "internal/notify")); err != nil {
+		t.Fatal(err)
+	}
 
-			err := devid.Embed(t.Context(), j, app, built)
+	err := devid.Embed(t.Context(), j, app, built)
 
-			e, ok := errors.AsType[*failure.Error](err)
-			if !ok || e.What != tt.wantWhat || e.Fix != tt.wantFix {
-				t.Errorf("Embed() = %v, want %q, fix %q", err, tt.wantWhat, tt.wantFix)
-			}
-			if signed := len(signArgvs(m, 0)) > 0; signed != tt.wantSigned || len(m.Argvs("ditto")) != 0 {
-				t.Errorf("Embed() refused, having signed %v and zipped %q, want signed %v and nothing zipped", signed, m.Argvs("ditto"), tt.wantSigned)
-			}
-			if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
-				t.Errorf("Embed() wrote %v out of the tree, %v", entries, err)
-			}
-		})
+	const (
+		wantWhat = "the worktree holds internal/notify as a link, which zipping into internal/notify/app/Switchboard.app.zip would write through"
+		wantFix  = "make internal/notify a folder in the repository, not a link"
+	)
+	e, ok := errors.AsType[*failure.Error](err)
+	if !ok || e.What != wantWhat || e.Fix != wantFix {
+		t.Errorf("Embed() = %v, want %q, fix %q", err, wantWhat, wantFix)
+	}
+	if len(signArgvs(m, 0)) == 0 || len(m.Argvs("ditto")) != 0 {
+		t.Errorf("Embed() refused, having signed %q and zipped %q, want the app signed and nothing zipped", signArgvs(m, 0), m.Argvs("ditto"))
+	}
+	if entries, err := os.ReadDir(outside); err != nil || len(entries) != 0 {
+		t.Errorf("Embed() wrote %v out of the tree, %v", entries, err)
 	}
 }

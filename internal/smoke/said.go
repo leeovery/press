@@ -89,7 +89,7 @@ func Fill(template string, fills map[string]string) string {
 }
 
 // LatestRelease is the first of tags, one a line, newest first, that isn't
-// a pre-release: the tag the schema 1 sweep builds.
+// a pre-release: the tag the sweep builds.
 func LatestRelease(tags string) (string, error) {
 	for tag := range strings.Lines(tags) {
 		tag = strings.TrimSpace(tag)

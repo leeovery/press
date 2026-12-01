@@ -117,8 +117,8 @@ func TestResolve_AProjectWithNeitherHasNoProcess(t *testing.T) {
 
 	got, err := process.Resolve(tool(), config.Processes{Path: processesToml})
 
-	if err != nil || !got.IsZero() || got.Schema != 2 {
-		t.Errorf("Resolve() of a project with no process or workflows = %+v, %v, want no process, of its schema, 2, and no error", got, err)
+	if err != nil || !got.IsZero() {
+		t.Errorf("Resolve() of a project with no process or workflows = %+v, %v, want no process, and no error", got, err)
 	}
 }
 
@@ -468,7 +468,7 @@ func readFile(t *testing.T, path string) []byte {
 // tool is a go binary for both Macs, shipped as a formula.
 func tool() config.Project {
 	return config.Project{
-		Schema: 2, Source: source, Name: "tool", Tag: "v{version}",
+		Source: source, Name: "tool", Tag: "v{version}",
 		Binary:  &config.Binary{Kind: config.BinaryKindGo, Targets: []config.Target{{OS: "darwin", Arch: "arm64"}, {OS: "darwin", Arch: "amd64"}}},
 		Package: &config.Package{Name: "tool_{version}_{os}_{arch}.tar.gz"},
 		Outputs: config.Outputs{Formula: &config.TapOutput{Kind: config.TapKindFormula, Token: "tool"}},
@@ -478,7 +478,7 @@ func tool() config.Project {
 // viewer is a Mac app, shipped as a cask.
 func viewer() config.Project {
 	return config.Project{
-		Schema: 2, Source: source, Name: "viewer", Tag: "v{version}",
+		Source: source, Name: "viewer", Tag: "v{version}",
 		Apps:    []config.App{{Path: "Viewer.app", Identifier: "com.example.viewer"}},
 		Package: &config.Package{Name: "Viewer-{version}.zip"},
 		Outputs: config.Outputs{Cask: &config.TapOutput{Kind: config.TapKindCask, Token: "viewer"}},
@@ -488,7 +488,7 @@ func viewer() config.Project {
 // mobile is an iOS app, sent to TestFlight.
 func mobile() config.Project {
 	return config.Project{
-		Schema: 2, Source: source, Name: "mobile", Tag: "v{version}",
+		Source: source, Name: "mobile", Tag: "v{version}",
 		Xcode:   &config.Xcode{Project: "Mobile.xcodeproj", Scheme: "Mobile", Platform: config.PlatformIOS},
 		Outputs: config.Outputs{TestFlight: &config.TestFlight{}},
 	}

@@ -208,26 +208,19 @@ func checkTrialSigning(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 }
 
 // checkConfig says what the config holds, and the commit it's read from,
-// as is the template the tap is sent; and, for schema 2, its process, where
-// it came from and each workflow's blocks, the tag and the bookkeeping.
+// as is the template the tap is sent; its process, where it came from and
+// each workflow's blocks, the tag and the bookkeeping.
 func checkConfig(_ context.Context, j *job.Job) ([]job.Finding, error) {
 	p := j.Project
 	found := ConfigFindings(p, cmp.Or(j.Ref, "HEAD"), j.Commit)
-	if p.Schema == 1 {
-		return found, nil
-	}
 	found = append(found, ProcessFindings(j.Process, j.Home)...)
 	return append(found, TagFindings(p, cmp.Or(j.Tag, p.Tag))...), nil
 }
 
 // ConfigFindings say p, read from ref, at commit, as press check says it:
-// what it builds and ships; and, for schema 1, that its blocks run alone.
+// what it builds and ships.
 func ConfigFindings(p config.Project, ref, commit string) []job.Finding {
-	found := []job.Finding{{Label: "config", Text: fmt.Sprintf("schema %d from %s, %s: %s", p.Schema, ref, gitrepo.Short(commit), p.Describe())}}
-	if p.Schema == 1 {
-		found = append(found, job.Finding{Label: "config", Text: "schema 1: its blocks run alone, as before; press run needs schema 2 (" + failure.Doc("reference/press-toml.md") + ")"})
-	}
-	return found
+	return []job.Finding{{Label: "config", Text: fmt.Sprintf("schema 2 from %s, %s: %s", ref, gitrepo.Short(commit), p.Describe())}}
 }
 
 // ProcessFindings say proc, as press check says it: its name and where it

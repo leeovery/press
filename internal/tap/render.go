@@ -1,8 +1,7 @@
-// Package tap is the Homebrew tap's file, as press makes it: a schema 2
-// template rendered, or a schema 1 file patched, and the version a file in
-// the tap holds. A file the tap can't take is refused, but for its Ruby,
-// which press doesn't check. Each refusal is said of the file as "it", for
-// the caller to say which file.
+// Package tap is the Homebrew tap's file, as press makes it: a template
+// rendered, and the version a file in the tap holds. A file the tap can't
+// take is refused, but for its Ruby, which press doesn't check. Each
+// refusal is said of the file as "it", for the caller to say which file.
 package tap
 
 import (
@@ -61,9 +60,6 @@ func (v Values) fills() map[string]string {
 // {{version}}, a placeholder values don't fill, a Mac archive's sum it
 // leaves unused, and a file the tap can't take.
 func Render(o config.TapOutput, template string, values Values) (string, error) {
-	if err := CheckToken(o); err != nil {
-		return "", err
-	}
 	if !strings.Contains(template, "{{"+versionPlaceholder+"}}") {
 		return "", failure.Fail("it has no {{version}}", `give it the line '  version "{{version}}"'`)
 	}
