@@ -165,6 +165,10 @@ Commit what you changed in the project, then:
     # Once prepare has kept 1.4.1: what publishing would send
     press run publish 1.4.1 --dry-run
 
+A publish dry run needs the release prepare kept: before prepare, it
+refuses, saying nothing is kept ("nothing kept to …"). Until then, press
+check <version> is the check.
+
 press check builds and publishes nothing: it unlocks the keychain, signs a
 trial copy, signs in to Apple, and writes a log. Outside a project it
 checks Developer ID signing, so on a Mac that ships only iPhone apps, run

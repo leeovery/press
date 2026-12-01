@@ -68,6 +68,50 @@ func TestCheck_OfARelease(t *testing.T) {
 	}
 }
 
+func TestCheck_SaysAMissingWorktreeFileBeforeTheTeamItSets(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name string
+		// link, where it's given, is where the file's place links, else
+		// nothing is there.
+		link              string
+		wantWhat, wantFix string
+	}{
+		{
+			name:     "missing",
+			wantWhat: "worktree_include lists Config/Local.xcconfig, which isn't in the checkout",
+			wantFix:  "the build copies it from the checkout into the worktree, so put it there",
+		},
+		{
+			name:     "a link to nothing",
+			link:     "Missing.xcconfig",
+			wantWhat: "worktree_include lists Config/Local.xcconfig, a link to Missing.xcconfig, which doesn't resolve from the worktree",
+			wantFix:  "link to an absolute path, or to a file the worktree holds",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			m, s := newMac(t, ferry)
+			file := filepath.Join(m.Repo.Root, "Config", "Local.xcconfig")
+			if err := os.Remove(file); err != nil {
+				t.Fatal(err)
+			}
+			if tt.link != "" {
+				if err := os.Symlink(tt.link, file); err != nil {
+					t.Fatal(err)
+				}
+			}
+			j, _ := newJob(t, m, s, nil)
+			j.Version = "1.2.3"
+
+			err := pipeline.Check(t.Context(), j)
+
+			refusedWith(t, err, tt.wantWhat, tt.wantFix)
+		})
+	}
+}
+
 func TestCheck_SignsOnlyAScratchFileWithTheDevelopmentIdentity(t *testing.T) {
 	t.Parallel()
 	m, s := newMac(t, ferry)

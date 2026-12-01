@@ -298,7 +298,10 @@ still reads it, so an old tag builds again:
 To move a project to schema 2:
 
 - Add `schema = 2` at the top.
-- Add `kind = "go"` to `[binary]`, where schema 2 requires it.
+- Add `kind = "go"` to `[binary]`, where schema 2 requires it. Its `tags` and `version_flags`
+  carry over as they are.
+- List `bookkeeping`, which schema 1 had no key for: the files your release tool commits between
+  `prepare` and the tag. [Your release tool](../release-tool.md) lists them.
 - Turn `[tap]` into `[output.formula]` or `[output.cask]`. Commit its template at
   `packaging/homebrew/<token>.rb`, because schema 2 fills a template rather than the tap's file.
 - Make each `entitlements` and `embed` a path in the repository.
