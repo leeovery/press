@@ -140,34 +140,6 @@ func TestFits_ATagHoldingNoConfigListsNone(t *testing.T) {
 	}
 }
 
-func TestFits_ASchema1TagListsNone(t *testing.T) {
-	t.Parallel()
-	const v1 = `name = "kit"
-
-[binary]
-identifier = "com.example.kit.cli"
-targets = ["darwin/arm64", "darwin/amd64"]
-build = "go build -o {out} ./cmd/kit"
-version = "kit version {version}"
-
-[package]
-name = "kit_{version}_{os}_{arch}.tar.gz"
-checksums = "kit_{version}_checksums.txt"
-
-[tap]
-kind = "formula"
-`
-	m := fakemac.New(t, t.TempDir())
-	j, _ := uploadJob(t, m, v1)
-	keepRelease(t, j, fakemac.Commit, "built")
-
-	got, err := release.Fits(t.Context(), j)
-
-	if want := "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than its bookkeeping:\nCHANGELOG.md"; err != nil || got != want {
-		t.Errorf("Fits() of a schema 1 tag changing CHANGELOG.md = %q, %v, want %q", got, err, want)
-	}
-}
-
 func remove(t *testing.T, kept, name string) {
 	t.Helper()
 	if err := os.Remove(filepath.Join(kept, name)); err != nil {

@@ -56,8 +56,7 @@ one with no `notarise` block gets no `notarytool` line.
 | Outside a project | The Mac, as a Developer ID release needs it |
 | A Developer ID project | The Mac, then the project |
 | An App Store project | Xcode, the App Store key and the app |
-| A schema 1 project | Its blocks, but not the tap |
-| A schema 2 project with no process | The config and the checkout |
+| A project with no process | The config and the checkout |
 
 In a Developer ID project, under `the Mac`:
 
@@ -81,10 +80,8 @@ Under the project name:
 | `github` | `origin` names the GitHub repository |
 | `tap` | The tap answers, and your template fills |
 
-For a pre-release, such as `1.4.1-rc.1`, the `tap` line says the tap isn't told of it. A schema
-1 project gets a second `config` line, which says its blocks run alone and `press run` needs
-schema 2. A schema 2 project with no process gets `process` with
-`none: press run has nothing to run`.
+For a pre-release, such as `1.4.1-rc.1`, the `tap` line says the tap isn't told of it. A project
+with no process gets `process` with `none: press run has nothing to run`.
 
 An App Store project gets these lines in their place:
 

@@ -24,7 +24,7 @@ func TestPrepare_AStderrWhoseReaderHasGoneStopsTheRunAsEver(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
 		// The hang-up that ends mint, its pipe gone with it, as Apple notarises.
@@ -49,7 +49,7 @@ func TestPrepare_TheLogHoldsTheCommandsRunBeforeItOpened(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "ferry", 2).on(t, b)
+		projectNamed(t, "ferry").on(t, b)
 
 		ran("run prepare 1.2.3")(t, b)
 

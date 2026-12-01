@@ -38,14 +38,6 @@ scheme = "Ferry"
 [output.testflight]
 internal_only = true
 `
-	// ferryV1 is Ferry's schema 1 file, archived in the checkout.
-	ferryV1 = `name = "Ferry"
-
-[appstore]
-project = "Ferry.xcodeproj"
-scheme = "Ferry"
-internal_only = true
-`
 	// appID is Ferry's app in App Store Connect.
 	appID = "1234567890"
 	// number is the build number of a build at now.

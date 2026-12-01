@@ -24,12 +24,7 @@ const configFile = ".press.toml"
 // project's cache folder may be.
 const TapsFolder = "taps"
 
-// IsToken reports whether token can name a tap's file: lower-case letters,
-// digits and dashes, starting with a letter or digit, as Homebrew names a
-// formula or cask. A schema 1 project's name, its token, may not be one.
-func IsToken(token string) bool { return slugRule.MatchString(token) }
-
-// project2 is a schema 2 file as read, before its rules are checked.
+// project2 is a .press.toml as read, before its rules are checked.
 type project2 struct {
 	Project
 	flags       string
@@ -38,7 +33,7 @@ type project2 struct {
 	tokenGiven  map[TapKind]bool
 }
 
-// loadSchema2 reads a schema 2 file.
+// loadSchema2 reads a .press.toml that says schema = 2.
 func loadSchema2(d *doc, root table) (Project, error) {
 	r := read2(root)
 	if d.err != nil {
@@ -67,12 +62,11 @@ func loadSchema2(d *doc, root table) (Project, error) {
 	return r.Project, nil
 }
 
-// read2 reads a schema 2 file's keys, refusing what's unknown, missing or of
+// read2 reads a .press.toml's keys, refusing what's unknown, missing or of
 // the wrong type.
 func read2(root table) project2 {
 	root.only("schema", "name", "worktree_include", "process", "workflows", "tag", "bookkeeping", "app", "binary", "xcode", "package", "output")
 	r := project2{
-		Schema:          2,
 		Source:          root.d.file,
 		Name:            root.str("name"),
 		WorktreeInclude: root.optStrs("worktree_include"),
@@ -136,6 +130,16 @@ func (r *project2) readTap(o table, kind TapKind) *TapOutput {
 		Token:    token,
 		Template: t.optStr("template", "packaging/homebrew/"+token+".rb"),
 	}
+}
+
+// readPackage reads [package].
+func readPackage(root table) *Package {
+	t, ok := root.optSub("package")
+	if !ok {
+		return nil
+	}
+	t.only("name", "checksums")
+	return &Package{Name: t.str("name"), Checksums: t.optStr("checksums", "")}
 }
 
 // checkPaths refuses a path key lists that isn't a plain path inside the
@@ -371,7 +375,7 @@ func checkAppStore(d *doc, p Project) {
 }
 
 // checkEmbedded refuses an embedded app with no binary to ship it inside,
-// which would ship nowhere: schema 1 reads it as the Python press did.
+// which would ship nowhere.
 func checkEmbedded(d *doc, apps []App, b *Binary) {
 	if b != nil {
 		return
@@ -434,7 +438,7 @@ func checkKind(d *doc, b *Binary) {
 // checkTap refuses a tap output whose token or template can't be used.
 func (r *project2) checkTap(d *doc, o *TapOutput) {
 	key := "output." + string(o.Kind)
-	if !IsToken(o.Token) {
+	if !slugRule.MatchString(o.Token) {
 		if r.tokenGiven[o.Kind] {
 			d.fail("%s.token must be lower-case letters, digits and -, as widget", key)
 		} else {

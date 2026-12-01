@@ -32,7 +32,7 @@ type Topic struct {
 // text/<name>.md.
 var Topics = []Topic{
 	{"setup", "a Mac: the App Store Connect key, account.toml, the signing keychain"},
-	{"project", ".press.toml for each kind of project, its template, schema 1 to 2"},
+	{"project", ".press.toml for each kind of project, its template"},
 	{"process", "processes.toml and [workflows]: each block's needs, the order rules"},
 	{"release", "the release tool's hooks, prepare and publish, pre-releases"},
 	{"failures", "press: and fix:, exit codes, logs, Apple's waits, rerunning"},

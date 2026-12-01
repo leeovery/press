@@ -221,7 +221,7 @@ func checkSchema2(d *doc, root table, file string) {
 	case !given:
 		d.failFix("add schema = 2 at the top of "+file, "schema is required")
 	case schema > 2:
-		d.failFix("brew upgrade leeovery/tools/press", "schema %d is newer than this press reads (1 and 2)", schema)
+		refuseNewer(d, schema)
 	case schema != 2:
 		d.fail("schema must be 2")
 	}

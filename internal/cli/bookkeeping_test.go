@@ -22,7 +22,7 @@ const versionLine = `{ path = "VERSION", line = "VERSION = {version}" }`
 func bookkept(t *testing.T, b *bench, bookkeeping string) {
 	t.Helper()
 	own := `bookkeeping = ["CHANGELOG.md", ".mint.toml"]`
-	text := projectNamed(t, "kit", 2).config(t)
+	text := projectNamed(t, "kit").config(t)
 	if !strings.Contains(text, own) {
 		t.Fatalf("kit's .press.toml doesn't list %s", own)
 	}
@@ -78,7 +78,7 @@ func TestCheck_TheCheckoutLeavesTheBookkeepingOut(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				projectNamed(t, "kit").on(t, b)
 				bookkept(t, b, tt.bookkeeping)
 				tt.change(b.m.Repo)
 
@@ -129,7 +129,7 @@ func TestCheck_TheCheckoutChangedBeyondTheBookkeepingIsRefused(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				projectNamed(t, "kit").on(t, b)
 				bookkept(t, b, tt.bookkeeping)
 				tt.change(b.m.Repo)
 
@@ -147,7 +147,7 @@ func TestCheck_MintsNotesFileLeavesNothingOut(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 		b.m.Repo.Write("NEXT_RELEASE.md", "## 1.2.3\n")
 		b.env["MINT_NOTES_FILE"] = filepath.Join(b.m.Repo.Root, "NEXT_RELEASE.md")
 
@@ -175,7 +175,7 @@ func TestPrepare_TheBookkeepingMayAppearDuringTheBuild(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				projectNamed(t, "kit").on(t, b)
 				bookkept(t, b, tt.bookkeeping)
 				notes := filepath.Join(b.m.Repo.Root, "NEXT_RELEASE.md")
 				b.m.On(fakemac.Argv("xcrun", "notarytool", "submit"), func(c runner.Command) runner.Result {
@@ -238,7 +238,7 @@ func TestPublish_ATagChangingOnlyBookkeepingPublishesWhatsKept(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				projectNamed(t, "kit").on(t, b)
 				bookkept(t, b, tt.bookkeeping)
 				tt.set(t, b)
 				kept := filepath.Join(b.cache(), "kit", "1.2.3")
@@ -306,7 +306,7 @@ func TestPublish_ATagChangingMoreBuildsItAgain(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				projectNamed(t, "kit").on(t, b)
 				bookkept(t, b, tt.bookkeeping)
 				tt.set(t, b)
 				from := len(b.m.Commands())

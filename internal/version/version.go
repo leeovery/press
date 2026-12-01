@@ -101,19 +101,9 @@ const Placeholder = "{version}"
 // DefaultTag is the tag pattern of a project that gives none: v1.2.3.
 const DefaultTag = "v" + Placeholder
 
-// TagPattern is the tag pattern a project takes, pattern as it gives it:
-// DefaultTag where pattern is "", as a schema 1 project gives none.
-func TagPattern(pattern string) string {
-	if pattern == "" {
-		return DefaultTag
-	}
-	return pattern
-}
-
-// Tag is pattern, a project's tag pattern, filled with version, as
-// TagPattern reads it.
+// Tag is pattern, a project's tag pattern, filled with version.
 func Tag(pattern, version string) string {
-	return strings.Replace(TagPattern(pattern), Placeholder, version, 1)
+	return strings.Replace(pattern, Placeholder, version, 1)
 }
 
 // BuildNumber is App Store Connect's build number for an archive made at t:

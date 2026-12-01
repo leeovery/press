@@ -4,7 +4,6 @@ import (
 	"cmp"
 	"context"
 	"errors"
-	"maps"
 	"os"
 	"path/filepath"
 	"slices"
@@ -301,40 +300,6 @@ func TestUpload_AKeptReleaseThatDoesntFitIsBuiltAgainFromTheTag(t *testing.T) {
 	rebuilt := size(t, filepath.Join(j.Work.Kept("1.2.3"), "kit_1.2.3_darwin_arm64.tar.gz"))
 	if got := m.Releases.Made["v1.2.3"]["kit_1.2.3_darwin_arm64.tar.gz"]; got != rebuilt {
 		t.Errorf("Upload() uploaded the arm64 archive at %d bytes, want the rebuilt one's, %d", got, rebuilt)
-	}
-}
-
-func TestUpload_RebuildsAV1TagWithItsV1Config(t *testing.T) {
-	t.Parallel()
-	const v1 = `name = "kit"
-
-[binary]
-identifier = "com.example.kit.cli"
-targets = ["darwin/arm64", "darwin/amd64"]
-build = "go build -o {out} ./cmd/kit"
-version = "kit version {version}"
-
-[package]
-name = "kit-{version}-{os}-{arch}.tar.gz"
-checksums = "kit-{version}-sums.txt"
-
-[tap]
-kind = "formula"
-`
-	m := fakemac.New(t, t.TempDir())
-	j, _ := uploadJob(t, m, v1)
-	m.Releases.Make("v1.2.3")
-	rb := &rebuilder{t: t}
-
-	if err := release.Upload(t.Context(), j, rb.rebuild); err != nil {
-		t.Fatalf("Upload() error = %v", err)
-	}
-
-	if rb.ran != 1 || rb.project.Schema != 1 || rb.project.Source != "v1.2.3:.press.toml" {
-		t.Errorf("Upload() built v1.2.3 again %d times, with schema %d from %s, want once, with schema 1 from v1.2.3:.press.toml", rb.ran, rb.project.Schema, rb.project.Source)
-	}
-	if got := slices.Sorted(maps.Keys(m.Releases.Made["v1.2.3"])); !slices.Equal(got, []string{"kit-1.2.3-darwin-amd64.tar.gz", "kit-1.2.3-darwin-arm64.tar.gz", "kit-1.2.3-sums.txt"}) {
-		t.Errorf("Upload() uploaded %q, want the v1 config's names", got)
 	}
 }
 

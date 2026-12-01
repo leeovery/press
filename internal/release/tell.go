@@ -38,8 +38,7 @@ func keptCommit(kept string) (string, error) {
 // pre-release. It's filled with the sums github-release handed on in j,
 // else those of what the tag's GitHub release serves, which is refused,
 // the tap left, till it serves every file github-release uploads. The file
-// is the template of the release's commit filled, or, for a schema 1 tag,
-// the tap's own file patched. A tap whose file holds a newer version is left: a
+// is the template of the release's commit filled. A tap whose file holds a newer version is left: a
 // later release superseded this one. A dry run shows the diff it would
 // push, and pushes nothing. A failure says the release is uploaded, and how
 // to finish it.
@@ -175,10 +174,7 @@ func untold(j *job.Job, err error) error {
 	kind, what, fix := failure.KindFailed, err.Error(), tellAgain(j)
 	if e, ok := errors.AsType[*failure.Error](err); ok {
 		kind = e.Kind
-		switch {
-		case errors.Is(err, errFinishedByHand):
-			fix = e.Fix
-		case e.Fix != "":
+		if e.Fix != "" {
 			fix = e.Fix + "; then " + fix
 		}
 	}
@@ -187,10 +183,6 @@ func untold(j *job.Job, err error) error {
 	}
 	return &failure.Error{Kind: kind, What: "the release is uploaded, but the tap isn't told: " + what, Fix: fix, Err: err}
 }
-
-// errFinishedByHand marks a failure that press tap, run again as things
-// are, meets again: its fix says how to finish the release.
-var errFinishedByHand = errors.New("the release is finished by hand")
 
 // tellAgain is the fix that finishes the release of j: press tap, run
 // alone, reads the sums the release serves, and a tap holding the file
@@ -204,9 +196,8 @@ type teller struct {
 	tap   config.Tap
 	clone taprepo.Clone
 	// path is the file's path in the tap; rendered the file the template
-	// fills, "" where the tap's own file is patched.
+	// fills.
 	path, rendered string
-	values         tap.Values
 }
 
 // newTeller readies the telling of r: the account's tap and its clone, the
@@ -218,25 +209,19 @@ func newTeller(ctx context.Context, j *job.Job, out config.TapOutput, r job.Publ
 	if err != nil {
 		return nil, err
 	}
-	if err := tap.CheckToken(out); err != nil {
-		return nil, err
-	}
 	values, err := valuesOf(j.Project, j.Version, r.Sum)
 	if err != nil {
 		return nil, err
 	}
 	t := &teller{
-		j:      j,
-		out:    out,
-		tap:    to,
-		clone:  taprepo.New(j.Machine.Cache, to, j.Runner, j.Log.Say),
-		path:   to.File(out.Kind, out.Token),
-		values: values,
+		j:     j,
+		out:   out,
+		tap:   to,
+		clone: taprepo.New(j.Machine.Cache, to, j.Runner, j.Log.Say),
+		path:  to.File(out.Kind, out.Token),
 	}
-	if out.Template != "" {
-		if t.rendered, err = (tapFile{out: out, path: t.path, commit: r.Commit}).render(ctx, j, values); err != nil {
-			return nil, err
-		}
+	if t.rendered, err = (tapFile{out: out, path: t.path, commit: r.Commit}).render(ctx, j, values); err != nil {
+		return nil, err
 	}
 	return t, nil
 }
@@ -257,7 +242,7 @@ func (t *teller) make(tree taprepo.Tree) (taprepo.File, error) {
 	if err := t.ensureNotTheOtherKind(tree); err != nil {
 		return taprepo.File{}, err
 	}
-	current, found, err := tree.Read(t.path)
+	current, _, err := tree.Read(t.path)
 	if err != nil {
 		return taprepo.File{}, err
 	}
@@ -265,14 +250,7 @@ func (t *teller) make(tree taprepo.Tree) (taprepo.File, error) {
 		t.j.Log.Sayf("The tap's %s holds %s, newer than %s: a later release superseded this one, so the tap stays on %s.", t.path, held, t.j.Version, held)
 		return taprepo.File{Leave: true}, nil
 	}
-	switch {
-	case t.rendered != "":
-		return taprepo.File{Text: t.rendered}, nil
-	case !found:
-		return taprepo.File{}, t.nothingToPatch()
-	}
-	patched, err := t.patch(current)
-	return taprepo.File{Text: patched}, err
+	return taprepo.File{Text: t.rendered}, nil
 }
 
 // ensureNotTheOtherKind refuses a tap holding the token as the other kind
@@ -291,30 +269,6 @@ func (t *teller) ensureNotTheOtherKind(tree taprepo.Tree) error {
 		fmt.Sprintf("the tap's %s is in the way: the tap holds %s as a %s, so it can't take it as a %s too", path, t.out.Token, other, t.out.Kind),
 		fmt.Sprintf("remove %s from the tap, if %s is no longer a %s", path, t.out.Token, other),
 	)
-}
-
-// nothingToPatch is the tap holding no file for a schema 1 tag to patch.
-func (t *teller) nothingToPatch() error {
-	return t.byHand(fmt.Sprintf("the tap, %s, has no %s for press to patch", t.tap.Shown(), t.path), "add "+t.path+" to the tap", nil)
-}
-
-// patch is current, the tap's schema 1 file, patched.
-func (t *teller) patch(current string) (string, error) {
-	patched, err := tap.Patch(t.out, current, t.values)
-	if err != nil {
-		return "", t.byHand("the tap's "+t.path+" doesn't patch: "+err.Error(), "put "+t.path+" right in the tap", err)
-	}
-	return patched, nil
-}
-
-// byHand is what, a schema 1 tag's file in the tap that press can't patch,
-// as err says: press tap, run again, reads the tag's schema 1 config, so it
-// fails again till what does says is done by hand; else the next version
-// ships on schema 2.
-func (t *teller) byHand(what, does string, err error) error {
-	fix := fmt.Sprintf("%s by hand, then run press tap %s, which patches it; "+
-		"or ship the next version on schema 2, with a template (%s)", does, t.j.Version, failure.Doc("homebrew.md"))
-	return &failure.Error{Kind: failure.KindFailed, What: what, Fix: fix, Err: errors.Join(errFinishedByHand, err)}
 }
 
 // push pushes the file to the tap, saying how it went.

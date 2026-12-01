@@ -88,7 +88,7 @@ func checkProject(ctx context.Context, j *job.Job, x xcode.Tool) (map[string]str
 	project, scheme := p.Xcode.Project, p.Xcode.Scheme
 	if info, err := os.Stat(filepath.Join(j.Repo.Root, project)); err != nil || !info.IsDir() {
 		return nil, failure.Fail(
-			fmt.Sprintf("%s has no %s, which .press.toml's %s names", j.Repo.Root, project, key(p, "project")),
+			fmt.Sprintf("%s has no %s, which .press.toml's xcode.project names", j.Repo.Root, project),
 			"name the repository's Xcode project there, as App.xcodeproj",
 		)
 	}
@@ -98,7 +98,7 @@ func checkProject(ctx context.Context, j *job.Job, x xcode.Tool) (map[string]str
 	}
 	if !slices.Contains(schemes, scheme) {
 		return nil, failure.Fail(
-			fmt.Sprintf("%s has no scheme %s, which .press.toml's %s names: it has %s", project, scheme, key(p, "scheme"), cmp.Or(strings.Join(schemes, ", "), "none")),
+			fmt.Sprintf("%s has no scheme %s, which .press.toml's xcode.scheme names: it has %s", project, scheme, cmp.Or(strings.Join(schemes, ", "), "none")),
 			"name one of its schemes there",
 		)
 	}

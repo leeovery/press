@@ -117,7 +117,7 @@ func one(t *testing.T, pattern string) string {
 	return matched[0]
 }
 
-func TestSmoke_V1Sweep(t *testing.T) {
+func TestSmoke_Sweep(t *testing.T) {
 	m := realMac(t)
 	m.optIn(t, "SMOKE_SWEEP")
 

@@ -40,26 +40,25 @@ const (
 )
 
 // The goldens in testdata/prepare are every command a release's prepare
-// runs: press run prepare 1.2.3 of a schema 2 project, each block alone up
-// to keep of a schema 1 project, which has no process.
+// runs: press run prepare 1.2.3.
 
 func TestPrepare_EachProjectEndToEnd(t *testing.T) {
 	t.Parallel()
 	for _, p := range projects() {
-		t.Run(p.String(), func(t *testing.T) {
+		t.Run(p.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
 				p.on(t, b)
 
-				ran(p.prepares(t)...)(t, b)
+				ran("run prepare 1.2.3")(t, b)
 
 				if got := b.kept(t, keptName(t, p), "1.2.3"); !slices.Equal(got, p.kept) {
-					t.Errorf("preparing 1.2.3 of %s kept %q, want %q", p, got, p.kept)
+					t.Errorf("preparing 1.2.3 of %s kept %q, want %q", p.name, got, p.kept)
 				}
 				checkRecords(t, b, keptName(t, p))
 				checkLocales(t, b)
-				checkGolden(t, filepath.Join("prepare", fmt.Sprintf("%s-%d", p.name, p.schema)), strings.Join(b.argvs(), "\n")+"\n")
+				checkGolden(t, filepath.Join("prepare", p.name), strings.Join(b.argvs(), "\n")+"\n")
 			})
 		})
 	}
@@ -109,7 +108,7 @@ func TestRun_AnEmbeddedAppEndToEnd(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "switchboard", 2).on(t, b)
+		projectNamed(t, "switchboard").on(t, b)
 		embedded := filepath.Join(b.cache(), "switchboard", "work", "embedded", "Switchboard.app")
 		zip := filepath.Join(b.cache(), "switchboard", "work", "tree", "internal", "notify", "app", "Switchboard.app.zip")
 
@@ -148,7 +147,7 @@ func TestRun_RunsOnlyTheBinaryForThisMacsChip(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 
 		code, _, stderr := b.press(t.Context(), "run", "prepare", "1.2.3")
 
@@ -170,16 +169,12 @@ func indexOf(argvs [][]string, argv ...string) int {
 	return slices.IndexFunc(argvs, func(a []string) bool { return slices.Equal(a, argv) })
 }
 
-// The goldens in testdata/release are every command a schema 2 release
-// runs: press run prepare 1.2.3, then, once the release tool tags it, press
+// The goldens in testdata/release are every command a release runs: press run prepare 1.2.3, then, once the release tool tags it, press
 // run publish 1.2.3.
 
 func TestRun_EachProjectEndToEnd(t *testing.T) {
 	t.Parallel()
 	for _, p := range projects() {
-		if p.schema != 2 {
-			continue
-		}
 		t.Run(p.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
@@ -188,7 +183,7 @@ func TestRun_EachProjectEndToEnd(t *testing.T) {
 				before := b.m.Tap.Tip()
 
 				ran("run prepare 1.2.3")(t, b)
-				p.tag(t, b)
+				b.tagged(t)
 				if p.route(t) == config.RouteAppStore {
 					b.s.Process(ferryBuild(), processedOnASecondLook()...)
 				}
@@ -266,7 +261,7 @@ func TestRun_ATagPatternHoldingASlashEndToEnd(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		p := projectNamed(t, "kit", 2)
+		p := projectNamed(t, "kit")
 		p.on(t, b)
 		b.m.Repo.Track(".press.toml", strings.Replace(p.config(t), "name = \"kit\"\n", "name = \"kit\"\ntag = \"release/{version}\"\n", 1))
 		before := b.m.Tap.Tip()
@@ -307,7 +302,7 @@ func TestPublish_AnAppStoreTagNothingKeptFitsIsArchivedAgainInAWorktreeOfIt(t *t
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		p := projectNamed(t, "ferry", 2)
+		p := projectNamed(t, "ferry")
 		p.on(t, b)
 		b.tagged(t)
 		b.s.Process(ferryBuild(), processedOnASecondLook()...)
@@ -353,16 +348,16 @@ func TestPublish_AnAppStoreTagNothingKeptFitsIsArchivedAgainInAWorktreeOfIt(t *t
 func TestPublish_EndToEndToTheTap(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		project project
+		name      string
+		publishes []string
 		// served are the commands tap runs, alone, reading what the
 		// release serves.
 		served []string
 	}{
-		{name: "schema 2's publish workflow renders its template", project: projectNamed(t, "kit", 2)},
+		{name: "the publish workflow", publishes: []string{"run publish 1.2.3"}},
 		{
-			name:    "schema 1's blocks alone patch the tap's file",
-			project: projectNamed(t, "kit", 1),
+			name:      "its blocks alone",
+			publishes: []string{"github-release 1.2.3", "tap 1.2.3"},
 			served: []string{
 				"gh release view -R example/example v1.2.3",
 				"gh api repos/example/example/releases/tags/v1.2.3",
@@ -377,14 +372,14 @@ func TestPublish_EndToEndToTheTap(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				tt.project.on(t, b)
-				ran(tt.project.prepares(t)...)(t, b)
-				tt.project.tag(t, b)
+				projectNamed(t, "kit").on(t, b)
+				ran("run prepare 1.2.3")(t, b)
+				b.tagged(t)
 				b.env["MINT_NEW_VERSION"] = "9.9.9"
 				before := b.m.Tap.Tip()
 				from := len(b.m.Commands())
 
-				ran(tt.project.publishes(t)...)(t, b)
+				ran(tt.publishes...)(t, b)
 
 				kept := filepath.Join(b.cache(), "kit", "1.2.3")
 				said := "~/cache/kit/1.2.3"
@@ -440,7 +435,7 @@ func TestPublish_TheTapsOwnEndReachesTheRendererWhole(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				projectNamed(t, "kit").on(t, b)
 				preparedAndTagged(t, b)
 				b.m.On(fakemac.Argv("git", "push"), func(c runner.Command) runner.Result {
 					b.m.Tap.Commit("Update another formula", map[string]string{"Formula/another.rb": "class Another < Formula\nend\n"})
@@ -467,7 +462,7 @@ func TestPublish_GitsOwnWordsEndWhatPressShows(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 		preparedAndTagged(t, b)
 		b.m.On(fakemac.Argv("git", "push"), fakemac.Gives(runner.Result{
 			Code:   1,
@@ -493,7 +488,7 @@ func TestPublish_RunAgainItReplacesNothingAndTellsTheTapWhatsServed(t *testing.T
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 		preparedAndTagged(t, b)
 		ran("run publish 1.2.3")(t, b)
 		before, tip := len(b.m.Argvs("gh")), b.m.Tap.Tip()
@@ -528,7 +523,7 @@ func TestPublish_NothingKeptAndAnAssetListedBuildsNothing(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 		preparedAndTagged(t, b)
 		kept := filepath.Join(b.cache(), "kit", "1.2.3")
 		arm := "kit_1.2.3_darwin_arm64.tar.gz"
@@ -559,7 +554,7 @@ func TestPublish_AnInterruptBeforeTheTapKeepsHowToFinish(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 		preparedAndTagged(t, b)
 		ctx, stop := context.WithCancel(t.Context())
 		defer stop()
@@ -634,34 +629,27 @@ func sha256Of(t *testing.T, path string) string {
 
 func TestPublish_AppStoreEndToEnd(t *testing.T) {
 	t.Parallel()
-	for _, schema := range []int{2, 1} {
-		t.Run(fmt.Sprintf("schema %d", schema), func(t *testing.T) {
-			t.Parallel()
-			synctest.Test(t, func(t *testing.T) {
-				b := newBench(t)
-				p := projectNamed(t, "ferry", schema)
-				p.on(t, b)
-				ran(p.prepares(t)...)(t, b)
-				p.tag(t, b)
-				b.s.Process(ferryBuild(), processedOnASecondLook()...)
-				publish := p.publishes(t)
+	synctest.Test(t, func(t *testing.T) {
+		b := newBench(t)
+		projectNamed(t, "ferry").on(t, b)
+		ran("run prepare 1.2.3")(t, b)
+		b.tagged(t)
+		b.s.Process(ferryBuild(), processedOnASecondLook()...)
 
-				code, _, stderr := b.press(t.Context(), strings.Fields(publish[0])...)
+		code, _, stderr := b.press(t.Context(), "run", "publish", "1.2.3")
 
-				if code != 0 || len(publish) != 1 {
-					t.Fatalf("press %s = %d, saying\n%s", publish[0], code, stderr)
-				}
-				want := []fakemac.Upload{{BundleID: "com.example.ferry", Version: "1.2.3", Build: buildNumber, InternalOnly: true}}
-				if !slices.Equal(b.m.Xcode.Uploads, want) {
-					t.Errorf("press %s uploaded %+v, want %+v", publish[0], b.m.Xcode.Uploads, want)
-				}
-				said := "App Store Connect has processed Ferry 1.2.3, build " + buildNumber + ": it's on TestFlight."
-				if !slices.Contains(strings.Split(stderr, "\n"), said) {
-					t.Errorf("press %s said\n%s\nwant %q among it", publish[0], stderr, said)
-				}
-			})
-		})
-	}
+		if code != 0 {
+			t.Fatalf("press run publish 1.2.3 = %d, saying\n%s", code, stderr)
+		}
+		want := []fakemac.Upload{{BundleID: "com.example.ferry", Version: "1.2.3", Build: buildNumber, InternalOnly: true}}
+		if !slices.Equal(b.m.Xcode.Uploads, want) {
+			t.Errorf("press run publish 1.2.3 uploaded %+v, want %+v", b.m.Xcode.Uploads, want)
+		}
+		said := "App Store Connect has processed Ferry 1.2.3, build " + buildNumber + ": it's on TestFlight."
+		if !slices.Contains(strings.Split(stderr, "\n"), said) {
+			t.Errorf("press run publish 1.2.3 said\n%s\nwant %q among it", stderr, said)
+		}
+	})
 }
 
 // ferryBuild is the build of Ferry 1.2.3 press archives in a bubble, as App
@@ -691,13 +679,13 @@ func TestBlocksAlone_MakeWhatTheirWorkflowDoes(t *testing.T) {
 		project project
 		blocks  []string
 	}{
-		{project: projectNamed(t, "kit", 2), blocks: developerID},
-		{project: projectNamed(t, "sitrep", 2), blocks: developerID},
-		{project: projectNamed(t, "switchboard", 2), blocks: developerID},
-		{project: projectNamed(t, "ferry", 2), blocks: []string{"archive 1.2.3", "keep"}},
+		{project: projectNamed(t, "kit"), blocks: developerID},
+		{project: projectNamed(t, "sitrep"), blocks: developerID},
+		{project: projectNamed(t, "switchboard"), blocks: developerID},
+		{project: projectNamed(t, "ferry"), blocks: []string{"archive 1.2.3", "keep"}},
 	}
 	for _, tt := range tests {
-		t.Run(tt.project.String(), func(t *testing.T) {
+		t.Run(tt.project.name, func(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				workflow, alone := newBench(t), newBench(t)
@@ -720,7 +708,7 @@ func TestBuild_AnAppStoreProjectPointsToArchive(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "ferry", 2).on(t, b)
+		projectNamed(t, "ferry").on(t, b)
 
 		code, _, stderr := b.press(t.Context(), "build", "1.2.3")
 
@@ -749,7 +737,7 @@ func TestRun_TheVersionIsRequired(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				projectNamed(t, "kit").on(t, b)
 				b.env["MINT_NEW_VERSION"] = "1.2.3"
 
 				code, _, stderr := b.press(t.Context(), tt.args...)
@@ -763,35 +751,18 @@ func TestRun_TheVersionIsRequired(t *testing.T) {
 	}
 }
 
-func TestPublish_ASchema1TagThatDoesntFitSaysHowToBuildItByHand(t *testing.T) {
+func TestRun_ASchema1ProjectIsRefused(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 1).on(t, b)
-		b.tagged(t)
-
-		code, _, stderr := b.press(t.Context(), "github-release", "1.2.3")
-
-		want := "press: kit's .press.toml at HEAD is schema 1, which has no process, so press can't build v1.2.3 again\n" +
-			"fix: press build 1.2.3 v1.2.3, then each block on to press keep, builds the tag; then press github-release 1.2.3 publishes it"
-		if got := shown(stderr); code != 1 || got != want || len(b.m.Argvs("go")) != 0 {
-			t.Errorf("press github-release 1.2.3 of a schema 1 tag, nothing kept, = %d, showing\n%s\nwant 1, nothing built, showing\n%s", code, got, want)
-		}
-	})
-}
-
-func TestRun_ASchema1ProjectHasNoProcess(t *testing.T) {
-	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		b := newBench(t)
-		projectNamed(t, "kit", 1).on(t, b)
+		b.m.Repo.Track(".press.toml", strings.Replace(projectNamed(t, "kit").config(t), "schema = 2\n", "", 1))
 
 		code, _, stderr := b.press(t.Context(), "run", "prepare", "1.2.3")
 
-		want := "press: HEAD:.press.toml is schema 1, which has no process: press run needs schema 2\n" +
-			"fix: move it to schema 2, naming a process or writing [workflows] (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md); or run its blocks alone, from press build <version>"
-		if got := shown(stderr); code != 3 || got != want {
-			t.Errorf("press run prepare 1.2.3 of a schema 1 project = %d, showing\n%s\nwant 3, showing\n%s", code, got, want)
+		want := "press: HEAD:.press.toml: schema is missing, and press reads schema 2 only\n" +
+			"fix: rewrite it in schema 2: press agent project shows a whole file for each kind of project"
+		if got := shown(stderr); code != 3 || got != want || len(b.m.Argvs("go")) != 0 {
+			t.Errorf("press run prepare 1.2.3 of a schema 1 project = %d, showing\n%s\nwant 3, nothing built, showing\n%s", code, got, want)
 		}
 	})
 }
@@ -800,7 +771,7 @@ func TestRun_AWorkflowTheProcessLacksIsUsage(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 
 		code, _, stderr := b.press(t.Context(), "run", "ship", "1.2.3")
 
@@ -815,7 +786,7 @@ func TestPublish_ATagThatDoesntFitBuildsTheBuildWorkflowAgain(t *testing.T) {
 	t.Parallel()
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		projectNamed(t, "kit", 2).on(t, b)
+		projectNamed(t, "kit").on(t, b)
 		b.tagged(t)
 
 		code, _, stderr := b.press(t.Context(), "github-release", "1.2.3")

@@ -263,14 +263,6 @@ func TestRender_RefusesWhatTheTapCantTake(t *testing.T) {
 			wantWhat: `it has no line 'cask "sitrep" do', as Homebrew needs of the cask sitrep`,
 			wantFix:  `give it the line 'cask "sitrep" do'`,
 		},
-		{
-			name:     "a token the tap takes no file for",
-			output:   config.TapOutput{Kind: config.TapKindCask, Token: "SitRep"},
-			template: caskTemplate,
-			values:   caskValues,
-			wantWhat: "the tap takes no cask named SitRep: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
-			wantFix:  "move the project to schema 2, naming its cask with output.cask.token (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)",
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

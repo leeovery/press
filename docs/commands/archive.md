@@ -64,8 +64,6 @@ Before it archives, press checks what the archive needs, and refuses on the firs
 - the signing keychain, and its Apple Development identity;
 - the app, in App Store Connect.
 
-A schema 1 project archives in your checkout, not a worktree, so it takes no ref.
-
 Each run starts with an empty work folder. If the archive fails, press leaves what it made, and the
 next run clears it. `press archive` exits with:
 

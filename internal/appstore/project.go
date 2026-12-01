@@ -58,15 +58,6 @@ func bundleID(p config.Project, s map[string]string) (string, error) {
 	return id, nil
 }
 
-// key names a key of p's Xcode table as its .press.toml writes it: schema
-// 1's [appstore], or schema 2's [xcode].
-func key(p config.Project, name string) string {
-	if p.Schema == 1 {
-		return "appstore." + name
-	}
-	return "xcode." + name
-}
-
 // client asks App Store Connect for j, with the account's key: one a run,
 // so its token serves every step.
 func client(j *job.Job) *asc.Client {

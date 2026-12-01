@@ -50,9 +50,7 @@ Usage: press tap <version> [--dry-run]
 press fills the template from the release's commit with the version and the sums. Then it writes the
 whole file into its own clone of the tap, commits it as `Update widget formula to 1.4.1`, and
 pushes. The clone lives in the cache, and press pushes as this Mac's git user, with no GitHub token.
-`[tap] url` in `account.toml` names the tap. For a tag whose `.press.toml` is schema 1, press
-patches the file the tap holds instead. If the tap has none, press refuses, with a fix to add it by
-hand.
+`[tap] url` in `account.toml` names the tap.
 
 The sums come from one of two places:
 
@@ -88,8 +86,6 @@ holds then decides the push:
 | Holds a newer version | Leaves it, because a later release superseded this one |
 | Holds this version, but differs | Writes over it, and pushes |
 | Holds an older version, or is missing | Writes it, and pushes |
-
-The last row is for a schema 2 tag: a schema 1 tag needs the file in the tap already.
 
 If the tap moved on and rejects the push, press tries again from the fresh tip. It waits a second or
 two between tries, up to 5 tries in all. It never merges or forces. Any other push failure fails at

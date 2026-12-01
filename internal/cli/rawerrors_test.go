@@ -20,26 +20,20 @@ const rawWords = "the tool's own words"
 // run's code and what it said.
 func releasing(t *testing.T, b *bench, p project) (code int, stderr string) {
 	t.Helper()
-	for _, line := range p.prepares(t) {
-		if code, _, stderr = b.press(t.Context(), strings.Fields(line)...); code != 0 {
-			return code, stderr
-		}
+	if code, _, stderr = b.press(t.Context(), "run", "prepare", "1.2.3"); code != 0 {
+		return code, stderr
 	}
-	p.tag(t, b)
+	b.tagged(t)
 	b.s.Process(ferryBuild(), processedOnASecondLook()...)
-	for _, line := range p.publishes(t) {
-		if code, _, stderr = b.press(t.Context(), strings.Fields(line)...); code != 0 {
-			return code, stderr
-		}
-	}
+	code, _, stderr = b.press(t.Context(), "run", "publish", "1.2.3")
 	return code, stderr
 }
 
 func TestRawErrors_EveryOutsideFailureIsSaidInPresssWords(t *testing.T) {
 	t.Parallel()
-	releases := []project{projectNamed(t, "kit", 2), projectNamed(t, "kit", 1), projectNamed(t, "sitrep", 2), projectNamed(t, "ferry", 2)}
+	releases := []project{projectNamed(t, "kit"), projectNamed(t, "sitrep"), projectNamed(t, "ferry")}
 	for _, p := range releases {
-		t.Run(p.String(), func(t *testing.T) {
+		t.Run(p.name, func(t *testing.T) {
 			t.Parallel()
 			ran := commandsOfARelease(t, p)
 			for i, c := range ran {
@@ -156,7 +150,7 @@ func commandsOfARelease(t *testing.T, p project) []command {
 		b := newBench(t)
 		p.on(t, b)
 		if code, stderr := releasing(t, b, p); code != 0 {
-			t.Fatalf("a release of %s = %d, saying\n%s", p, code, stderr)
+			t.Fatalf("a release of %s = %d, saying\n%s", p.name, code, stderr)
 		}
 		for _, argv := range b.m.Argvs("") {
 			ran = append(ran, command{argv: argv, line: b.line(argv)})

@@ -24,9 +24,6 @@ type Process struct {
 	// project's .press.toml.
 	Source    string
 	Workflows []Workflow
-	// Schema is the schema of the project's .press.toml: schema 1's has no
-	// process.
-	Schema int
 }
 
 // Workflow is a named, ordered list of blocks, as press run <workflow> runs
@@ -42,7 +39,7 @@ type Workflow struct {
 // no workflows, and no error: each block runs alone on it.
 func Resolve(p config.Project, ps config.Processes) (Process, error) {
 	if p.Process == "" && p.Workflows == nil {
-		return Process{Schema: p.Schema}, nil
+		return Process{}, nil
 	}
 	proc, err := pick(p, ps)
 	if err != nil {
@@ -52,7 +49,6 @@ func Resolve(p config.Project, ps config.Processes) (Process, error) {
 	if err := c.check(); err != nil {
 		return Process{}, err
 	}
-	proc.Schema = p.Schema
 	return proc, nil
 }
 

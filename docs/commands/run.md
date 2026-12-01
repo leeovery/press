@@ -58,7 +58,7 @@ that starts `nothing kept to`, and [`press check 1.4.0`](check.md) is the check.
 ## Details
 
 `press run` needs a schema 2 `.press.toml` with a process: one it names in `processes.toml`, or
-its own `[workflows]`. A schema 1 file, or one with no process, is refused with exit 3. A
+its own `[workflows]`. A file with no process is refused with exit 3. A
 workflow the process doesn't have exits 2, and the `fix:` line lists the ones it has.
 
 Before the first block, press checks what the blocks need, quietly. The build workflow, the one

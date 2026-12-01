@@ -188,19 +188,3 @@ func TestFits_ATagHoldingNoConfigListsNone(t *testing.T) {
 		t.Errorf("Fits() of a tag holding no .press.toml, the checkout's listing CHANGELOG.md = %q, %v, want %q", got, err, want)
 	}
 }
-
-func TestFits_ASchema1TagListsNone(t *testing.T) {
-	t.Parallel()
-	m, s := newMac(t, ferryV1)
-	j, _ := newJob(t, m, s, nil)
-	use(t, j, ferryV1)
-	j.Version, j.Tag = "1.2.3", "v1.2.3"
-	keep(t, j, ferryArchive(), fakemac.Commit)
-	tagLater(m, map[string]string{"CHANGELOG.md": "## 1.2.3\n"})
-
-	got, err := appstore.Fits(t.Context(), j)
-
-	if want := "v1.2.3, since " + fakemac.Commit + ", the commit built, changes more than its bookkeeping:\nCHANGELOG.md"; err != nil || got != want {
-		t.Errorf("Fits() of a schema 1 tag changing CHANGELOG.md = %q, %v, want %q", got, err, want)
-	}
-}

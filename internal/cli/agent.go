@@ -20,7 +20,6 @@ import (
 	"github.com/leeovery/press/internal/pipeline"
 	"github.com/leeovery/press/internal/process"
 	"github.com/leeovery/press/internal/runner"
-	"github.com/leeovery/press/internal/version"
 )
 
 // newAgentCommand is press agent [<topic>]: the guide, this Mac's facts and
@@ -224,10 +223,8 @@ func (v verbs) projectFacts(ctx context.Context, m mac) []job.Finding {
 	facts := []job.Finding{{Label: "name", Text: p.Name}}
 	facts = append(facts, pipeline.ConfigFindings(p, "HEAD", commit)...)
 	facts = append(facts, job.Finding{Label: "route", Text: p.Route().String()})
-	if p.Schema == 2 {
-		facts = append(facts, v.processFacts(p, m)...)
-	}
-	facts = append(facts, pipeline.TagFindings(p, version.TagPattern(p.Tag))...)
+	facts = append(facts, v.processFacts(p, m)...)
+	facts = append(facts, pipeline.TagFindings(p, p.Tag)...)
 	return append(facts, outputFacts(p)...)
 }
 
@@ -254,11 +251,7 @@ func (v verbs) processFacts(p config.Project, m mac) []job.Finding {
 func outputFacts(p config.Project) []job.Finding {
 	var outputs []string
 	if tap := p.Outputs.Tap(); tap != nil {
-		from := "the tap's own file, patched, as schema 1 does"
-		if tap.Template != "" {
-			from = "from " + tap.Template
-		}
-		outputs = append(outputs, fmt.Sprintf("%s %s, %s", tap.Kind, tap.Token, from))
+		outputs = append(outputs, fmt.Sprintf("%s %s, from %s", tap.Kind, tap.Token, tap.Template))
 	}
 	if tf := p.Outputs.TestFlight; tf != nil {
 		said := "TestFlight"

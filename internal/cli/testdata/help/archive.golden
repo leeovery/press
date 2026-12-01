@@ -1,7 +1,6 @@
 Usage: press archive [<version> [<ref>]]
 
 The archive block alone: archives an App Store project's HEAD, or the ref,
-with Xcode in a worktree of its own, and exports an .ipa. A schema 1
-.press.toml archives in the checkout instead, and takes no ref. With no
-version, it's a test build of the project's own MARKETING_VERSION, with no
-tag. A ref comes only after a version.
+with Xcode in a worktree of its own, and exports an .ipa. With no version,
+it's a test build of the project's own MARKETING_VERSION, with no tag. A ref
+comes only after a version.

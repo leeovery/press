@@ -14,120 +14,10 @@ import (
 	"github.com/leeovery/press/internal/failure"
 )
 
-// Schema 1 files as press_test.py has them, with made-up identifiers.
-const (
-	stitch1 = `name = "stitch"
-
-[binary]
-identifier = "com.example.stitch"
-targets = ["darwin/arm64", "darwin/amd64"]
-build = 'go build -trimpath -ldflags "-s -w -X example.com/stitch/internal/buildinfo.Stamp={version}" -o {out} ./cmd/stitch'
-version = "{version}"
-
-[package]
-name = "stitch_{version}_{os}_{arch}.tar.gz"
-checksums = "stitch_{version}_checksums.txt"
-`
-	kit1 = `name = "kit"
-
-[[app]]
-path = "kit.app"
-identifier = "com.example.kit"
-build = [
-  "go run ./cmd/kitapp {out} {version} {team}",
-  "swiftc -O -target arm64-apple-macos12 -o {temp}/arm64 internal/macapp/kit.swift",
-]
-
-[binary]
-identifier = "com.example.kit.cli"
-targets = ["darwin/arm64", "darwin/amd64"]
-build = 'go build -trimpath -ldflags "-s -w -X main.version={version}" -o {out} ./cmd/kit'
-version = "kit version {version}"
-
-[package]
-name = "kit_{version}_{os}_{arch}.tar.gz"
-checksums = "kit_{version}_checksums.txt"
-
-[tap]
-kind = "formula"
-`
-	mint1 = `name = "mint"
-
-[binary]
-identifier = "com.example.mint"
-targets = ["darwin/arm64", "darwin/amd64", "linux/arm64", "linux/amd64"]
-build = 'go build -trimpath -ldflags "-s -w -X mint/internal/buildinfo.Version={version}" -o {out} ./cmd/mint'
-version = "{version}"
-version_flags = "--version --plain"
-
-[package]
-name = "mint_{version}_{os}_{arch}.tar.gz"
-checksums = "mint_{version}_checksums.txt"
-
-[tap]
-kind = "formula"
-`
-	sitrep1 = `name = "sitrep"
-
-[[app]]
-path = "SitRep.app"
-identifier = "com.example.sitrep"
-entitlements = "app/SitRep.entitlements"
-build = ["app/bundle {dir} {version}"]
-
-[[app.inside]]
-path = "Contents/Resources/Plugin/bin/sitrep"
-identifier = "com.example.sitrep.cli"
-entitlements = "app/CLI.entitlements"
-
-[[app.inside]]
-path = "Contents/Helpers/SitRepNotices.app"
-identifier = "com.example.sitrep.notices"
-
-[package]
-name = "SitRep-{version}.zip"
-
-[tap]
-kind = "cask"
-`
-	ferry1 = `name = "Ferry"
-
-[appstore]
-project = "Ferry.xcodeproj"
-scheme = "Ferry"
-internal_only = true
-`
-)
-
-// projects are the projects testdata holds in both schemas.
+// projects are the projects testdata holds.
 var projects = []string{"kit", "mint", "sitrep", "spaceman", "stitch", "switchboard", "ferry"}
 
-func TestLoadProject_ReadsEachV1File(t *testing.T) {
-	t.Parallel()
-	describes := map[string]string{
-		"kit":         "kit.app; kit for darwin/arm64, darwin/amd64; formula",
-		"mint":        "mint for darwin/arm64, darwin/amd64, linux/arm64, linux/amd64; formula",
-		"sitrep":      "SitRep.app; cask",
-		"spaceman":    "Spaceman.app; cask",
-		"stitch":      "stitch for darwin/arm64, darwin/amd64; formula",
-		"switchboard": "Switchboard.app; switchboard for darwin/arm64, darwin/amd64; formula",
-		"ferry":       "Ferry.xcodeproj, scheme Ferry; TestFlight, internal testing only",
-	}
-	for _, name := range projects {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			source := filepath.Join("testdata", "v1", name+".toml")
-
-			p := load(t, source)
-
-			if p.Schema != 1 || p.Source != source || p.Describe() != describes[name] {
-				t.Errorf("LoadProject(%s) = schema %d, source %q, %q, want schema 1, %q, %q", source, p.Schema, p.Source, p.Describe(), source, describes[name])
-			}
-		})
-	}
-}
-
-func TestLoadProject_ReadsEachV2File(t *testing.T) {
+func TestLoadProject_ReadsEachFile(t *testing.T) {
 	t.Parallel()
 	darwin := []config.Target{{OS: "darwin", Arch: "arm64"}, {OS: "darwin", Arch: "amd64"}}
 	formula := func(token string) config.Outputs {
@@ -244,7 +134,7 @@ func TestLoadProject_ReadsEachV2File(t *testing.T) {
 			t.Parallel()
 			source := filepath.Join("testdata", "v2", name+".toml")
 			w := want[name]
-			w.Schema, w.Source, w.Tag = 2, source, "v{version}"
+			w.Source, w.Tag = source, "v{version}"
 
 			got := load(t, source)
 
@@ -306,7 +196,6 @@ func TestLoadProject_ReadsTheProcessKeys(t *testing.T) {
 		},
 		{name: "bookkeeping empty, as none", text: with("bookkeeping = []\n"), wantTag: "v{version}"},
 		{name: "none of them, so no process", text: stitch, wantTag: "v{version}"},
-		{name: "schema 1, which has none", text: stitch1},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -325,34 +214,6 @@ func TestLoadProject_ReadsTheProcessKeys(t *testing.T) {
 	}
 }
 
-func TestLoadProject_V1AndV2OfOneProjectAgree(t *testing.T) {
-	t.Parallel()
-	for _, name := range projects {
-		t.Run(name, func(t *testing.T) {
-			t.Parallel()
-			v1 := load(t, filepath.Join("testdata", "v1", name+".toml"))
-			v2 := load(t, filepath.Join("testdata", "v2", name+".toml"))
-
-			if a, b := comparable(v1), comparable(v2); !reflect.DeepEqual(a, b) {
-				t.Errorf("%s's schema 1 file reads as\n%s\nand its schema 2 file as\n%s", name, show(a), show(b))
-			}
-		})
-	}
-}
-
-func TestLoadProject_AV1AppStoreProjectArchivesInTheCheckout(t *testing.T) {
-	t.Parallel()
-	v1 := load(t, filepath.Join("testdata", "v1", "ferry.toml"))
-	v2 := load(t, filepath.Join("testdata", "v2", "ferry.toml"))
-
-	if !v1.BuildInCheckout || v1.WorktreeInclude != nil {
-		t.Errorf("schema 1 Ferry: BuildInCheckout %v, WorktreeInclude %q, want true and none", v1.BuildInCheckout, v1.WorktreeInclude)
-	}
-	if v2.BuildInCheckout {
-		t.Error("schema 2 Ferry: BuildInCheckout true, want false: it archives in a worktree")
-	}
-}
-
 func TestLoadProject_EveryRouteRefusesANameThatCantNameAFolder(t *testing.T) {
 	t.Parallel()
 	ferry2 := read(t, filepath.Join("testdata", "v2", "ferry.toml"))
@@ -360,10 +221,8 @@ func TestLoadProject_EveryRouteRefusesANameThatCantNameAFolder(t *testing.T) {
 	tests := []struct {
 		name, text, old string
 	}{
-		{name: "schema 1, a Mac release", text: stitch1, old: `name = "stitch"`},
-		{name: "schema 1, an App Store project", text: ferry1, old: `name = "Ferry"`},
-		{name: "schema 2, a Mac release", text: kit2, old: `name = "kit"`},
-		{name: "schema 2, an App Store project", text: ferry2, old: `name = "Ferry"`},
+		{name: "a Mac release", text: kit2, old: `name = "kit"`},
+		{name: "an App Store project", text: ferry2, old: `name = "Ferry"`},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -373,87 +232,10 @@ func TestLoadProject_EveryRouteRefusesANameThatCantNameAFolder(t *testing.T) {
 	}
 }
 
-func TestLoadProject_V1KeepsTheAppPathsThePythonPressAccepted(t *testing.T) {
-	t.Parallel()
-	text := strings.Replace(sitrep1, `entitlements = "app/SitRep.entitlements"`, `entitlements = "/etc/x.plist"`, 1)
-
-	p, err := config.LoadProject("t", []byte(text))
-
-	if err != nil || p.Apps[0].Entitlements != "/etc/x.plist" {
-		t.Errorf("schema 1 with entitlements outside the repository = %v, %v, want them read as the Python press read them", p.Apps, err)
-	}
-}
-
-func TestLoadProject_AV1TapIsPatchedAsItIsInTheTap(t *testing.T) {
-	t.Parallel()
-	p, err := config.LoadProject("t", []byte(kit1+"repo = \"example/homebrew-other\"\n"))
-	if err != nil {
-		t.Fatal(err)
-	}
-
-	want := config.TapOutput{Kind: config.TapKindFormula, Token: "kit"}
-	if p.Outputs.Formula == nil || *p.Outputs.Formula != want {
-		t.Errorf("schema 1 [tap] with another repo reads as %+v, want %+v: the account's tap, with no template", p.Outputs.Formula, want)
-	}
-}
-
-func TestLoadProject_RefusesV1(t *testing.T) {
-	t.Parallel()
-	tests := []struct {
-		name     string
-		text     string
-		wantWhat string
-		wantFix  string
-	}{
-		{name: "unknown key", text: "colour = \"red\"\n" + stitch1, wantWhat: "t: unknown key colour"},
-		{name: "the first of two unknown keys, in the file", text: "zone = \"x\"\nalpha = \"y\"\n" + stitch1, wantWhat: "t: unknown key zone"},
-		{name: "the first of two unknown keys in a table", text: strings.Replace(stitch1, "[binary]", "[binary]\nzone = 1\nalpha = 2", 1), wantWhat: "t: unknown key binary.zone"},
-		{name: "the first of two unknown keys, quoted", text: "\"a b\" = 1\nzzz = 2\n" + stitch1, wantWhat: "t: unknown key a b"},
-		{name: "unknown binary key", text: strings.Replace(stitch1, "[binary]", "[binary]\nsigned = false", 1), wantWhat: "t: unknown key binary.signed"},
-		{name: "name", text: strings.Replace(stitch1, `"stitch"`, `"st itch"`, 1), wantWhat: "t: name must be letters, digits, ., _ and - only"},
-		{name: "no target", text: strings.Replace(stitch1, `["darwin/arm64", "darwin/amd64"]`, `["windows/amd64"]`, 1), wantWhat: "t: binary.targets must be distinct os/arch pairs among darwin/amd64, darwin/arm64, linux/amd64, linux/arm64"},
-		{name: "a target twice", text: strings.Replace(stitch1, `"darwin/amd64"]`, `"darwin/arm64"]`, 1), wantWhat: "t: binary.targets must be distinct os/arch pairs among darwin/amd64, darwin/arm64, linux/amd64, linux/arm64"},
-		{name: "template", text: strings.Replace(stitch1, "-o {out}", "-o {output}", 1), wantWhat: "t: binary.build has {output}, which isn't one of {arch}, {dir}, {os}, {out}, {team}, {temp}, {version}"},
-		{name: "app template", text: strings.Replace(kit1, "{team}", "{os}", 1), wantWhat: "t: app[0].build has {os}, which isn't one of {dir}, {out}, {team}, {temp}, {version}"},
-		{name: "package suffix", text: strings.Replace(stitch1, ".tar.gz", ".tgz", 1), wantWhat: "t: package.name must end in .tar.gz or .zip"},
-		{name: "os without arch", text: strings.Replace(stitch1, "_{arch}", "", 1), wantWhat: "t: package.name names an archive a target with both {os} and {arch}"},
-		{name: "one archive, two targets", text: strings.Replace(stitch1, "_{os}_{arch}", "", 1), wantWhat: "t: one archive can't hold a binary for each of 2 targets", wantFix: "put {os} and {arch} in package.name"},
-		{name: "nothing", text: "name = \"x\"\n[package]\nname = \"x.zip\"\n", wantWhat: "t: nothing to build", wantFix: "give an [[app]], a [binary], or both; or an [appstore]"},
-		{name: "app path", text: strings.Replace(sitrep1, `path = "SitRep.app"`, `path = "SitRep"`, 1), wantWhat: "t: app[0].path must name an app, as Widget.app"},
-		{name: "formula needs both macs", text: strings.Replace(mint1, `"darwin/arm64", "darwin/amd64", `, "", 1), wantWhat: "t: a formula takes an archive for darwin/arm64 and one for darwin/amd64"},
-		{name: "cask takes one", text: stitch1 + "[tap]\nkind = \"cask\"\n", wantWhat: "t: a cask takes one archive", wantFix: "drop {os} and {arch} from package.name"},
-		{name: "tap kind", text: stitch1 + "[tap]\nkind = \"bottle\"\n", wantWhat: "t: tap.kind must be formula or cask"},
-		{name: "inside path", text: strings.Replace(sitrep1, `path = "Contents/Helpers`, `path = "../Contents/Helpers`, 1), wantWhat: "t: app[0].inside.path must be a path inside the app"},
-		{name: "two apps at a path", text: sitrep1 + "[[app]]\npath = \"SitRep.app\"\nidentifier = \"x\"\nbuild = []\n", wantWhat: "t: two apps share a path"},
-		{name: "a package", text: ferry1 + "[package]\nname = \"Ferry.zip\"\n", wantWhat: "t: [appstore] ships an app to App Store Connect, and [package] a Mac release: a project is one or the other"},
-		{name: "an app and a tap", text: ferry1 + "[[app]]\npath = \"F.app\"\nidentifier = \"f\"\nbuild = [\"x\"]\n[tap]\nkind = \"cask\"\n", wantWhat: "t: [appstore] ships an app to App Store Connect, and [[app]], [tap] a Mac release: a project is one or the other"},
-		{name: "a binary", text: strings.Replace(stitch1, `name = "stitch"`, "name = \"stitch\"\n[appstore]\nproject = \"S.xcodeproj\"\nscheme = \"S\"", 1), wantWhat: "t: [appstore] ships an app to App Store Connect, and [binary], [package] a Mac release: a project is one or the other"},
-		{name: "internal_only a string", text: strings.Replace(ferry1, "internal_only = true", `internal_only = "yes"`, 1), wantWhat: "t: appstore.internal_only must be true or false"},
-		{name: "no scheme", text: strings.Replace(ferry1, "scheme = \"Ferry\"\n", "", 1), wantWhat: "t: appstore.scheme is required"},
-		{name: "not a project", text: strings.Replace(ferry1, `"Ferry.xcodeproj"`, `"Ferry.xcworkspace"`, 1), wantWhat: "t: appstore.project must name an Xcode project in the repository, as App.xcodeproj"},
-		{name: "outside the repository", text: strings.Replace(ferry1, `"Ferry.xcodeproj"`, `"../Ferry.xcodeproj"`, 1), wantWhat: "t: appstore.project must name an Xcode project in the repository, as App.xcodeproj"},
-		{name: "unknown appstore key", text: ferry1 + "workspace = \"W\"\n", wantWhat: "t: unknown key appstore.workspace"},
-		{name: "a Mac project with no package", text: strings.Split(stitch1, "[package]")[0], wantWhat: "t: package is required"},
-		{name: "nothing at all", text: "name = \"x\"\n", wantWhat: "t: nothing to build", wantFix: "give an [[app]], a [binary], or both; or an [appstore]"},
-		{name: "a string that's empty", text: strings.Replace(stitch1, `identifier = "com.example.stitch"`, `identifier = ""`, 1), wantWhat: "t: binary.identifier must be a string, not empty"},
-		{name: "a list of numbers", text: strings.Replace(stitch1, `["darwin/arm64", "darwin/amd64"]`, "[1, 2]", 1), wantWhat: "t: binary.targets must be a list of strings"},
-		{name: "a table given a string", text: "name = \"x\"\npackage = \"x.zip\"\n", wantWhat: "t: package must be a table"},
-		{name: "an app given a table", text: "name = \"x\"\n[app]\npath = \"x.app\"\n", wantWhat: "t: app must be an array of tables, [[app]]"},
-		{name: "an app with no identifier", text: "name = \"x\"\n[[app]]\npath = \"x.app\"\nbuild = []\n", wantWhat: "t: app.identifier is required"},
-		{name: "a schema it doesn't read", text: "schema = 1\n" + stitch1, wantWhat: "t: schema must be 2; a .press.toml without one is schema 1"},
-		{name: "not TOML", text: "[binary\n", wantWhat: "t: isn't TOML: line 2: expected '.' or ']' to end table name, but got '\\n' instead"},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			refused(t, tt.text, tt.wantWhat, tt.wantFix)
-		})
-	}
-}
-
-func TestLoadProject_RefusesV2(t *testing.T) {
+func TestLoadProject_Refuses(t *testing.T) {
 	t.Parallel()
 	kit := read(t, filepath.Join("testdata", "v2", "kit.toml"))
+	stitch := read(t, filepath.Join("testdata", "v2", "stitch.toml"))
 	sitrep := read(t, filepath.Join("testdata", "v2", "sitrep.toml"))
 	ferry := read(t, filepath.Join("testdata", "v2", "ferry.toml"))
 	keys := func(add string) string {
@@ -465,6 +247,8 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 	const (
 		paths  = "give each relative, inside the repository, with no .., glob or backslash"
 		gitTag = "give one git takes, as v{version} or release/v{version}"
+		older  = "rewrite it in schema 2: press agent project shows a whole file for each kind of project"
+		pairs  = "t: binary.targets must be distinct os/arch pairs among darwin/amd64, darwin/arm64, linux/amd64, linux/arm64"
 	)
 	tests := []struct {
 		name     string
@@ -473,6 +257,27 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		wantFix  string
 	}{
 		{name: "unknown key", text: kit + "tokens = \"kit\"\n", wantWhat: "t: unknown key output.formula.tokens"},
+		{name: "the first of two unknown keys, in the file", text: "zone = \"x\"\nalpha = \"y\"\n" + stitch, wantWhat: "t: unknown key zone"},
+		{name: "the first of two unknown keys in a table", text: strings.Replace(stitch, "[binary]", "[binary]\nzone = 1\nalpha = 2", 1), wantWhat: "t: unknown key binary.zone"},
+		{name: "the first of two unknown keys, quoted", text: "\"a b\" = 1\nzzz = 2\n" + stitch, wantWhat: "t: unknown key a b"},
+		{name: "no schema, as a schema 1 file", text: strings.Replace(kit, "schema = 2\n", "", 1), wantWhat: "t: schema is missing, and press reads schema 2 only", wantFix: older},
+		{name: "schema 1", text: strings.Replace(kit, "schema = 2", "schema = 1", 1), wantWhat: "t: schema is 1, and press reads schema 2 only", wantFix: older},
+		{name: "schema 0", text: strings.Replace(kit, "schema = 2", "schema = 0", 1), wantWhat: "t: schema is 0, and press reads schema 2 only", wantFix: older},
+		{name: "a target press can't build for", text: strings.Replace(stitch, `["darwin/arm64", "darwin/amd64"]`, `["windows/amd64"]`, 1), wantWhat: pairs},
+		{name: "a target twice", text: strings.Replace(stitch, `"darwin/amd64"]`, `"darwin/arm64"]`, 1), wantWhat: pairs},
+		{name: "an app's template", text: strings.Replace(kit, "{team}", "{os}", 1), wantWhat: "t: app[0].build has {os}, which isn't one of {dir}, {out}, {team}, {temp}, {version}"},
+		{name: "a package's suffix", text: strings.Replace(stitch, ".tar.gz", ".tgz", 1), wantWhat: "t: package.name must end in .tar.gz or .zip"},
+		{name: "{os} without {arch}", text: strings.Replace(stitch, "_{arch}", "", 1), wantWhat: "t: package.name names an archive a target with both {os} and {arch}"},
+		{name: "one archive, two targets", text: strings.Replace(stitch, "_{os}_{arch}", "", 1), wantWhat: "t: one archive can't hold a binary for each of 2 targets", wantFix: "put {os} and {arch} in package.name"},
+		{name: "an app's path", text: strings.Replace(sitrep, `path = "SitRep.app"`, `path = "SitRep"`, 1), wantWhat: "t: app[0].path must name an app, as Widget.app"},
+		{name: "a part outside its app", text: strings.Replace(sitrep, `path = "Contents/Helpers`, `path = "../Contents/Helpers`, 1), wantWhat: "t: app[0].inside.path must be a path inside the app"},
+		{name: "two apps at a path", text: sitrep + "[[app]]\npath = \"SitRep.app\"\nidentifier = \"x\"\nbuild = []\n", wantWhat: "t: two apps share a path"},
+		{name: "a string that's empty", text: strings.Replace(stitch, `identifier = "com.example.stitch"`, `identifier = ""`, 1), wantWhat: "t: binary.identifier must be a string, not empty"},
+		{name: "a list of numbers", text: strings.Replace(stitch, `["darwin/arm64", "darwin/amd64"]`, "[1, 2]", 1), wantWhat: "t: binary.targets must be a list of strings"},
+		{name: "a table given a string", text: "schema = 2\nname = \"x\"\npackage = \"x.zip\"\n", wantWhat: "t: package must be a table"},
+		{name: "an app given a table", text: "schema = 2\nname = \"x\"\n[app]\npath = \"x.app\"\n", wantWhat: "t: app must be an array of tables, [[app]]"},
+		{name: "an app with no identifier", text: "schema = 2\nname = \"x\"\n[[app]]\npath = \"x.app\"\nbuild = []\n", wantWhat: "t: app.identifier is required"},
+		{name: "not TOML", text: "[binary\n", wantWhat: "t: isn't TOML: line 2: expected '.' or ']' to end table name, but got '\\n' instead"},
 		{name: "a named process and its own workflows", text: kit + "[workflows]\nprepare = [\"build\"]\n", wantWhat: "t: process names go-tool, and [workflows] writes the project's own: a project takes one or the other", wantFix: "keep process, to take go-tool whole, or [workflows], to write the project's own"},
 		{name: "a workflow of its own with a block press hasn't", text: strings.Replace(kit, "process = \"go-tool\"\n", "", 1) + "[workflows]\nprepare = [\"build\", \"deploy\"]\n", wantWhat: "t: workflows.prepare holds deploy, which isn't one of press's blocks: build, sign, notarise, staple, verify, package, sum, keep, archive, github-release, tap, testflight"},
 		{name: "[workflows] holding none", text: strings.Replace(kit, "process = \"go-tool\"\n", "", 1) + "[workflows]\n", wantWhat: "t: workflows holds no workflow", wantFix: `give it one, as prepare = ["build", "sign"]`},
@@ -512,7 +317,7 @@ func TestLoadProject_RefusesV2(t *testing.T) {
 		{name: "a line of {version} and spaces alone", text: bookkeeping(`{ path = "VERSION", line = " {version} " }`), wantWhat: "t: bookkeeping's line for VERSION is {version} alone, which matches every number in the file", wantFix: `list a file holding the version alone whole, as "VERSION", or give the line's text beside {version}, as VERSION = {version}`},
 		{name: "the name taps", text: strings.Replace(kit, `name = "kit"`, `name = "taps"`, 1), wantWhat: "t: name can't be taps: press keeps its clones of the taps in the cache's taps folder", wantFix: "give the project another name"},
 		{name: "the name taps in capitals, as a Mac's folders ignore case", text: strings.Replace(kit, `name = "kit"`, `name = "Taps"`, 1), wantWhat: "t: name can't be Taps: press keeps its clones of the taps in the cache's taps folder", wantFix: "give the project another name"},
-		{name: "schema 3", text: strings.Replace(kit, "schema = 2", "schema = 3", 1), wantWhat: "t: schema 3 is newer than this press reads (1 and 2)", wantFix: "brew upgrade leeovery/tools/press"},
+		{name: "schema 3", text: strings.Replace(kit, "schema = 2", "schema = 3", 1), wantWhat: "t: schema 3 is newer than this press reads, schema 2", wantFix: "brew upgrade leeovery/tools/press"},
 		{name: "a schema that isn't a number", text: strings.Replace(kit, "schema = 2", `schema = "2"`, 1), wantWhat: "t: schema must be a whole number"},
 		{name: "both routes", text: kit + "[xcode]\nproject = \"Kit.xcodeproj\"\nscheme = \"Kit\"\n", wantWhat: "t: [xcode] ships an app to App Store Connect, and [[app]], [binary], [package], [output.formula] a Mac release: a project is one or the other"},
 		{name: "both routes, with TestFlight", text: ferry + "[package]\nname = \"Ferry.zip\"\n", wantWhat: "t: [xcode], [output.testflight] ship an app to App Store Connect, and [package] a Mac release: a project is one or the other"},
@@ -558,22 +363,19 @@ func TestProject_ArchivesAndChecksumsByName(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
 		name          string
-		text          string
 		wantNames     []string
 		wantChecksums string
 	}{
-		{name: "stitch", text: stitch1, wantNames: []string{"stitch_1.2.3_darwin_arm64.tar.gz", "stitch_1.2.3_darwin_amd64.tar.gz"}, wantChecksums: "stitch_1.2.3_checksums.txt"},
-		{name: "mint", text: mint1, wantNames: []string{"mint_1.2.3_darwin_arm64.tar.gz", "mint_1.2.3_darwin_amd64.tar.gz", "mint_1.2.3_linux_arm64.tar.gz", "mint_1.2.3_linux_amd64.tar.gz"}, wantChecksums: "mint_1.2.3_checksums.txt"},
-		{name: "sitrep", text: sitrep1, wantNames: []string{"SitRep-1.2.3.zip"}},
-		{name: "ferry", text: ferry1},
+		{name: "stitch", wantNames: []string{"stitch_1.2.3_darwin_arm64.tar.gz", "stitch_1.2.3_darwin_amd64.tar.gz"}, wantChecksums: "stitch_1.2.3_checksums.txt"},
+		{name: "mint", wantNames: []string{"mint_1.2.3_darwin_arm64.tar.gz", "mint_1.2.3_darwin_amd64.tar.gz", "mint_1.2.3_linux_arm64.tar.gz", "mint_1.2.3_linux_amd64.tar.gz"}, wantChecksums: "mint_1.2.3_checksums.txt"},
+		{name: "sitrep", wantNames: []string{"SitRep-1.2.3.zip"}},
+		{name: "ferry"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			p, err := config.LoadProject("t", []byte(tt.text))
-			if err != nil {
-				t.Fatal(err)
-			}
+			p := load(t, filepath.Join("testdata", "v2", tt.name+".toml"))
+
 			var names []string
 			for _, a := range p.Archives("1.2.3") {
 				names = append(names, a.Name)
@@ -587,10 +389,7 @@ func TestProject_ArchivesAndChecksumsByName(t *testing.T) {
 
 func TestProject_AnArchiveHoldsItsBinaryAndEveryShippedApp(t *testing.T) {
 	t.Parallel()
-	kit, err := config.LoadProject("t", []byte(kit1))
-	if err != nil {
-		t.Fatal(err)
-	}
+	kit := load(t, filepath.Join("testdata", "v2", "kit.toml"))
 	switchboard := load(t, filepath.Join("testdata", "v2", "switchboard.toml"))
 	sitrep := load(t, filepath.Join("testdata", "v2", "sitrep.toml"))
 
@@ -631,13 +430,15 @@ func TestProject_SaysWhatItBuildsAndShips(t *testing.T) {
 
 func TestProject_Describes(t *testing.T) {
 	t.Parallel()
+	v2 := func(name string) string { return read(t, filepath.Join("testdata", "v2", name+".toml")) }
 	tests := []struct {
 		name, text, want string
 	}{
-		{name: "an app and a binary for a formula", text: kit1, want: "kit.app; kit for darwin/arm64, darwin/amd64; formula"},
-		{name: "a binary with no tap", text: stitch1, want: "stitch for darwin/arm64, darwin/amd64"},
-		{name: "an app for a cask", text: sitrep1, want: "SitRep.app; cask"},
-		{name: "an App Store project", text: strings.Replace(ferry1, "internal_only = true\n", "", 1), want: "Ferry.xcodeproj, scheme Ferry; TestFlight"},
+		{name: "an app and a binary for a formula", text: v2("kit"), want: "kit.app; kit for darwin/arm64, darwin/amd64; formula"},
+		{name: "a binary with no tap", text: strings.Split(v2("stitch"), "[output.formula]")[0], want: "stitch for darwin/arm64, darwin/amd64"},
+		{name: "an app for a cask", text: v2("sitrep"), want: "SitRep.app; cask"},
+		{name: "an App Store project for internal testing", text: v2("ferry"), want: "Ferry.xcodeproj, scheme Ferry; TestFlight, internal testing only"},
+		{name: "an App Store project", text: strings.Replace(v2("ferry"), "internal_only = true\n", "", 1), want: "Ferry.xcodeproj, scheme Ferry; TestFlight"},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
@@ -707,27 +508,10 @@ func load(t *testing.T, path string) config.Project {
 	return p
 }
 
-// comparable is p as both schemas must give it: but for its schema, its
-// source, and its tap template and process keys, which schema 1 has none of,
-// and what schema 2 moved an App Store project to, a worktree with its files.
-func comparable(p config.Project) config.Project {
-	p.Schema, p.Source = 0, ""
-	p.Process, p.Workflows, p.Tag, p.Bookkeeping = "", nil, "", nil
-	p.WorktreeInclude, p.BuildInCheckout = nil, false
-	for _, o := range []**config.TapOutput{&p.Outputs.Formula, &p.Outputs.Cask} {
-		if *o != nil {
-			copied := **o
-			copied.Template = ""
-			*o = &copied
-		}
-	}
-	return p
-}
-
 // show is p in full, its pointers followed, for a failure to print.
 func show(p config.Project) string {
 	var b strings.Builder
-	fmt.Fprintf(&b, "  schema %d, source %q, name %q, include %q, in checkout %v\n", p.Schema, p.Source, p.Name, p.WorktreeInclude, p.BuildInCheckout)
+	fmt.Fprintf(&b, "  source %q, name %q, include %q\n", p.Source, p.Name, p.WorktreeInclude)
 	fmt.Fprintf(&b, "  process %q, workflows %+v, tag %q, bookkeeping %+v\n", p.Process, p.Workflows, p.Tag, p.Bookkeeping)
 	fmt.Fprintf(&b, "  apps %+v\n", p.Apps)
 	if p.Binary != nil {

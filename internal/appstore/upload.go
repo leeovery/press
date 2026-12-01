@@ -26,9 +26,8 @@ const (
 
 // Upload is the testflight block: it uploads j's kept release to App Store
 // Connect, for TestFlight, then waits on Apple's processing of it. Where
-// what's kept doesn't fit a schema 2 release's tag, rebuild builds the tag
-// again in a worktree first; a schema 1 release's is refused, as it's archived from a
-// checkout of its tag. A build Apple has already is waited on, never sent
+// what's kept doesn't fit the release's tag, rebuild builds the tag again in
+// a worktree first. A build Apple has already is waited on, never sent
 // again. Upload holds no work folder: rebuild takes it.
 func Upload(ctx context.Context, j *job.Job, rebuild job.StepFunc) error {
 	why, err := Fits(ctx, j)
@@ -61,8 +60,8 @@ func Upload(ctx context.Context, j *job.Job, rebuild job.StepFunc) error {
 
 // buildAgain builds j's release again with rebuild where what's kept
 // doesn't fit it, as why says, and reports whether it built it: a dry run
-// says it would, and builds nothing. Only a schema 2 release whose tag is
-// made, and whose process has a build workflow, can be built again here.
+// says it would, and builds nothing. Only a release whose tag is made, and
+// whose process has a build workflow, can be built again here.
 func buildAgain(ctx context.Context, j *job.Job, why string, rebuild job.StepFunc) (bool, error) {
 	if err := ensureRebuildable(ctx, j, why); err != nil {
 		return false, err
@@ -86,9 +85,8 @@ func buildAgain(ctx context.Context, j *job.Job, why string, rebuild job.StepFun
 }
 
 // ensureRebuildable refuses building j's release again, as why says what's
-// kept doesn't fit it, where it can't be: its tag isn't made, it's a schema
-// 1 App Store project's, archived from the checkout, or its process has no
-// build workflow.
+// kept doesn't fit it, where it can't be: its tag isn't made, or its
+// process has no build workflow.
 func ensureRebuildable(ctx context.Context, j *job.Job, why string) error {
 	tagged, err := j.Tagged(ctx)
 	switch {
@@ -96,11 +94,6 @@ func ensureRebuildable(ctx context.Context, j *job.Job, why string) error {
 		return err
 	case !tagged:
 		return failure.Fail("nothing kept to upload, as "+why, j.Builds(j.Version)+" builds it")
-	case j.Project.BuildInCheckout:
-		return failure.Fail(
-			fmt.Sprintf("nothing kept fits %s, as %s: a schema 1 App Store project is archived from the checkout", j.Tag, why),
-			fmt.Sprintf("check out %s, then %s builds it and %s uploads it", j.Tag, j.Builds(j.Version), j.Said(j.Version)),
-		)
 	}
 	_, err = j.BuildWorkflow()
 	return err
@@ -194,7 +187,7 @@ func platformOf(ctx context.Context, j *job.Job, archive string, app xcode.App) 
 
 // renumbering is how to archive j's release again under a new build number,
 // as each build is numbered by when it began, then upload it: a release
-// tagged built again from its tag, a schema 1 one from a checkout of it.
+// tagged built again from its tag.
 func renumbering(ctx context.Context, j *job.Job) (string, error) {
 	tagged, err := j.Tagged(ctx)
 	switch {
@@ -202,8 +195,6 @@ func renumbering(ctx context.Context, j *job.Job) (string, error) {
 		return "", err
 	case !tagged:
 		return j.Builds(j.Version) + " archives it again under a new build number, then " + j.Said(j.Version) + " sends it", nil
-	case j.Project.BuildInCheckout:
-		return fmt.Sprintf("check out %s, then %s archives it again under a new build number and %s sends it", j.Tag, j.Builds(j.Version), j.Said(j.Version)), nil
 	}
 	return fmt.Sprintf("%s archives it again under a new build number, then %s sends it", j.Builds(j.Version, j.Tag), j.Said(j.Version)), nil
 }

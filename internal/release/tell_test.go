@@ -46,21 +46,6 @@ checksums = "kit_{version}_checksums.txt"
 
 [output.formula]
 `
-	kit1 = `name = "kit"
-
-[binary]
-identifier = "com.example.kit.cli"
-targets = ["darwin/arm64", "darwin/amd64"]
-build = "go build -o {out} ./cmd/kit"
-version = "kit version {version}"
-
-[package]
-name = "kit_{version}_{os}_{arch}.tar.gz"
-checksums = "kit_{version}_checksums.txt"
-
-[tap]
-kind = "formula"
-`
 	sitrep2 = `schema = 2
 name = "sitrep"
 
@@ -371,79 +356,12 @@ func TestTap_TheTokenInTheOtherFolderIsRefused(t *testing.T) {
 	}
 }
 
-// v1Formula is the tap's formula of kit at 1.2.2, as schema 1 projects'
-// formulas are.
-const v1Formula = `class Kit < Formula
-  desc "Set up a Mac from a config repository, and keep it that way"
-  homepage "https://github.com/example/kit"
-  version "1.2.2"
-
-  on_arm do
-    url "https://github.com/example/kit/releases/download/v#{version}/kit_#{version}_darwin_arm64.tar.gz"
-    sha256 "1111111111111111111111111111111111111111111111111111111111111111"
-  end
-  on_intel do
-    url "https://github.com/example/kit/releases/download/v#{version}/kit_#{version}_darwin_amd64.tar.gz"
-    sha256 "2222222222222222222222222222222222222222222222222222222222222222"
-  end
-end
-`
-
-// patchedV1 is v1Formula as kit's schema 1 release of 1.2.3 patches it.
-func (r *keptRelease) patchedV1(t *testing.T) string {
-	t.Helper()
-	return strings.NewReplacer(
-		`version "1.2.2"`, `version "1.2.3"`,
-		strings.Repeat("1", 64), r.sum(t, "kit_1.2.3_darwin_arm64.tar.gz"),
-		strings.Repeat("2", 64), r.sum(t, "kit_1.2.3_darwin_amd64.tar.gz"),
-	).Replace(v1Formula)
-}
-
-func TestTap_PatchesASchema1TagsFileFromTheClone(t *testing.T) {
-	t.Parallel()
-	r := newRelease(t, kit1, nil)
-	r.tapHolds("Formula/kit.rb", v1Formula)
-
-	err := r.tell(t.Context(), t)
-
-	if got, want := r.tapFile("Formula/kit.rb"), r.patchedV1(t); err != nil || got != want {
-		t.Errorf("Tap() = %v, the tap's Formula/kit.rb =\n%s\nwant\n%s", err, got, want)
-	}
-	if gh := r.m.Argvs("gh"); len(gh) != 0 {
-		t.Errorf("Tap() ran %q, want the tap's file read from press's clone, not from GitHub", gh)
-	}
-}
-
-func TestTap_APushRedoneAfterARejectionPatchesTheFreshFile(t *testing.T) {
-	synctest.Test(t, func(t *testing.T) {
-		r := newRelease(t, kit1, nil)
-		r.tapHolds("Formula/kit.rb", v1Formula)
-		freshened := strings.Replace(v1Formula, `  desc "Set up a Mac from a config repository, and keep it that way"`, `  desc "Set up a Mac, and keep it that way"`, 1)
-		var once sync.Once
-		r.m.On(fakemac.Argv("git", "push"), func(c runner.Command) runner.Result {
-			once.Do(func() { r.tapHolds("Formula/kit.rb", freshened) })
-			return r.m.Simulate(c)
-		})
-
-		err := r.tell(t.Context(), t)
-
-		want := strings.Replace(r.patchedV1(t), `  desc "Set up a Mac from a config repository, and keep it that way"`, `  desc "Set up a Mac, and keep it that way"`, 1)
-		if got := r.tapFile("Formula/kit.rb"); err != nil || got != want {
-			t.Errorf("Tap() = %v, the tap's Formula/kit.rb =\n%s\nwant the fresh file patched:\n%s", err, got, want)
-		}
-	})
-}
-
 func TestTap_AFailureSaysTheReleaseIsUploadedAndHowToFinish(t *testing.T) {
 	t.Parallel()
-	const (
-		again   = "press tap 1.2.3, run again, tells the tap"
-		schema2 = "or ship the next version on schema 2, with a template (https://github.com/leeovery/press/blob/main/docs/homebrew.md)"
-	)
+	const again = "press tap 1.2.3, run again, tells the tap"
 	tests := []struct {
 		name     string
 		project  string
-		tapFile  string
 		push     runner.Result
 		fetch    runner.Result
 		wantWhat string
@@ -466,27 +384,11 @@ func TestTap_AFailureSaysTheReleaseIsUploadedAndHowToFinish(t *testing.T) {
 			wantWhat: untold + "git can't push to the tap, git@github.com:example/homebrew-tap.git: To git@github.com:example/homebrew-tap.git\n!\tHEAD:refs/heads/main\t[remote rejected] (protected branch hook declined)",
 			wantFix:  again,
 		},
-		{
-			name:     "a schema 1 tag whose tap has no file to patch",
-			project:  kit1,
-			wantWhat: untold + "the tap, git@github.com:example/homebrew-tap.git, has no Formula/kit.rb for press to patch",
-			wantFix:  "add Formula/kit.rb to the tap by hand, then run press tap 1.2.3, which patches it; " + schema2,
-		},
-		{
-			name:     "a schema 1 tap file of another shape",
-			project:  kit1,
-			tapFile:  strings.Replace(v1Formula, "  homepage", "  version \"1.2.1\"\n  homepage", 1),
-			wantWhat: untold + `the tap's Formula/kit.rb doesn't patch: it has 2 lines '  version "…"', not one`,
-			wantFix:  "put Formula/kit.rb right in the tap by hand, then run press tap 1.2.3, which patches it; " + schema2,
-		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
 			r := newRelease(t, tt.project, map[string]string{kitTemplatePath: kitTemplate})
-			if tt.tapFile != "" {
-				r.tapHolds("Formula/kit.rb", tt.tapFile)
-			}
 			if tt.fetch.Code != 0 {
 				r.m.On(fakemac.Argv("git", "fetch"), fakemac.Gives(tt.fetch))
 			}
@@ -632,33 +534,17 @@ func removeKept(t *testing.T, r *keptRelease, name string) {
 
 func TestTap_ADryRunFillsAMissingArchivesSumWithAPlaceholder(t *testing.T) {
 	t.Parallel()
-	tests := []struct {
-		name    string
-		project string
-		tapFile string
-	}{
-		{name: "a template rendered", project: kit2},
-		{name: "the tap's file patched", project: kit1, tapFile: v1Formula},
+	r := newRelease(t, kit2, map[string]string{kitTemplatePath: kitTemplate})
+	removeKept(t, r, "kit_1.2.3_darwin_amd64.tar.gz")
+	r.j.DryRun = true
+
+	err := r.tell(t.Context(), t)
+
+	if err != nil || !slices.Contains(r.saidLines(), `    +    sha256 "<sha256>"`) {
+		t.Errorf("Tap() error = %v, said\n%s\nwant the missing archive's sum said as <sha256>", err, strings.Join(r.saidLines(), "\n"))
 	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			t.Parallel()
-			r := newRelease(t, tt.project, map[string]string{kitTemplatePath: kitTemplate})
-			if tt.tapFile != "" {
-				r.tapHolds("Formula/kit.rb", tt.tapFile)
-			}
-			removeKept(t, r, "kit_1.2.3_darwin_amd64.tar.gz")
-			r.j.DryRun = true
-
-			err := r.tell(t.Context(), t)
-
-			if err != nil || !slices.Contains(r.saidLines(), `    +    sha256 "<sha256>"`) {
-				t.Errorf("Tap() error = %v, said\n%s\nwant the missing archive's sum said as <sha256>", err, strings.Join(r.saidLines(), "\n"))
-			}
-			if len(pushes(r.m)) != 0 {
-				t.Errorf("Tap() under --dry-run pushed %d times, want none", len(pushes(r.m)))
-			}
-		})
+	if len(pushes(r.m)) != 0 {
+		t.Errorf("Tap() under --dry-run pushed %d times, want none", len(pushes(r.m)))
 	}
 }
 

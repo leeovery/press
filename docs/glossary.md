@@ -129,8 +129,8 @@ nothing but publishing blocks.
 that runs `github-release` or `tap`, it also makes the GitHub release. Its hooks call `press run prepare`
 before the tag and `press run publish` after it.
 
-**Schema**: The version of a config file's layout, given as `schema = 2` at its top. A schema 1
-`.press.toml` still releases, with its blocks run alone, but has no process.
+**Schema**: The version of a config file's layout, given as `schema = 2` at its top. press reads
+schema 2 only, and refuses a file without it.
 
 **Signing keychain**: A keychain apart from your login keychain that holds your signing identities,
 unlocked by press with a password, so signing asks nothing. It's

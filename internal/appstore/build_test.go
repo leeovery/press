@@ -214,25 +214,6 @@ func TestBuild_CloudSigningWithoutAdminAccessSaysSo(t *testing.T) {
 		"Xcode's cloud signing makes the distribution certificate, which needs the App Store Connect key to have Admin access: App Manager isn't enough")
 }
 
-func TestBuild_AV1ProjectArchivesTheCheckoutAndRefusesARef(t *testing.T) {
-	t.Parallel()
-	m, s := newMac(t, ferryV1)
-	j, _ := newJob(t, m, s, nil)
-
-	if err := build(t, j, "1.2.3"); err != nil {
-		t.Fatalf("build 1.2.3 of a schema 1 project error = %v", err)
-	}
-	archives := commandsOf(m, "xcodebuild", "archive")
-	if len(archives) != 1 || archives[0].Dir != m.Repo.Root || len(argvsOf(m, "git", "worktree", "add")) != 0 {
-		t.Errorf("a schema 1 build archived %v, made worktrees %q, want the checkout archived, %s, and none made", archives, argvsOf(m, "git", "worktree", "add"), m.Repo.Root)
-	}
-
-	m.Repo.Tags["v1.0.0"] = fakemac.Commit
-	j.Ref = "v1.0.0"
-	err := build(t, j, "1.0.0")
-	refusedWith(t, err, "an App Store project is archived from the checkout, where its gitignored settings are, so not from v1.0.0", "check out v1.0.0, then run press there")
-}
-
 func TestBuild_ACheckoutChangedDuringTheArchiveFails(t *testing.T) {
 	t.Parallel()
 	m, s := newMac(t, ferry)
@@ -260,14 +241,20 @@ func TestBuild_TheBuildNumberIsTheStatesElseOneStampedAndSaved(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Parallel()
-			m, s := newMac(t, ferryV1)
+			m, s := newMac(t, ferry)
 			j, _ := newJob(t, m, s, nil)
-			use(t, j, ferryV1)
+			use(t, j, ferry)
 			j.Version, j.Commit = "1.2.3", fakemac.Commit
-			for _, dir := range []string{j.Work.Dist, j.Work.Temp} {
+			if err := j.Repo.WorktreeAdd(t.Context(), j.Work.Tree, fakemac.Commit); err != nil {
+				t.Fatal(err)
+			}
+			for _, dir := range []string{j.Work.Dist, j.Work.Temp, filepath.Join(j.Work.Tree, "Config")} {
 				if err := os.MkdirAll(dir, 0o700); err != nil {
 					t.Fatal(err)
 				}
+			}
+			if err := os.WriteFile(filepath.Join(j.Work.Tree, "Config", "Local.xcconfig"), []byte("DEVELOPMENT_TEAM = ABCDE12345\n"), 0o600); err != nil {
+				t.Fatal(err)
 			}
 			if err := j.Work.Save(work.State{Version: "1.2.3", Commit: fakemac.Commit, Ref: "HEAD", Head: true, BuildNumber: tt.saved}); err != nil {
 				t.Fatal(err)

@@ -14,7 +14,7 @@ import (
 func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 	t.Parallel()
 	steps := []string{"build 1.2.3", "sign", "notarise", "staple", "verify", "package", "sum"}
-	ferry := projectNamed(t, "ferry", 2)
+	ferry := projectNamed(t, "ferry")
 	tests := []struct {
 		name string
 		// project is the project the verb runs on: kit, where it's none.
@@ -72,7 +72,7 @@ func TestCLI_EveryVerbThroughTheRealDispatch(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				p := projectNamed(t, "kit", 2)
+				p := projectNamed(t, "kit")
 				if tt.project != nil {
 					p = *tt.project
 				}
@@ -111,7 +111,7 @@ func TestCLI_ABrokenProcessesTomlFailsOnlyWhatReadsIt(t *testing.T) {
 			t.Parallel()
 			synctest.Test(t, func(t *testing.T) {
 				b := newBench(t)
-				projectNamed(t, "kit", 2).on(t, b)
+				projectNamed(t, "kit").on(t, b)
 				writeFile(t, filepath.Join(b.m.Home, ".config", "press", "processes.toml"), "schema = 2\n[go-tool]\nprepare = []\n")
 				if tt.arrange != nil {
 					tt.arrange(t, b)

@@ -1,5 +1,5 @@
-// Package config reads press's files: a project's .press.toml, in schema 1 or
-// 2, into the one Project either gives, and account.toml and machine.toml.
+// Package config reads press's files: a project's .press.toml, in schema 2,
+// account.toml, machine.toml and processes.toml.
 // Each is read strictly: what's unknown, missing or wrong is refused with the
 // file and the key named.
 package config
@@ -12,11 +12,8 @@ import (
 	"github.com/leeovery/press/internal/failure"
 )
 
-// Project is what a project builds and ships, as its .press.toml says, in
-// either schema.
+// Project is what a project builds and ships, as its .press.toml says.
 type Project struct {
-	// Schema is the file's schema, 1 or 2; 0 is no project.
-	Schema int
 	// Source is the file as messages name it: a path, or <ref>:.press.toml.
 	Source string
 	// Name names the project's cache folder and logs.
@@ -29,16 +26,12 @@ type Project struct {
 	Xcode           *Xcode
 	Package         *Package
 	Outputs         Outputs
-	// BuildInCheckout is a schema 1 App Store project's: it archives in the
-	// checkout, where its gitignored settings are, and refuses a ref.
-	BuildInCheckout bool
 	// Process names the process in processes.toml the project takes, "" where
 	// it writes its own Workflows or has none.
 	Process string
 	// Workflows are the project's own, in place of a named process.
 	Workflows []Workflow
-	// Tag is the release's tag, with {version} in it once; "" for schema 1,
-	// whose tag is v<version>.
+	// Tag is the release's tag, with {version} in it once.
 	Tag string
 	// Bookkeeping are the files a release may change between the build and
 	// the tag.
@@ -165,8 +158,7 @@ type TapOutput struct {
 	// Token names the tap's file, at the path the account's tap gives its
 	// kind.
 	Token string
-	// Template is the tap file, with placeholders, in the commit built; ""
-	// for schema 1's patch mode, which changes the tap's own file.
+	// Template is the tap file, with placeholders, in the commit built.
 	Template string
 }
 
@@ -206,9 +198,8 @@ func (r Route) String() string {
 	return "Route(" + strconv.Itoa(int(r)) + ")"
 }
 
-// LoadProject reads a .press.toml, text, as source names it: schema 2 where
-// it says schema = 2, schema 1 where it says no schema, refused where it says
-// another.
+// LoadProject reads a .press.toml, text, as source names it: refused unless
+// it says schema = 2.
 func LoadProject(source string, text []byte) (Project, error) {
 	d, root, err := parse(source, text)
 	if err != nil {
@@ -219,25 +210,31 @@ func LoadProject(source string, text []byte) (Project, error) {
 	case d.err != nil:
 		return Project{}, d.err
 	case !given:
-		return loadSchema1(d, root)
-	case schema == 2:
+		refuseOld(d, "missing")
+	case schema > 2:
+		refuseNewer(d, schema)
+	case schema < 2:
+		refuseOld(d, strconv.FormatInt(schema, 10))
+	default:
 		return loadSchema2(d, root)
 	}
-	refuseSchema(d, schema)
 	return Project{}, d.err
 }
 
-// refuseSchema refuses a file's schema that isn't 2.
-func refuseSchema(d *doc, schema int64) {
-	if schema > 2 {
-		d.failFix("brew upgrade leeovery/tools/press", "schema %d is newer than this press reads (1 and 2)", schema)
-		return
-	}
-	d.fail("schema must be 2; a .press.toml without one is schema 1")
+// refuseOld refuses a .press.toml whose schema, as said, is older than 2 or
+// missing.
+func refuseOld(d *doc, said string) {
+	d.failFix("rewrite it in schema 2: press agent project shows a whole file for each kind of project", "schema is %s, and press reads schema 2 only", said)
 }
 
-// IsZero reports whether p is no project, as outside one.
-func (p Project) IsZero() bool { return p.Schema == 0 }
+// refuseNewer refuses a file's schema newer than 2.
+func refuseNewer(d *doc, schema int64) {
+	d.failFix("brew upgrade leeovery/tools/press", "schema %d is newer than this press reads, schema 2", schema)
+}
+
+// IsZero reports whether p is no project, as outside one: every project read
+// has a name.
+func (p Project) IsZero() bool { return p.Name == "" }
 
 // Route is how p ships.
 func (p Project) Route() Route {

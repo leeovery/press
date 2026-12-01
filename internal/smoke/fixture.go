@@ -47,7 +47,7 @@ func copyFile(from, to string, perm fs.FileMode) error {
 	return os.WriteFile(to, data, perm)
 }
 
-// Projects are the checkouts the schema 1 sweep builds: those given,
+// Projects are the checkouts the sweep builds: those given,
 // separated by spaces, each read from ~/ as home where it says so; else
 // each Developer ID project's checkout in ~/Code.
 func Projects(given, home string) []string {

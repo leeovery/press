@@ -9,18 +9,6 @@ import (
 	"github.com/leeovery/press/internal/failure"
 )
 
-// CheckToken refuses an output whose token the tap takes no file for, as a
-// schema 1 project's name, its token, may be.
-func CheckToken(o config.TapOutput) error {
-	if config.IsToken(o.Token) {
-		return nil
-	}
-	return failure.Fail(
-		fmt.Sprintf("the tap takes no %s named %s: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit", o.Kind, o.Token),
-		fmt.Sprintf("move the project to schema 2, naming its %s with output.%s.token (%s)", o.Kind, o.Kind, failure.Doc("reference/press-toml.md")),
-	)
-}
-
 // checkFile refuses a file of o the tap can't take, but for its Ruby, which
 // press doesn't check: one without the version line, two spaces in, which
 // press reads to never take the tap back a version; a formula without its

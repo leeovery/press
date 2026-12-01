@@ -53,21 +53,6 @@ func TestCheckTap_ReachesTheTapAndFillsTheTemplateWritingNothing(t *testing.T) {
 	checkWritesNothing(t, r, tip)
 }
 
-func TestCheckTap_SaysASchema1TapsFileIsPatched(t *testing.T) {
-	t.Parallel()
-	r := checked(t, kit1, nil)
-	r.tapHolds("Formula/kit.rb", v1Formula)
-	tip := r.m.Tap.Tip()
-
-	found, err := release.CheckTap(t.Context(), r.j)
-
-	want := []job.Finding{{Label: "tap", Text: r.m.Tap.URL + ", patches Formula/kit.rb"}}
-	if err != nil || !slices.Equal(found, want) {
-		t.Errorf("CheckTap() = %v, %v; want %v", found, err, want)
-	}
-	checkWritesNothing(t, r, tip)
-}
-
 func TestCheckTap_ReadsTheTemplateFromTheCommitToBuild(t *testing.T) {
 	t.Parallel()
 	r := checked(t, kit2, map[string]string{kitTemplatePath: strings.Replace(kitTemplate, "{{version}}", "{{release}}", 1)})
@@ -114,12 +99,6 @@ func TestCheckTap_Refusals(t *testing.T) {
 			files:    map[string]string{kitTemplatePath: strings.Replace(kitTemplate, "class Kit <", "class KitTool <", 1)},
 			wantWhat: "packaging/homebrew/kit.rb doesn't fill: it has no line 'class Kit < Formula', as Homebrew needs of the formula kit",
 			wantFix:  "give it the line 'class Kit < Formula'",
-		},
-		{
-			name:     "a schema 1 name the tap takes no file for",
-			project:  strings.Replace(kit1, `name = "kit"`, `name = "Kit"`, 1),
-			wantWhat: "the tap takes no formula named Kit: a tap's names are lower-case letters, digits and dashes, starting with a letter or digit",
-			wantFix:  "move the project to schema 2, naming its formula with output.formula.token (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)",
 		},
 		{
 			name:     "a tap git can't reach",

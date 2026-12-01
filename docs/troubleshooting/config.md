@@ -68,20 +68,23 @@ fix: add schema = 2 at the top of machine.toml
 `account.toml`, `machine.toml` and `processes.toml` must each start with `schema = 2`. Add the
 line at the top of the file.
 
-`.press.toml` is different: without a `schema` line, press reads it as schema 1. If you meant
-schema 2, add the line. Without it, `press run` refuses the project, as the next problem shows.
+`.press.toml` needs the line too, and press words its refusal differently, as the next problem
+shows.
 
-## press run needs schema 2
+## press reads schema 2 only
 
 ```text
-press: HEAD:.press.toml is schema 1, which has no process: press run needs schema 2
+press: HEAD:.press.toml: schema is missing, and press reads schema 2 only
+fix: rewrite it in schema 2: press agent project shows a whole file for each kind of project
 ```
 
-A schema 1 `.press.toml` has no process, so its blocks run only as commands of their own. Most
-often the file lacks `schema = 2`.
+`.press.toml` has no `schema = 2` line, or names an older schema. press reads schema 2 only, so it
+refuses the file before it reads anything else. A `.press.toml` written for an older press gets
+this refusal.
 
-Add `schema = 2` at the top, and pick a process with `process = "<name>"`, or write `[workflows]`.
-[`.press.toml`](../reference/press-toml.md) shows both schemas.
+Add `schema = 2` at the top, then fix each key press refuses next.
+[`.press.toml`](../reference/press-toml.md) lists every key schema 2 takes, and `press agent
+project` prints a whole file for each kind of project.
 
 ## The project has no process
 
