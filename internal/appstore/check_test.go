@@ -68,6 +68,20 @@ func TestCheck_OfARelease(t *testing.T) {
 	}
 }
 
+func TestCheck_SaysAMissingWorktreeFileBeforeTheTeamItSets(t *testing.T) {
+	t.Parallel()
+	m, s := newMac(t, ferry)
+	if err := os.Remove(filepath.Join(m.Repo.Root, "Config", "Local.xcconfig")); err != nil {
+		t.Fatal(err)
+	}
+	j, _ := newJob(t, m, s, nil)
+	j.Version = "1.2.3"
+
+	err := pipeline.Check(t.Context(), j)
+
+	refusedWith(t, err, "worktree_include lists Config/Local.xcconfig, which isn't in the checkout", "the build copies it from the checkout into the worktree, so put it there")
+}
+
 func TestCheck_SignsOnlyAScratchFileWithTheDevelopmentIdentity(t *testing.T) {
 	t.Parallel()
 	m, s := newMac(t, ferry)

@@ -52,6 +52,9 @@ Usage: press run <workflow> <version> [<ref>] [--dry-run]
 A ref is only for a workflow that builds, such as `press run prepare 1.4.0 main`. `--dry-run` is
 only for a workflow made only of publishing blocks. Anything else exits 2.
 
+A publish dry run needs the release `prepare` kept. Before `prepare`, it refuses with
+`nothing kept to upload`, and [`press check 1.4.0`](check.md) is the check.
+
 ## Details
 
 `press run` needs a schema 2 `.press.toml` with a process: one it names in `processes.toml`, or

@@ -1146,11 +1146,11 @@ func TestChecks_FollowTheBlocks(t *testing.T) {
 		{
 			name:  "an App Store app's build workflow, given files",
 			scope: pipeline.ScopeOf(app, []config.Block{config.BlockArchive, config.BlockKeep}),
-			want:  []string{"tools", "App Store Mac", "config", "App Store app", "checkout", "worktree files"},
+			want:  []string{"tools", "worktree files there", "App Store Mac", "config", "App Store app", "checkout", "worktree files"},
 		},
 		{name: "testflight alone", scope: pipeline.ScopeOf(app, []config.Block{config.BlockTestFlight}), want: []string{"tools", "config", "App Store app"}},
 		{name: "tap alone, which reads what GitHub serves", scope: pipeline.ScopeOf(tool, []config.Block{config.BlockTap}), want: []string{"tools", "config", "github", "tap"}},
-		{name: "a project with no process", scope: pipeline.Scope{Project: app, Builds: true}, want: []string{"tools", "config", "checkout", "worktree files"}},
+		{name: "a project with no process", scope: pipeline.Scope{Project: app, Builds: true}, want: []string{"tools", "worktree files there", "config", "checkout", "worktree files"}},
 		{name: "outside a project", scope: pipeline.ScopeOf(config.Project{}, outside), want: slices.Concat([]string{"tools"}, signing, []string{"notary"})},
 	}
 	for _, tt := range tests {

@@ -99,9 +99,12 @@ An App Store project gets these lines in their place:
 | `version` | The version, or the project's own for a test build |
 
 The first five are under `the Mac`, and `app` and `version` under the project name. press also
-checks that each tool the blocks run is on your `PATH`. For a go build, it refuses `GOFLAGS`, or
-another setting a release builds without, if `go env -w` set it. Neither check prints a line
-unless it fails.
+makes these checks, and prints a line for one only if it fails:
+
+- Each tool the blocks run is on your `PATH`.
+- Each file in `worktree_include` is in your checkout. press checks this before it reads the
+  Xcode build settings, which such a file can set.
+- For a go build, `go env -w` set no `GOFLAGS`, or another setting a release builds without.
 
 The process must keep the order rules on [`processes.toml`](../reference/processes-toml.md). If
 it doesn't, `press check` refuses it as a config error, as `press run` would.

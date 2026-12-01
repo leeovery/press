@@ -29,6 +29,11 @@ post_release = [
   being the version_file. If that file holds more than the version, list
   it as `{ path, line }` with the version_pattern as the line, where the
   pattern holds {version} once with text beside it.
+- List .mint.toml even if past release commits never touched it. On a
+  release the person attends, mint commits it alone ("release-notes path
+  answers") whenever its exclusion check records an answer: after pre_tag,
+  so after prepare, and before the tag. Left out, it makes publish build
+  the tag again after the push.
 - Keep prepare the last pre_tag command: a command after it whose files
   mint commits makes publish build the tag again, and one before it that
   leaves files makes prepare refuse the checkout.

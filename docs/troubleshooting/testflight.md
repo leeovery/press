@@ -62,7 +62,9 @@ fix: set DEVELOPMENT_TEAM in its build settings
 ```
 
 The project and `account.toml` must name one team. Set the team in the target settings in Xcode,
-or correct `team` in `account.toml`.
+or correct `team` in `account.toml`. If a file in `worktree_include` sets the team, such as a
+local `.xcconfig`, press first checks that the file is in your checkout. A missing file is
+reported as `which isn't in the checkout`, not as this team mismatch.
 
 ## The scheme sets no bundle ID
 

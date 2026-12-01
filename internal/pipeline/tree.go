@@ -175,9 +175,9 @@ func checkoutChanged(change gitrepo.Change, makes string) error {
 // stamp a build beside it as modified; or a link that wouldn't resolve from
 // the worktree.
 func checkInclude(ctx context.Context, j *job.Job, path string) error {
-	info, err := os.Lstat(filepath.Join(j.Repo.Root, path))
+	info, err := includeInfo(j.Repo.Root, path)
 	if err != nil {
-		return failure.Fail("worktree_include lists "+path+", which isn't in the checkout", "the build copies it from the checkout into the worktree, so put it there")
+		return err
 	}
 	tracked, err := j.Repo.Tracked(ctx, path)
 	if err != nil {
@@ -206,6 +206,16 @@ func checkInclude(ctx context.Context, j *job.Job, path string) error {
 		return checkLink(j.Repo.Root, path)
 	}
 	return nil
+}
+
+// includeInfo is the worktree_include path in the checkout at root, refused
+// where it isn't there.
+func includeInfo(root, path string) (fs.FileInfo, error) {
+	info, err := os.Lstat(filepath.Join(root, path))
+	if err != nil {
+		return nil, failure.Fail("worktree_include lists "+path+", which isn't in the checkout", "the build copies it from the checkout into the worktree, so put it there")
+	}
+	return info, nil
 }
 
 // checkLink refuses the link path in the checkout at root where it wouldn't

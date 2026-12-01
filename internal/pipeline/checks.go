@@ -95,6 +95,7 @@ func Checks(s Scope) []CheckItem {
 func checkItems(s Scope) []CheckItem {
 	return []CheckItem{
 		{Name: "tools", Section: SectionMac, Applies: hasTools, Run: checkTools(s.tools())},
+		{Name: "worktree files there", Section: SectionProject, Applies: hasIncludes, Run: checkIncludesThere},
 		{Name: "keychain", Section: SectionMac, Applies: signs, Run: checkKeychain},
 		{Name: "Developer ID", Section: SectionMac, Applies: signs, Run: checkDeveloperID},
 		{Name: "trial signing", Section: SectionMac, Applies: signs, Run: checkTrialSigning},
@@ -277,6 +278,19 @@ func checkCheckoutItem(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 		return nil, err
 	}
 	return []job.Finding{{Label: "checkout", Text: text}}, nil
+}
+
+// checkIncludesThere refuses a worktree_include file missing from the
+// checkout before any item reads the checkout's build settings: such a file
+// can set them, as a git-ignored xcconfig sets DEVELOPMENT_TEAM, so without
+// it a later item would blame the settings it left unset.
+func checkIncludesThere(_ context.Context, j *job.Job) ([]job.Finding, error) {
+	for _, path := range j.Project.WorktreeInclude {
+		if _, err := includeInfo(j.Repo.Root, path); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
 }
 
 func checkIncludes(ctx context.Context, j *job.Job) ([]job.Finding, error) {

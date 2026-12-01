@@ -61,7 +61,7 @@ widget
 - Before `prepare` builds, press checks what every workflow needs, so a GitHub or tap problem stops the release before the tag.
 - `prepare` builds HEAD in a fresh worktree, or the ref you give after the version, for example `press run prepare 1.4.0 main`.
 - `publish` reads the tag's `.press.toml` and sends the kept release, building the tag again first if the kept release doesn't fit it.
-- `--dry-run` says what each publishing block would send, and sends nothing.
+- `--dry-run` says what each publishing block would send, and sends nothing. It needs the release `prepare` kept: before then, `press check 1.4.0` is the check.
 
 Blocks run in this order:
 
