@@ -391,12 +391,19 @@ Ever. Only the smoke test, build tag `smoke`, runs real tools.
 - **Never loosen a guard to make a test pass.** A test that needs what a guard blocks is a
   finding: inject it instead.
 
-## Releasing
+## Releasing with mint
 
-Releases are the maintainer's alone: never tag or release. press ships through its release tool
-and the Homebrew tap, as the other tools do; the release tool's own help says how to cut one. The
-order (Lee, 30 Nov): building blocks (§9), then the README, then the repository goes public, then
-0.1.0.
+This repo releases with mint: `./release` runs `mint release` with the
+flags you pass. Run `mint agent release` before releasing or suggesting a
+release, and `mint agent` for mint's other guides.
+
+The person releases this repo. When changes worth releasing have landed, say so and hand over
+the release command. Release only when the person asks you to.
+
+## press's own release
+
+press ships through the Homebrew tap, as the other tools do. The order (Lee, 30 Nov): building
+blocks (§9), then the README, then the repository goes public, then 0.1.0.
 
 - The release hooks are in `.mint.toml`. Before the tag, `scripts/gated` finds the gate's record,
   the checkout's own press checks the release (`go run ./cmd/press check <version>`, as the Go
