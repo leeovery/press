@@ -402,21 +402,15 @@ the release command. Release only when the person asks you to.
 
 ## press's own release
 
-press ships through the Homebrew tap, as the other tools do. The order (Lee, 30 Nov): building
-blocks (§9), then the README, then the repository goes public, then 0.1.0.
+press ships itself through press: the installed press releases the next, its config is
+`.press.toml`, and an agent runs `press agent` before changing its release.
 
 - The release hooks are in `.mint.toml`. Before the tag, `scripts/gated` finds the gate's record,
-  the checkout's own press checks the release (`go run ./cmd/press check <version>`, as the Go
-  press reads the version from its arguments alone), `scripts/smoke` runs, and the installed press
-  prepares the release.
-- Today's Python press releases the first Go press, 0.1.0, from `.press.toml` in schema 1, the
-  bootstrap form, and tells the tap through its `update-formula.yml`, whose `press` branch writes
-  `Formula/press.rb`. From 0.2.0 the installed Go press releases the next, from a schema 2
-  `.press.toml` that picks a process, its hooks `press check`, `press run prepare` and `press run
-  publish`, each given the version; its tap block pushes `Formula/press.rb`, filled from
-  `packaging/homebrew/press.rb`, to the tap itself.
+  the checkout's own press checks the release (`go run ./cmd/press check <version>`), so a press
+  that can't handle its own release fails before it ships, `scripts/smoke` runs, and the installed
+  press prepares the release.
 - `scripts/smoke` must leave nothing in the tree that git doesn't ignore: the prepare hook runs
   straight after it and refuses a checkout with changes.
-- `docs/design/phase-2-plan.md` §6 holds the bootstrap and its recovery: one command run with
-  `go run ./cmd/press <command> [<args>]` from a checkout at the fix, or a whole release with the
-  checkout's press built into a folder put first on `PATH`.
+- `docs/design/phase-2-plan.md` §6 holds the recovery when the installed press can't release: one
+  command run with `go run ./cmd/press <command> [<args>]` from a checkout at the fix, or a whole
+  release with the checkout's press built into a folder put first on `PATH`.

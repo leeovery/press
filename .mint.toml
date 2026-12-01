@@ -32,20 +32,21 @@ diff_exclude = [
 [release.hooks]
 # No CI builds a release: it happens on this Mac, before the irreversible
 # tag and push. press check (preflight) fails in seconds where the signing
-# keychain won't open or the App Store Connect key won't sign in. Before the
-# tag: every gate (scripts/gated); the checkout's own press checks press's
-# release (go run ./cmd/press check, given the version, as the Go press reads
-# no mint variable), so a press that can't handle its own release fails
-# before it ships; the real-tools smoke test signs, notarises and packages a
-# fixture with this checkout's press; then press prepare builds, signs,
-# notarises and keeps press itself.
-preflight = ['press check']
+# keychain won't open, the App Store Connect key won't sign in, or the
+# config, checkout, GitHub or tap won't take this version. Before the tag:
+# every gate (scripts/gated); the checkout's own press checks press's
+# release (go run ./cmd/press check), so a press that can't handle its own
+# release fails before it ships; the real-tools smoke test signs, notarises
+# and packages a fixture with this checkout's press; then press run prepare
+# builds, signs, notarises and keeps press itself.
+preflight = ['press check "$MINT_NEW_VERSION"']
 pre_tag = [
     'scripts/gated',
     'go run ./cmd/press check "$MINT_NEW_VERSION"',
     'scripts/smoke',
-    'press prepare',
+    'press run prepare "$MINT_NEW_VERSION"',
 ]
-# Uploads the kept archives and moves the formula on. mint only warns when
-# it fails, so press upload <version>, run by hand, finishes the release.
-post_release = ['press upload']
+# Uploads the kept archives to the GitHub release and pushes the formula to
+# the tap. mint only warns when it fails, so press run publish <version>,
+# run by hand, finishes the release.
+post_release = ['press run publish "$MINT_NEW_VERSION"']
