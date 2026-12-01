@@ -117,9 +117,8 @@ tool, [mint](https://github.com/leeovery/mint). Its hooks in `.mint.toml` run in
 5. the installed press, building and keeping press;
 6. after the tag, the installed press, uploading the release and updating the Homebrew tap.
 
-Until 0.2.0, the installed press in these hooks is the Python press, with its own `press prepare`
-and `press upload`. From 0.2.0, the Go press releases the next version. Its hooks are
-`press check`, `press run prepare` and `press run publish`, each given `"$MINT_NEW_VERSION"`.
+press ships itself through press: the installed press releases the next version, from
+`.press.toml`. An agent runs `press agent` before changing the release.
 
 The smoke test must leave the checkout clean, because press refuses to build a checkout with
 changes.
