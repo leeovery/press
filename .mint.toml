@@ -27,6 +27,7 @@ diff_exclude = [
     '.gitignore',
     'release',
     'tools/**',
+    "CONTRIBUTING.md",
 ]
 
 [release.hooks]
