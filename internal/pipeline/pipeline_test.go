@@ -707,8 +707,8 @@ func TestPublishable_ATagWithASchema1ConfigIsRefused(t *testing.T) {
 
 	err := pipeline.Publishable(t.Context(), j, config.BlockGitHubRelease)
 
-	refusedWith(t, err, "v1.0.0:.press.toml: schema is missing, and press reads schema 2 only",
-		"rewrite it in schema 2: press agent project shows a whole file for each kind of project")
+	refusedWith(t, err, "v1.0.0:.press.toml: schema is missing, and press reads schema 2 only, so this press can't build or publish v1.0.0",
+		"release the project's next version on schema 2, as press agent project shows (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)")
 }
 
 func TestRebuild_WithNoTagsCommitSaysWhy(t *testing.T) {

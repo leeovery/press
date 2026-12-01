@@ -27,9 +27,9 @@ const standInVersion = "0.0.0"
 const standInSum = "0000000000000000000000000000000000000000000000000000000000000000"
 
 // CheckTap is the check item that the tap can be told: the template, read
-// from the commit to build, fills; and the tap answers git, which reads and changes nothing, so no
-// clone is made. A pre-release, which the tap isn't told of, asks none of
-// it.
+// from the commit to build, fills; and the tap answers git, which reads and
+// changes nothing, so no clone is made. A pre-release, which the tap isn't
+// told of, asks none of it.
 func CheckTap(ctx context.Context, j *job.Job) ([]job.Finding, error) {
 	out := j.Project.Outputs.Tap()
 	if out == nil {

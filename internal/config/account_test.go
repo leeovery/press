@@ -265,7 +265,7 @@ func TestLoadAccount_Refusals(t *testing.T) {
 		{name: "a key of the wrong type", text: strings.Replace(account, `key_id = "KEY1234567"`, "key_id = 3", 1), wantWhat: "app_store_connect.key_id must be a string, not empty"},
 		{name: "no schema", text: strings.Replace(account, "schema = 2\n", "", 1), wantWhat: "schema is required", wantFix: "add schema = 2 at the top of account.toml"},
 		{name: "schema 1", text: strings.Replace(account, "schema = 2", "schema = 1", 1), wantWhat: "schema must be 2"},
-		{name: "schema 3", text: strings.Replace(account, "schema = 2", "schema = 3", 1), wantWhat: "schema 3 is newer than this press reads, schema 2", wantFix: "brew upgrade leeovery/tools/press"},
+		{name: "schema 3", text: strings.Replace(account, "schema = 2", "schema = 3", 1), wantWhat: "schema is 3, newer than the schema 2 this press reads", wantFix: "brew upgrade leeovery/tools/press"},
 		{name: "not TOML", text: "[apple\n", wantWhat: "isn't TOML: line 2: expected '.' or ']' to end table name, but got '\\n' instead"},
 	}
 	for _, tt := range tests {

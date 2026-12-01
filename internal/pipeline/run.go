@@ -621,7 +621,7 @@ func useTagConfig(ctx context.Context, j *job.Job, whose string) error {
 	if err != nil || commit == "" {
 		return err
 	}
-	p, err := config.LoadProject(j.Tag+":"+configFile, []byte(text))
+	p, err := config.LoadAt(j.Tag, []byte(text))
 	if err != nil {
 		return err
 	}
@@ -770,7 +770,8 @@ func checkoutProject(j *job.Job) (config.Project, error) {
 
 // projectAt is the config of commit in repo, the commit ref names, said as
 // ref's: refused where the commit holds none, saying to commit it where
-// that's HEAD and the checkout holds one.
+// that's HEAD and the checkout holds one. Another ref's can't be rewritten,
+// so an old schema there is refused as LoadAt says.
 func projectAt(ctx context.Context, repo *gitrepo.Repo, commit, ref string) (config.Project, error) {
 	text, found, err := repo.Show(ctx, commit, configFile)
 	if err != nil {
@@ -782,6 +783,9 @@ func projectAt(ctx context.Context, repo *gitrepo.Repo, commit, ref string) (con
 			refusal.Fix = "commit .press.toml: press reads it from the commit it builds"
 		}
 		return config.Project{}, refusal
+	}
+	if ref != "HEAD" {
+		return config.LoadAt(ref, []byte(text))
 	}
 	return config.LoadProject(ref+":"+configFile, []byte(text))
 }

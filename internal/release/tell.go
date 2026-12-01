@@ -36,12 +36,12 @@ func keptCommit(kept string) (string, error) {
 // Tap is the tap block: it pushes the release's formula or cask to the
 // account's tap, from press's own clone of it, where the version isn't a
 // pre-release. It's filled with the sums github-release handed on in j,
-// else those of what the tag's GitHub release serves, which is refused,
-// the tap left, till it serves every file github-release uploads. The file
-// is the template of the release's commit filled. A tap whose file holds a newer version is left: a
-// later release superseded this one. A dry run shows the diff it would
-// push, and pushes nothing. A failure says the release is uploaded, and how
-// to finish it.
+// else those of what the tag's GitHub release serves, which is refused, the
+// tap left, till it serves every file github-release uploads. The file is
+// the template of the release's commit filled. A tap whose file holds a
+// newer version is left: a later release superseded this one. A dry run
+// shows the diff it would push, and pushes nothing. A failure says the
+// release is uploaded, and how to finish it.
 func Tap(ctx context.Context, j *job.Job) error {
 	out := j.Project.Outputs.Tap()
 	if out == nil {

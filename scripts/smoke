@@ -22,9 +22,10 @@
 #                          cloned, fetched and diffed, nothing pushed
 #   SMOKE_APPSTORE=<repo>  press check and press archive of an App Store project
 #   SMOKE_SWEEP=1          press build, or press archive, of each project's
-#                          latest tag, from the
-#                          checkouts in SMOKE_PROJECTS, by default ~/Code's;
-#                          the run may then take three hours, not one
+#                          latest tag, from the checkouts in SMOKE_PROJECTS,
+#                          by default ~/Code's; a tag whose .press.toml is
+#                          older than schema 2 is skipped; the run may then
+#                          take three hours, not one
 # And these go without a proof, said loudly:
 #   SMOKE_SKIP_ENV_PASSWORD=1   that press opens the keychain with the
 #                               environment's password alone

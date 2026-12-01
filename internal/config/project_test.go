@@ -214,6 +214,34 @@ func TestLoadProject_ReadsTheProcessKeys(t *testing.T) {
 	}
 }
 
+func TestLoadAt_RefusesAnOldSchemaSayingTheTagCantBeReleased(t *testing.T) {
+	t.Parallel()
+	kit := read(t, filepath.Join("testdata", "v2", "kit.toml"))
+	const fix = "release the project's next version on schema 2, as press agent project shows (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)"
+	tests := []struct {
+		name, text, wantWhat, wantFix string
+	}{
+		{name: "no schema", text: strings.Replace(kit, "schema = 2\n", "", 1), wantWhat: "v1.0.0:.press.toml: schema is missing, and press reads schema 2 only, so this press can't build or publish v1.0.0", wantFix: fix},
+		{name: "schema 1", text: strings.Replace(kit, "schema = 2", "schema = 1", 1), wantWhat: "v1.0.0:.press.toml: schema is 1, and press reads schema 2 only, so this press can't build or publish v1.0.0", wantFix: fix},
+		{name: "schema 3", text: strings.Replace(kit, "schema = 2", "schema = 3", 1), wantWhat: "v1.0.0:.press.toml: schema is 3, newer than the schema 2 this press reads", wantFix: "brew upgrade leeovery/tools/press"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			_, err := config.LoadAt("v1.0.0", []byte(tt.text))
+
+			e, ok := errors.AsType[*failure.Error](err)
+			if !ok || e.Kind != failure.KindConfig || e.What != tt.wantWhat || e.Fix != tt.wantFix {
+				t.Errorf("LoadAt(v1.0.0) = %v, want a config error %q, fix %q", err, tt.wantWhat, tt.wantFix)
+			}
+		})
+	}
+	if p, err := config.LoadAt("v1.0.0", []byte(kit)); err != nil || p.Source != "v1.0.0:.press.toml" {
+		t.Errorf("LoadAt(v1.0.0) of schema 2 = source %q, %v, want it read from v1.0.0:.press.toml", p.Source, err)
+	}
+}
+
 func TestLoadProject_EveryRouteRefusesANameThatCantNameAFolder(t *testing.T) {
 	t.Parallel()
 	ferry2 := read(t, filepath.Join("testdata", "v2", "ferry.toml"))
@@ -247,7 +275,7 @@ func TestLoadProject_Refuses(t *testing.T) {
 	const (
 		paths  = "give each relative, inside the repository, with no .., glob or backslash"
 		gitTag = "give one git takes, as v{version} or release/v{version}"
-		older  = "rewrite it in schema 2: press agent project shows a whole file for each kind of project"
+		older  = "rewrite it in schema 2, as press agent project shows (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)"
 		pairs  = "t: binary.targets must be distinct os/arch pairs among darwin/amd64, darwin/arm64, linux/amd64, linux/arm64"
 	)
 	tests := []struct {
@@ -317,7 +345,7 @@ func TestLoadProject_Refuses(t *testing.T) {
 		{name: "a line of {version} and spaces alone", text: bookkeeping(`{ path = "VERSION", line = " {version} " }`), wantWhat: "t: bookkeeping's line for VERSION is {version} alone, which matches every number in the file", wantFix: `list a file holding the version alone whole, as "VERSION", or give the line's text beside {version}, as VERSION = {version}`},
 		{name: "the name taps", text: strings.Replace(kit, `name = "kit"`, `name = "taps"`, 1), wantWhat: "t: name can't be taps: press keeps its clones of the taps in the cache's taps folder", wantFix: "give the project another name"},
 		{name: "the name taps in capitals, as a Mac's folders ignore case", text: strings.Replace(kit, `name = "kit"`, `name = "Taps"`, 1), wantWhat: "t: name can't be Taps: press keeps its clones of the taps in the cache's taps folder", wantFix: "give the project another name"},
-		{name: "schema 3", text: strings.Replace(kit, "schema = 2", "schema = 3", 1), wantWhat: "t: schema 3 is newer than this press reads, schema 2", wantFix: "brew upgrade leeovery/tools/press"},
+		{name: "schema 3", text: strings.Replace(kit, "schema = 2", "schema = 3", 1), wantWhat: "t: schema is 3, newer than the schema 2 this press reads", wantFix: "brew upgrade leeovery/tools/press"},
 		{name: "a schema that isn't a number", text: strings.Replace(kit, "schema = 2", `schema = "2"`, 1), wantWhat: "t: schema must be a whole number"},
 		{name: "both routes", text: kit + "[xcode]\nproject = \"Kit.xcodeproj\"\nscheme = \"Kit\"\n", wantWhat: "t: [xcode] ships an app to App Store Connect, and [[app]], [binary], [package], [output.formula] a Mac release: a project is one or the other"},
 		{name: "both routes, with TestFlight", text: ferry + "[package]\nname = \"Ferry.zip\"\n", wantWhat: "t: [xcode], [output.testflight] ship an app to App Store Connect, and [package] a Mac release: a project is one or the other"},
@@ -339,6 +367,10 @@ func TestLoadProject_Refuses(t *testing.T) {
 		{name: "a kind press doesn't build", text: strings.Replace(kit, `kind = "go"`, `kind = "rust"`, 1), wantWhat: "t: binary.kind must be go or other"},
 		{name: "tags on an other binary", text: strings.Replace(kit, `kind = "go"`, "kind = \"other\"\ntags = [\"demo\"]", 1), wantWhat: "t: binary.tags are go's build tags, and binary.kind is other"},
 		{name: "cgo on an other binary", text: strings.Replace(kit, `kind = "go"`, "kind = \"other\"\ncgo = true", 1), wantWhat: "t: binary.cgo is go's, and binary.kind is other"},
+		{name: "a boolean of the wrong type", text: strings.Replace(ferry, "internal_only = true", `internal_only = "yes"`, 1), wantWhat: "t: output.testflight.internal_only must be true or false"},
+		{name: "cgo of the wrong type", text: strings.Replace(kit, `kind = "go"`, "kind = \"go\"\ncgo = 1", 1), wantWhat: "t: binary.cgo must be true or false"},
+		{name: "no scheme", text: strings.Replace(ferry, "scheme = \"Ferry\"\n", "", 1), wantWhat: "t: xcode.scheme is required"},
+		{name: "a workspace, not a project", text: strings.Replace(ferry, `"Ferry.xcodeproj"`, `"Ferry.xcworkspace"`, 1), wantWhat: "t: xcode.project must name an Xcode project in the repository, as App.xcodeproj"},
 		{name: "a platform press doesn't archive for", text: strings.Replace(ferry, `platform = "iOS"`, `platform = "macOS"`, 1), wantWhat: "t: xcode.platform must be iOS, the one platform press archives for"},
 		{name: "a project outside the repository", text: strings.Replace(ferry, `"Ferry.xcodeproj"`, `"../Ferry.xcodeproj"`, 1), wantWhat: "t: xcode.project must name an Xcode project in the repository, as App.xcodeproj"},
 		{name: "a token from a name no tap file takes", text: strings.Replace(kit, `name = "kit"`, `name = "Kit"`, 1), wantWhat: "t: output.formula.token is the name, Kit, which isn't lower-case letters, digits and -", wantFix: "give output.formula.token"},

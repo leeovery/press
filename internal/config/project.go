@@ -198,9 +198,26 @@ func (r Route) String() string {
 	return "Route(" + strconv.Itoa(int(r)) + ")"
 }
 
-// LoadProject reads a .press.toml, text, as source names it: refused unless
-// it says schema = 2.
+// LoadProject reads a .press.toml, text, as source names it, from the
+// checkout or HEAD, where it can be rewritten: refused unless it says
+// schema = 2.
 func LoadProject(source string, text []byte) (Project, error) {
+	return loadProject(source, text, refuseOld)
+}
+
+// LoadAt reads the .press.toml of ref, a commit other than HEAD, as a tag,
+// whose file can't change: one older than schema 2 is refused saying this
+// press can't build or publish ref.
+func LoadAt(ref string, text []byte) (Project, error) {
+	return loadProject(ref+":"+configFile, text, func(d *doc, said string) {
+		d.failFix("release the project's next version on schema 2, as press agent project shows ("+failure.Doc("reference/press-toml.md")+")",
+			"schema is %s, and press reads schema 2 only, so this press can't build or publish %s", said, ref)
+	})
+}
+
+// loadProject reads text, as source names it, refusing a schema older than
+// 2, said as missing or its number, with old.
+func loadProject(source string, text []byte, old func(d *doc, said string)) (Project, error) {
 	d, root, err := parse(source, text)
 	if err != nil {
 		return Project{}, err
@@ -210,26 +227,26 @@ func LoadProject(source string, text []byte) (Project, error) {
 	case d.err != nil:
 		return Project{}, d.err
 	case !given:
-		refuseOld(d, "missing")
+		old(d, "missing")
 	case schema > 2:
 		refuseNewer(d, schema)
 	case schema < 2:
-		refuseOld(d, strconv.FormatInt(schema, 10))
+		old(d, strconv.FormatInt(schema, 10))
 	default:
 		return loadSchema2(d, root)
 	}
 	return Project{}, d.err
 }
 
-// refuseOld refuses a .press.toml whose schema, as said, is older than 2 or
-// missing.
+// refuseOld refuses a .press.toml that can be rewritten whose schema, as
+// said, is older than 2 or missing.
 func refuseOld(d *doc, said string) {
-	d.failFix("rewrite it in schema 2: press agent project shows a whole file for each kind of project", "schema is %s, and press reads schema 2 only", said)
+	d.failFix("rewrite it in schema 2, as press agent project shows ("+failure.Doc("reference/press-toml.md")+")", "schema is %s, and press reads schema 2 only", said)
 }
 
 // refuseNewer refuses a file's schema newer than 2.
 func refuseNewer(d *doc, schema int64) {
-	d.failFix("brew upgrade leeovery/tools/press", "schema %d is newer than this press reads, schema 2", schema)
+	d.failFix("brew upgrade leeovery/tools/press", "schema is %d, newer than the schema 2 this press reads", schema)
 }
 
 // IsZero reports whether p is no project, as outside one: every project read

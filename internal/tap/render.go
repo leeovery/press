@@ -1,7 +1,7 @@
 // Package tap is the Homebrew tap's file, as press makes it: a template
-// rendered, and the version a file in the tap holds. A file the tap can't take is refused, but for its Ruby,
-// which press doesn't check. Each refusal is said of the file as "it", for
-// the caller to say which file.
+// rendered, and the version a file in the tap holds. A file the tap can't
+// take is refused, but for its Ruby, which press doesn't check. Each
+// refusal is said of the file as "it", for the caller to say which file.
 package tap
 
 import (

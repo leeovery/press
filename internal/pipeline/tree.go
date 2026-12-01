@@ -25,9 +25,9 @@ import (
 
 // inTree is build run on a fresh work folder holding j.Commit, the commit
 // whose config j has: a worktree of it, given the checkout's
-// worktree_include files. A build of HEAD refuses a checkout whose tag wouldn't be
-// what's built, before and after: an include git doesn't ignore is said as
-// such first, as it's an untracked file too.
+// worktree_include files. A build of HEAD refuses a checkout whose tag
+// wouldn't be what's built, before and after: an include git doesn't ignore
+// is said as such first, as it's an untracked file too.
 func inTree(build job.StepFunc) job.StepFunc {
 	return func(ctx context.Context, j *job.Job) error {
 		if err := refuseTree(ctx, j); err != nil {

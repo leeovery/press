@@ -278,6 +278,22 @@ func TestAgent_AConfigNotYetCommittedSaysToCommitIt(t *testing.T) {
 	}
 }
 
+func TestAgent_AProjectInAnOldSchemaSaysItsRefusal(t *testing.T) {
+	t.Parallel()
+	b := newBench(t)
+	b.m.Repo.Track(".press.toml", strings.Replace(widget, "schema = 2\n", "", 1))
+
+	stdout, _, code := agentOn(t, b.m, b.m.Repo.Root)
+
+	_, project, _ := strings.Cut(header(t, stdout), "\nThis project\n")
+	got := strings.Join(strings.Fields(project), " ")
+	want := "project HEAD:.press.toml: schema is missing, and press reads schema 2 only " +
+		"fix: rewrite it in schema 2, as press agent project shows (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)"
+	if code != 0 || got != want {
+		t.Errorf("press agent in a project with no schema = %d, printing\n%s\nwant 0, and the project's refusal, in words\n%s", code, header(t, stdout), want)
+	}
+}
+
 func TestAgent_EveryLineFitsInEightyColumns(t *testing.T) {
 	t.Parallel()
 	b := newBench(t)

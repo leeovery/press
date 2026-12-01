@@ -169,8 +169,9 @@ func indexOf(argvs [][]string, argv ...string) int {
 	return slices.IndexFunc(argvs, func(a []string) bool { return slices.Equal(a, argv) })
 }
 
-// The goldens in testdata/release are every command a release runs: press run prepare 1.2.3, then, once the release tool tags it, press
-// run publish 1.2.3.
+// The goldens in testdata/release are every command a release runs: press
+// run prepare 1.2.3, then, once the release tool tags it, press run publish
+// 1.2.3.
 
 func TestRun_EachProjectEndToEnd(t *testing.T) {
 	t.Parallel()
@@ -751,20 +752,25 @@ func TestRun_TheVersionIsRequired(t *testing.T) {
 	}
 }
 
-func TestRun_ASchema1ProjectIsRefused(t *testing.T) {
+func TestPress_ASchema1ProjectIsRefused(t *testing.T) {
 	t.Parallel()
-	synctest.Test(t, func(t *testing.T) {
-		b := newBench(t)
-		b.m.Repo.Track(".press.toml", strings.Replace(projectNamed(t, "kit").config(t), "schema = 2\n", "", 1))
+	for _, args := range [][]string{{"run", "prepare", "1.2.3"}, {"check"}, {"build", "1.2.3"}} {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			t.Parallel()
+			synctest.Test(t, func(t *testing.T) {
+				b := newBench(t)
+				b.m.Repo.Track(".press.toml", strings.Replace(projectNamed(t, "kit").config(t), "schema = 2\n", "", 1))
 
-		code, _, stderr := b.press(t.Context(), "run", "prepare", "1.2.3")
+				code, _, stderr := b.press(t.Context(), args...)
 
-		want := "press: HEAD:.press.toml: schema is missing, and press reads schema 2 only\n" +
-			"fix: rewrite it in schema 2: press agent project shows a whole file for each kind of project"
-		if got := shown(stderr); code != 3 || got != want || len(b.m.Argvs("go")) != 0 {
-			t.Errorf("press run prepare 1.2.3 of a schema 1 project = %d, showing\n%s\nwant 3, nothing built, showing\n%s", code, got, want)
-		}
-	})
+				want := "press: HEAD:.press.toml: schema is missing, and press reads schema 2 only\n" +
+					"fix: rewrite it in schema 2, as press agent project shows (https://github.com/leeovery/press/blob/main/docs/reference/press-toml.md)"
+				if got := shown(stderr); code != 3 || got != want || len(b.m.Argvs("go")) != 0 {
+					t.Errorf("press %s of a schema 1 project = %d, showing\n%s\nwant 3, nothing built, showing\n%s", strings.Join(args, " "), code, got, want)
+				}
+			})
+		})
+	}
 }
 
 func TestRun_AWorkflowTheProcessLacksIsUsage(t *testing.T) {

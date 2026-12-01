@@ -132,3 +132,14 @@ func Env(environ []string, dir string, withheld ...string) []string {
 	})
 	return append(env, "PRESS_CONFIG_DIR="+dir)
 }
+
+// BeforeSchema2 reports whether text, a .press.toml, is in a schema older
+// than 2, or gives none: one this press refuses. A file that isn't TOML
+// isn't, so reading it fails as press fails it.
+func BeforeSchema2(text string) bool {
+	var f struct {
+		Schema int64 `toml:"schema"`
+	}
+	_, err := toml.Decode(text, &f)
+	return err == nil && f.Schema < 2
+}

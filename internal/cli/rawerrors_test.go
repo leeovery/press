@@ -15,36 +15,56 @@ import (
 // press quotes after its own, never first.
 const rawWords = "the tool's own words"
 
-// releasing is a release of p run end to end: its prepare, then the
-// release tool's tag, then its publish. It stops at the first run that fails, and is that
-// run's code and what it said.
-func releasing(t *testing.T, b *bench, p project) (code int, stderr string) {
+// release is a release run end to end: its project's prepare, then the
+// release tool's tag, then each of publishes, press's arguments.
+type release struct {
+	name      string
+	project   project
+	publishes [][]string
+}
+
+// published is publishing with the process's publish workflow.
+var published = [][]string{{"run", "publish", "1.2.3"}}
+
+// releasing is r run end to end. It stops at the first run that fails, and
+// is that run's code and what it said.
+func releasing(t *testing.T, b *bench, r release) (code int, stderr string) {
 	t.Helper()
 	if code, _, stderr = b.press(t.Context(), "run", "prepare", "1.2.3"); code != 0 {
 		return code, stderr
 	}
 	b.tagged(t)
 	b.s.Process(ferryBuild(), processedOnASecondLook()...)
-	code, _, stderr = b.press(t.Context(), "run", "publish", "1.2.3")
+	for _, args := range r.publishes {
+		if code, _, stderr = b.press(t.Context(), args...); code != 0 {
+			return code, stderr
+		}
+	}
 	return code, stderr
 }
 
 func TestRawErrors_EveryOutsideFailureIsSaidInPresssWords(t *testing.T) {
 	t.Parallel()
-	releases := []project{projectNamed(t, "kit"), projectNamed(t, "sitrep"), projectNamed(t, "ferry")}
-	for _, p := range releases {
-		t.Run(p.name, func(t *testing.T) {
+	releases := []release{
+		{name: "kit", project: projectNamed(t, "kit"), publishes: published},
+		// tap alone reads what GitHub serves, as the workflow's doesn't.
+		{name: "kit, its blocks alone", project: projectNamed(t, "kit"), publishes: [][]string{{"github-release", "1.2.3"}, {"tap", "1.2.3"}}},
+		{name: "sitrep", project: projectNamed(t, "sitrep"), publishes: published},
+		{name: "ferry", project: projectNamed(t, "ferry"), publishes: published},
+	}
+	for _, r := range releases {
+		t.Run(r.name, func(t *testing.T) {
 			t.Parallel()
-			ran := commandsOfARelease(t, p)
+			ran := commandsOfARelease(t, r)
 			for i, c := range ran {
 				t.Run(fmt.Sprintf("%d %s", i, c.line), func(t *testing.T) {
 					t.Parallel()
 					synctest.Test(t, func(t *testing.T) {
 						b := newBench(t)
-						p.on(t, b)
+						r.project.on(t, b)
 						failing(b, i)
 
-						code, stderr := releasing(t, b, p)
+						code, stderr := releasing(t, b, r)
 
 						switch said := shown(stderr); {
 						case code == 0 && readAsAnAnswer(ran, i):
@@ -142,15 +162,15 @@ type command struct {
 	line string
 }
 
-// commandsOfARelease are the commands a release of p runs, end to end.
-func commandsOfARelease(t *testing.T, p project) []command {
+// commandsOfARelease are the commands r runs, end to end.
+func commandsOfARelease(t *testing.T, r release) []command {
 	t.Helper()
 	var ran []command
 	synctest.Test(t, func(t *testing.T) {
 		b := newBench(t)
-		p.on(t, b)
-		if code, stderr := releasing(t, b, p); code != 0 {
-			t.Fatalf("a release of %s = %d, saying\n%s", p.name, code, stderr)
+		r.project.on(t, b)
+		if code, stderr := releasing(t, b, r); code != 0 {
+			t.Fatalf("a release of %s = %d, saying\n%s", r.name, code, stderr)
 		}
 		for _, argv := range b.m.Argvs("") {
 			ran = append(ran, command{argv: argv, line: b.line(argv)})

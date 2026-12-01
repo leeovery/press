@@ -17,10 +17,10 @@ import (
 	"github.com/leeovery/press/internal/xcode"
 )
 
-// Build archives the app in the worktree, at the version with the build's number, signed from the signing
-// keychain; refuses, and removes, an archive that isn't what press asked
-// for or that another key than the check's signed; and exports an .ipa
-// beside it.
+// Build archives the app in the worktree, at the version with the build's
+// number, signed from the signing keychain; refuses, and removes, an
+// archive that isn't what press asked for or that another key than the
+// check's signed; and exports an .ipa beside it.
 func Build(ctx context.Context, j *job.Job) error {
 	p, w := j.Project, j.Work
 	state, err := numbered(j)
