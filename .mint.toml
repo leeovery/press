@@ -48,6 +48,10 @@ pre_tag = [
     'press run prepare "$MINT_NEW_VERSION"',
 ]
 # Uploads the kept archives to the GitHub release and pushes the formula to
-# the tap. mint only warns when it fails, so press run publish <version>,
-# run by hand, finishes the release.
-post_release = ['press run publish "$MINT_NEW_VERSION"']
+# the tap, then brings this Mac's press up to the version just released.
+# mint only warns when one fails, so press run publish <version>, run by
+# hand, finishes the release, and the brew line after it.
+post_release = [
+    'press run publish "$MINT_NEW_VERSION"',
+    'brew update && brew upgrade leeovery/tools/press',
+]
